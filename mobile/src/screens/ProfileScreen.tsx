@@ -1001,6 +1001,31 @@ export default function ProfileScreen() {
                 <HairlineDivider insetLeft={54} />
 
                 <Pressable
+                  testID="profile-reviews"
+                  accessibilityRole="button"
+                  accessibilityLabel="Đánh giá & Khiếu nại"
+                  accessibilityState={{ disabled: busy }}
+                  disabled={busy}
+                  onPress={() => nav.navigate('MyReviews')}
+                  style={({ pressed }) => [
+                    styles.menuRow,
+                    busy && styles.rowDisabled,
+                    pressed && !busy && styles.rowPressed,
+                  ]}
+                >
+                  <View style={styles.quickLinkIcon}>
+                    <Icon name="award" size={17} color={semantic.color.accent} />
+                  </View>
+                  <View style={styles.quickLinkTextWrap}>
+                    <Text style={styles.quickLinkTitle}>Đánh giá & Khiếu nại</Text>
+                    <Text style={styles.quickLinkSub}>Gửi khiếu nại và xem kết quả kiểm duyệt</Text>
+                  </View>
+                  <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
+                </Pressable>
+
+                <HairlineDivider insetLeft={54} />
+
+                <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Cài đặt tài khoản"
                   accessibilityState={{ disabled: busy }}

@@ -14,6 +14,7 @@ import StatisticsPage from '../gov/StatisticsPage';
 import RolePage from '../pages/RolePage';
 import PendingProfilesPage from '../profiles/PendingProfilesPage';
 import ProfileDetailPage from '../profiles/ProfileDetailPage';
+import ReviewModerationPage from '../reviews/ReviewModerationPage';
 import UsersManagementPage from '../users/UsersManagementPage';
 function ProtectedPage({ user, permission, detail = false }: { user: User; permission: string; detail?: boolean }) {
   const allowed = rolePages[user.role].some((page) => page.path === permission);
@@ -21,6 +22,7 @@ function ProtectedPage({ user, permission, detail = false }: { user: User; permi
   if (permission === 'profiles') return detail ? <ProfileDetailPage /> : <PendingProfilesPage />;
   if (permission === 'disputes') return detail ? <DisputeDetailPage /> : <DisputesQueuePage />;
   if (permission === 'users') return <UsersManagementPage />;
+  if (permission === 'reviews') return <ReviewModerationPage />;
   if (permission === 'moderators') return <ModeratorsPage />;
   if (permission === 'penalties') return <PenaltiesPage />;
   if (permission === 'reports') return <ReportsModerationPage />;

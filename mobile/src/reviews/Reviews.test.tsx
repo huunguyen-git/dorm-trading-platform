@@ -1115,6 +1115,8 @@ describe('P3-04 Mobile Reviews (UC-30, UC-31, UC-32, FR-10, NFR-01, NFR-03)', ()
       reputationScore: 125,
       isOwnProfile: true,
     });
+    fireEvent.press(screen.getByTestId('profile-reviews'));
+    expect(mockNavigate).toHaveBeenCalledWith('MyReviews');
   });
 
   test('useReviews resets automatically and discards late in-flight responses when session logs out or switches users', async () => {
