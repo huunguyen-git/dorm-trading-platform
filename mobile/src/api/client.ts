@@ -65,7 +65,7 @@ function extractErrorDetails(parsed: unknown): ApiErrorDetails | undefined {
 let refreshFlight: Promise<void> | null = null;
 
 const baseUrl = () => {
-  const url = process.env.EXPO_PUBLIC_API_URL;
+  const url = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
   if (!url) throw new Error('EXPO_PUBLIC_API_URL is required');
   return url;
 };
@@ -289,7 +289,7 @@ function parseAccountRestriction(raw: string): AccountRestriction | null {
 }
 
 async function handleRestrictedResponse(
-  response: Response,
+  response: { status: number },
   raw: string,
   clearSession: boolean,
 ): Promise<void> {
