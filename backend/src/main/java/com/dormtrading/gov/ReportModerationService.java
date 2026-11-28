@@ -304,6 +304,9 @@ public class ReportModerationService {
             basis = requireText(input.basis(), 2000, "Vui lòng nhập căn cứ xử lý.");
         }
 
+        // Serialize a decision with submissions for the same target and category.
+        db.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> {},
+                "report:grp:" + targetType + ":" + input.targetId() + ":" + category);
         // Lock pending reports in deterministic order to guarantee at-most-once resolution.
         List<Map<String, Object>> pendingRows = db.queryForList(
                 "SELECT ma_bao_cao, nguoi_bao_cao_id FROM bao_caos " +
@@ -367,6 +370,11 @@ public class ReportModerationService {
                             "WHERE ma_bao_cao = ?",
                     moderatorId, decisionId, row.get("ma_bao_cao"));
         }
+
+        db.update("UPDATE nhom_bao_caos SET trang_thai = 'DA_XU_LY', nguoi_xu_ly_id = ?, version = version + 1 " +
+                        "WHERE loai_doi_tuong = ? AND doi_tuong_id = ? AND danh_muc_vi_pham = ? " +
+                        "AND trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY')",
+                moderatorId, targetType, input.targetId(), category);
 
         boolean penaltyApplied = false;
         Integer scoreAfter = null;

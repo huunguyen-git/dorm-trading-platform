@@ -9,6 +9,7 @@ import type {
 
 import type { OrderRoleFilter, OrderStatus } from './orders/types';
 import type { HelpCategoryId } from './help/helpContent';
+import type { ReportRouteParams } from './reports/types';
 
 export type RootStack = {
   Listings: undefined;
@@ -48,6 +49,7 @@ export type RootStack = {
     reputationScore?: number;
     isOwnProfile?: boolean;
   };
+  Report: ReportRouteParams;
 };
 
 export type Nav = NativeStackNavigationProp<RootStack>;
