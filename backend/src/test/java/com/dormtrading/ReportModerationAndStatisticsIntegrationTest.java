@@ -262,6 +262,63 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void topSubjectsCountsLiveListingsByCurrentTimeNotSemesterEnd() {
+        // Regression 05276b7: CTE listed loc expires_at >= period.to() (cuoi hoc ky 3-5 thang) trong khi
+        // tin P2-01 co expires_at = published_at + 30 ngay, nen tin dang hoat dong bi loai gan het.
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        String liveCode = "LIVE" + suffix;
+        Instant now = Instant.now();
+        // Tin con song (now + 30d) duoc dem; tin da het han lazy (now - 1d) bi loai.
+        createListing(sellerId, "Tin con han " + liveCode, liveCode, "Mon con han " + liveCode, 5000, "BAN_LE",
+                "CONG_KHAI", now.plusSeconds(30L * 86_400));
+        createListing(sellerId, "Tin het han " + liveCode, liveCode, "Mon con han " + liveCode, 6000, "BAN_LE",
+                "CONG_KHAI", now.minusSeconds(86_400));
+
+        Map<String, Object> row = given().auth().oauth2(seniorToken)
+                .queryParam("limit", 50)
+                .when().get("/api/v1/admin/senior/statistics/top-subjects")
+                .then().statusCode(200)
+                .extract().jsonPath().getList("items", Map.class).stream()
+                .filter(it -> liveCode.equals(it.get("subjectCode")))
+                .findFirst().orElseThrow();
+        assertThat(((Number) row.get("activeListingCount")).longValue()).isEqualTo(1L);
+    }
+
+    @Test
+    void zeroPriceActiveCountsExcludeLazyExpiredListings() {
+        // FR-18: totalActiveListings khong duoc dem tin CONG_KHAI da qua expires_at chua chay batch.
+        // Singleton container nen do bang muc tang (delta), khong so tuyet doi.
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        Instant now = Instant.now();
+
+        long activeBefore = zeroPriceActive().get("totalActiveListings");
+        long zeroActiveBefore = zeroPriceActive().get("zeroPriceActiveListings");
+
+        // Tin het han van CONG_KHAI trong DB (batch chua chay) nhung khong duoc tinh la active.
+        UUID expired = createListing(sellerId, "0d het han " + suffix, "ZP" + suffix, "Mon ZP " + suffix, 0,
+                "CHO_TANG", "CONG_KHAI", now.minusSeconds(86_400));
+        assertThat(db.queryForObject("SELECT trang_thai FROM tin_dangs WHERE ma_tin = ?", String.class, expired))
+                .isEqualTo("CONG_KHAI");
+        assertThat(zeroPriceActive().get("totalActiveListings")).isEqualTo(activeBefore);
+        assertThat(zeroPriceActive().get("zeroPriceActiveListings")).isEqualTo(zeroActiveBefore);
+
+        // Tin con han duoc tinh la active va zero.
+        createListing(sellerId, "0d con han " + suffix, "ZP" + suffix, "Mon ZP " + suffix, 0, "CHO_TANG",
+                "CONG_KHAI", now.plusSeconds(30L * 86_400));
+        assertThat(zeroPriceActive().get("totalActiveListings")).isEqualTo(activeBefore + 1);
+        assertThat(zeroPriceActive().get("zeroPriceActiveListings")).isEqualTo(zeroActiveBefore + 1);
+    }
+
+    private Map<String, Long> zeroPriceActive() {
+        Map<String, Object> raw = given().auth().oauth2(seniorToken)
+                .when().get("/api/v1/admin/senior/statistics/zero-price")
+                .then().statusCode(200).extract().jsonPath().getMap("$");
+        return Map.of(
+                "totalActiveListings", ((Number) raw.get("totalActiveListings")).longValue(),
+                "zeroPriceActiveListings", ((Number) raw.get("zeroPriceActiveListings")).longValue());
+    }
+
+    @Test
     void statisticsCountDisputesFromDisputeStatusAndExcludePendingAccounts() {
         // UC-29: tranh chấp la giao dich CHO_XU_LY; schema khong co gia tri 'TRANH_CHAP'.
         UUID disputeListing = createListing(sellerId, "Tin tranh cham P306", "IT007", "Thuong mai dien tu", 10000, "BAN_LE");

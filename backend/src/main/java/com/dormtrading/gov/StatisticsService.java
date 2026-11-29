@@ -85,7 +85,10 @@ public class StatisticsService {
                 "  FROM tin_dangs t " +
                 "  WHERE t.trang_thai = 'CONG_KHAI' " +
                 "    AND COALESCE(t.published_at, t.created_at) >= ? AND COALESCE(t.published_at, t.created_at) < ? " +
-                "    AND (t.expires_at IS NULL OR t.expires_at >= ?) " +
+                // FR-15 "tin dang ban" = con song o thoi diem hien tai (khop DiscoveryService), khong phai
+                // con ton tai den het hoc kỳ: tin P2-01 co expires_at = published_at + 30 ngay nen loc theo
+                // period.to() (hoc ky 3-5 thang) loai gan nhu moi tin dang hoat dong.
+                "    AND (t.expires_at IS NULL OR t.expires_at > ?) " +
                 "    AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL) " +
                 "  GROUP BY 1, 2" +
                 ") " +
@@ -105,7 +108,7 @@ public class StatisticsService {
                 rs.getLong("active_listing_count"),
                 0L),
                 Timestamp.from(period.from()), Timestamp.from(period.to()),
-                Timestamp.from(period.from()), Timestamp.from(period.to()), Timestamp.from(period.to()),
+                Timestamp.from(period.from()), Timestamp.from(period.to()), Timestamp.from(clock.instant()),
                 limit);
 
         return new TopSubjectsResponse(period, items, false);
@@ -255,10 +258,14 @@ public class StatisticsService {
         long zeroPriceCount = ((Number) txCounts.get("zero_count")).longValue();
         long paidCount = totalCompleted - zeroPriceCount;
 
+        // FR-18: chi dem tin CONG_KHAI chua het han lazy-expiry (khop DiscoveryService), tranh dem tin
+        // da qua expires_at nhung batch chua kip doi trang thai.
         Map<String, Object> listingCounts = db.queryForMap(
                 "SELECT count(*) AS total_active, " +
                         "count(*) FILTER (WHERE gia_vnd = 0 OR hinh_thuc = 'CHO_TANG') AS zero_active " +
-                        "FROM tin_dangs WHERE trang_thai = 'CONG_KHAI'");
+                        "FROM tin_dangs WHERE trang_thai = 'CONG_KHAI' " +
+                        "AND (expires_at IS NULL OR expires_at > ?)",
+                Timestamp.from(clock.instant()));
 
         long totalActiveListings = ((Number) listingCounts.get("total_active")).longValue();
         long zeroPriceActiveListings = ((Number) listingCounts.get("zero_active")).longValue();
