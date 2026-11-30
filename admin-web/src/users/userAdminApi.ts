@@ -154,6 +154,11 @@ export interface UnlockUserPayload {
   expectedVersion?: number;
 }
 
+export interface DeleteUserPayload {
+  reason: string;
+  expectedVersion?: number;
+}
+
 export function buildAdminUsersQuery(params: AdminUserSearchParams = {}): string {
   const search = new URLSearchParams();
   const trimmedQ = params.q?.trim();
@@ -249,6 +254,18 @@ export function unlockAdminUser(userId: string, payload: UnlockUserPayload) {
   });
 }
 
+/** UC-16: Xóa (vô hiệu hóa vĩnh viễn) tài khoản người dùng. Lý do bắt buộc 1–1000 ký tự. */
+export function deleteAdminUser(userId: string, payload: DeleteUserPayload) {
+  const body: DeleteUserPayload = {
+    reason: payload.reason,
+    ...(typeof payload.expectedVersion === 'number' ? { expectedVersion: payload.expectedVersion } : {}),
+  };
+  return api<AdminUserDetail>(`/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    body: JSON.stringify(body),
+  });
+}
+
 export const userAdminApi = {
   listUsers: listAdminUsers,
   getUserDetail: getAdminUserDetail,
@@ -258,4 +275,5 @@ export const userAdminApi = {
   getModerationLogs: getAdminUserModerationLogs,
   lockUser: lockAdminUser,
   unlockUser: unlockAdminUser,
+  deleteUser: deleteAdminUser,
 };

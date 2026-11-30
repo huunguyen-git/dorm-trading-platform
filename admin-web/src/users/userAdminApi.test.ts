@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import {
   buildAdminUsersQuery,
+  deleteAdminUser,
   getAdminUserDetail,
   getAdminUserModerationLogs,
   getAdminUserReputationHistory,
@@ -78,6 +79,20 @@ describe('userAdminApi', () => {
   it('calls GET /admin/users/:userId with URL-encoded userId', async () => {
     await getAdminUserDetail('user-123');
     expect(mockedApi).toHaveBeenCalledWith('/admin/users/user-123');
+  });
+
+  it('sends DELETE /admin/users/:userId with reason and optional expectedVersion (UC-16)', async () => {
+    await deleteAdminUser('u-7', { reason: 'Gian lận', expectedVersion: 4 });
+    expect(mockedApi).toHaveBeenCalledWith('/admin/users/u-7', {
+      method: 'DELETE',
+      body: JSON.stringify({ reason: 'Gian lận', expectedVersion: 4 }),
+    });
+
+    await deleteAdminUser('u-7', { reason: 'Gian lận' });
+    expect(mockedApi).toHaveBeenLastCalledWith('/admin/users/u-7', {
+      method: 'DELETE',
+      body: JSON.stringify({ reason: 'Gian lận' }),
+    });
   });
 
   it('sends strictly the allowed UC-12 keys (including student cards and expectedVersion) in PATCH /admin/users/:userId', async () => {
