@@ -19,6 +19,8 @@ export const profileApi = {
     api<Challenge>('/profile/email', { method: 'PATCH', body: JSON.stringify({ currentPassword, newEmail }) }),
   verifyEmail: (challengeId: string, code: string) =>
     api<void>('/profile/email/verify', { method: 'POST', body: JSON.stringify({ challengeId, code }) }),
+  /** UC-15: tự xóa tài khoản. Thành công 204; server revoke mọi phiên nên token cũ chết ngay. */
+  deleteAccount: () => api<void>('/profile/account', { method: 'DELETE' }),
   /** Ảnh thẻ cần Authorization nên tải qua client rồi đổi sang data URI để <Image> hiển thị. */
   async cardUri(ownerId: string) {
     const file = await attachment(`/profile/student-cards/${ownerId}`);
