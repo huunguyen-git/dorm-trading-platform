@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -319,6 +320,91 @@ class AccountDeletionApiTest extends BaseIntegrationTest {
         assertThat(audit.get("new_status")).isEqualTo("VO_HIEU_HOA");
         assertThat(audit.get("created_at")).isNotNull();
         assertThat(String.valueOf(audit.get("details"))).containsPattern("\"hiddenListings\":\\s*1");
+    }
+
+    @Test
+    @DisplayName("UC-15 §3.3 & FR-12: Tài khoản BI_KHOA không tự xóa được (403 ACCOUNT_RESTRICTED) — khóa tạm hết hạn thì mở khóa rồi xóa được")
+    void selfDeleteRejectedForRestrictedAccountAndAllowedAfterTemporaryLockExpiry() {
+        var permanent = createAccount(true, null);
+        String permanentToken = loginMobile(permanent);
+        db.update(
+                "UPDATE thanh_viens SET trang_thai_tai_khoan = 'BI_KHOA', loai_han_che = 'KHOA_VINH_VIEN', " +
+                "ly_do_han_che = 'Vi phạm nghiêm trọng', cho_phep_khieu_nai = TRUE WHERE user_id = ?",
+                permanent.id()
+        );
+
+        given().auth().oauth2(permanentToken)
+                .delete("/api/v1/profile/account")
+                .then()
+                .statusCode(403)
+                .body("code", equalTo("ACCOUNT_RESTRICTED"))
+                .body("restriction.lockType", equalTo("KHOA_VINH_VIEN"));
+
+        // Trạng thái hạn chế được giữ nguyên, không bị ghi đè thành VO_HIEU_HOA.
+        var row = db.queryForMap("SELECT * FROM thanh_viens WHERE user_id = ?", permanent.id());
+        assertThat(row.get("trang_thai_tai_khoan")).isEqualTo("BI_KHOA");
+        assertThat(row.get("loai_han_che")).isEqualTo("KHOA_VINH_VIEN");
+        assertThat(row.get("ly_do_han_che")).isEqualTo("Vi phạm nghiêm trọng");
+        assertThat(row.get("cho_phep_khieu_nai")).isEqualTo(true);
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM auth_session WHERE user_id = ? AND revoked = FALSE",
+                Integer.class, permanent.id())).isPositive();
+        assertThat(auditRow(permanent.id(), "DELETE_ACCOUNT_SELF")).isNull();
+
+        // Khóa tạm đã hết hạn: FR-12 đối soát mở khóa trước, nên tài khoản không bị chặn oan.
+        var temporary = createAccount(true, null);
+        String temporaryToken = loginMobile(temporary);
+        db.update(
+                "UPDATE thanh_viens SET trang_thai_tai_khoan = 'BI_KHOA', loai_han_che = 'KHOA_TAM_THOI', " +
+                "khoa_den_ngay = ?, ly_do_han_che = 'Vi phạm lần đầu' WHERE user_id = ?",
+                Timestamp.from(currentTime.get().minusSeconds(60)),
+                temporary.id()
+        );
+
+        given().auth().oauth2(temporaryToken)
+                .delete("/api/v1/profile/account")
+                .then()
+                .statusCode(204);
+
+        assertThat(db.queryForObject(
+                "SELECT trang_thai_tai_khoan FROM thanh_viens WHERE user_id = ?", String.class, temporary.id()))
+                .isEqualTo("VO_HIEU_HOA");
+        // Đối soát thật sự đã chạy (ghi nhật ký mở khóa) trước khi xóa.
+        assertThat(auditRow(temporary.id(), "UNLOCK_EXPIRED_TEMP")).isNotNull();
+    }
+
+    @Test
+    @DisplayName("UC-16 §2: Xóa tài khoản nhân sự kết thúc vai_tro_quan_tri trong cùng giao dịch")
+    void moderatorDeleteEndsAdminRoleAssignments() {
+        var senior = createAccount(true, "QUAN_TRI_VIEN_CAP_CAO");
+        var targetModerator = createAccount(true, "KIEM_DUYET_VIEN");
+        String seniorToken = loginAdminWeb(senior);
+
+        given().auth().oauth2(seniorToken)
+                .header("Origin", ALLOWED_ORIGIN)
+                .contentType("application/json")
+                .body(Map.of("reason", "Vi phạm nghiêm trọng"))
+                .delete("/api/v1/admin/users/" + targetModerator.id())
+                .then()
+                .statusCode(200)
+                .body("accountStatus", equalTo("VO_HIEU_HOA"))
+                .body("systemRoles", empty());
+
+        var roleRow = db.queryForMap(
+                "SELECT trang_thai_hieu_luc, ket_thuc FROM vai_tro_quan_tri WHERE user_id = ?",
+                targetModerator.id()
+        );
+        assertThat(roleRow.get("trang_thai_hieu_luc")).isEqualTo(false);
+        assertThat(roleRow.get("ket_thuc")).isNotNull();
+
+        // Lọc theo vai trò không còn trả về tài khoản đã xóa.
+        String listBody = given().auth().oauth2(seniorToken)
+                .get("/api/v1/admin/users?role=MODERATOR&page=0&size=50")
+                .then()
+                .statusCode(200)
+                .extract()
+                .asString();
+        assertThat(listBody).doesNotContain(targetModerator.email());
     }
 
     @Test

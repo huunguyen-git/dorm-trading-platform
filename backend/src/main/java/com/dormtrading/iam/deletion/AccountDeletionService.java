@@ -1,8 +1,10 @@
 package com.dormtrading.iam.deletion;
 
+import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.management.UserManagementDtos.UserDetail;
 import com.dormtrading.iam.management.UserManagementService;
+import com.dormtrading.review.reputation.ReputationLedgerService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
@@ -47,17 +49,20 @@ public class AccountDeletionService {
     private final JdbcTemplate db;
     private final Clock clock;
     private final UserManagementService userManagement;
+    private final ReputationLedgerService reputationLedger;
     private final ObjectMapper objectMapper;
 
     public AccountDeletionService(
             JdbcTemplate db,
             Clock clock,
             UserManagementService userManagement,
+            ReputationLedgerService reputationLedger,
             ObjectMapper objectMapper
     ) {
         this.db = db;
         this.clock = clock;
         this.userManagement = userManagement;
+        this.reputationLedger = reputationLedger;
         this.objectMapper = objectMapper;
     }
 
@@ -109,7 +114,7 @@ public class AccountDeletionService {
             String auditAction,
             Long expectedVersion
     ) {
-        var lockedRow = one("SELECT * FROM thanh_viens WHERE user_id = ? FOR UPDATE", targetUserId);
+        Map<String, Object> lockedRow = one("SELECT * FROM thanh_viens WHERE user_id = ? FOR UPDATE", targetUserId);
         if (lockedRow == null) {
             throw new AuthFailure(404, "USER_NOT_FOUND", "Không tìm thấy người dùng.");
         }
@@ -118,6 +123,19 @@ public class AccountDeletionService {
 
         if (!"DELETE_ACCOUNT_SELF".equals(auditAction)) {
             enforceDeletionPrivilege(actorId, targetUserId, currentTime);
+        } else {
+            // P1-05/UC-13 cùng chuẩn với ProfileService.requireMutable và AuthService.changePassword:
+            // tài khoản đang bị khóa không được tự xóa để xóa sạch trạng thái hạn chế/khiếu nại.
+            // Khóa tạm đã hết hạn nhưng chưa đối soát thì mở khóa trước rồi xét tiếp (FR-12).
+            if (isRestricted(lockedRow) && reconcileExpiredTemporaryLock(targetUserId)) {
+                lockedRow = one("SELECT * FROM thanh_viens WHERE user_id = ? FOR UPDATE", targetUserId);
+                if (lockedRow == null) {
+                    throw new AuthFailure(404, "USER_NOT_FOUND", "Không tìm thấy người dùng.");
+                }
+            }
+            if (isRestricted(lockedRow)) {
+                throw restrictionFailure(lockedRow);
+            }
         }
 
         if ("VO_HIEU_HOA".equals(lockedRow.get("trang_thai_tai_khoan"))) {
@@ -193,9 +211,22 @@ public class AccountDeletionService {
                 targetUserId
         );
 
+        // Tài khoản nhân sự bị xóa không còn hiệu lực vai trò: nếu giữ trang_thai_hieu_luc = TRUE thì
+        // các truy vấn lọc theo vai trò (UserManagementService) vẫn coi tài khoản đã xóa là staff.
+        // GREATEST giữ bất biến ket_thuc >= bat_dau với vai trò được hẹn hiệu lực trong tương lai.
+        int endedAdminRoles = db.update(
+                "UPDATE vai_tro_quan_tri SET trang_thai_hieu_luc = FALSE, ket_thuc = GREATEST(?, bat_dau) " +
+                "WHERE user_id = ? AND trang_thai_hieu_luc = TRUE",
+                at(currentTime),
+                targetUserId
+        );
+
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("hiddenListings", hiddenListings);
         details.put("revokedSessions", revokedSessions);
+        if (endedAdminRoles > 0) {
+            details.put("endedAdminRoles", endedAdminRoles);
+        }
         if ("DELETE_ACCOUNT_MODERATOR".equals(auditAction)) {
             details.put("initiatedBy", "MODERATOR");
         }
@@ -216,6 +247,27 @@ public class AccountDeletionService {
         );
 
         return userManagement.getUserDetail(targetUserId);
+    }
+
+    private boolean isRestricted(Map<String, Object> row) {
+        return row != null && "BI_KHOA".equals(row.get("trang_thai_tai_khoan"));
+    }
+
+    /** FR-12: khóa tạm hết hạn được đối soát (mở khóa) trước khi chặn thao tác. */
+    private boolean reconcileExpiredTemporaryLock(UUID userId) {
+        return reputationLedger.reconcileExpiredTemporaryLock(userId);
+    }
+
+    private AccountRestrictedFailure restrictionFailure(Map<String, Object> row) {
+        var lockedUntil = row.get("khoa_den_ngay");
+        return new AccountRestrictedFailure(new AccountRestrictedFailure.RestrictionPayload(
+                row.get("trang_thai_tai_khoan").toString(),
+                (String) row.get("loai_han_che"),
+                (String) row.get("ly_do_han_che"),
+                lockedUntil instanceof Timestamp timestamp ? timestamp.toInstant() : null,
+                Boolean.TRUE.equals(row.get("cho_phep_khieu_nai")),
+                ((Number) row.get("diem_uy_tin")).intValue()
+        ));
     }
 
     /** Cùng chuẩn quyền với khóa/mở khóa tài khoản (UC-13): Kiểm duyệt viên không chạm staff cấp cao hơn. */
