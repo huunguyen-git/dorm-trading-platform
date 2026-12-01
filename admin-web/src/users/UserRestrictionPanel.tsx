@@ -626,6 +626,7 @@ export default function UserRestrictionPanel({
                 <textarea
                   id="delete-reason"
                   placeholder="Ghi rõ căn cứ vô hiệu hóa tài khoản khỏi hệ thống..."
+                  maxLength={1000}
                   value={deleteReason}
                   disabled={controlsDisabled}
                   onChange={(e) => setDeleteReason(e.target.value)}

@@ -423,6 +423,30 @@ describe('UserRestrictionPanel', () => {
     expect(screen.getByRole('button', { name: 'Xóa tài khoản' })).toBeDisabled();
   });
 
+  it('chặn vượt 1000 ký tự và đặt trần maxLength cho lý do xóa (UC-16 3.3)', async () => {
+    render(
+      <UserRestrictionPanel
+        currentUser={seniorAdminActor}
+        detail={activeMemberDetail}
+        onRestrictionChanged={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tài khoản' }));
+    const reasonBox = screen.getByLabelText('Lý do xóa tài khoản *') as HTMLTextAreaElement;
+    expect(reasonBox.maxLength).toBe(1000);
+
+    // Backend chặn >1000 ký tự: UI cũng báo lỗi trước khi sang bước xác nhận.
+    fireEvent.change(reasonBox, { target: { value: 'a'.repeat(1001) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Lý do xóa tài khoản không được vượt quá 1000 ký tự.',
+    );
+    expect(screen.queryByLabelText('Xác nhận quyết định xóa tài khoản')).not.toBeInTheDocument();
+    expect(mockedApi).not.toHaveBeenCalled();
+  });
+
   it('auto-reloads user detail when delete returns 409 conflict (UC-16 3.3)', async () => {
     const onChanged = vi.fn();
     const reloadedDetail: AdminUserDetail = { ...activeMemberDetail, version: 7 };
