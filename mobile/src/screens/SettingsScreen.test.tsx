@@ -1,0 +1,118 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { profileApi } from '../profile/api';
+import { useSession, type User } from '../auth/session';
+import SettingsScreen from './SettingsScreen';
+
+const mockReset = jest.fn();
+const mockReplace = jest.fn();
+const mockNavigate = jest.fn();
+const mockNavigation = {
+  navigate: mockNavigate,
+  replace: mockReplace,
+  reset: mockReset,
+  goBack: jest.fn(),
+  canGoBack: jest.fn(() => true),
+  addListener: jest.fn(() => () => {}),
+};
+
+jest.mock('@react-navigation/native', () => {
+  const actual = jest.requireActual('@react-navigation/native') as Record<string, unknown>;
+  return { ...actual, useNavigation: () => mockNavigation };
+});
+
+jest.mock('../profile/api', () => ({
+  profileApi: {
+    changeEmail: jest.fn(),
+    verifyEmail: jest.fn(),
+    deleteAccount: jest.fn(),
+  },
+}));
+
+const mockedDeleteAccount = profileApi.deleteAccount as unknown as jest.Mock<() => Promise<void>>;
+const mockedLogout = jest.fn(async () => {});
+
+const activeMember: User = {
+  id: 'member-1',
+  name: 'Nguyễn Minh Quân',
+  email: 'quan@uit.edu.vn',
+  studentId: '22520001',
+  role: 'member',
+  roles: ['MEMBER'],
+  emailVerified: true,
+  profileApproved: true,
+  accountStatus: 'HOAT_DONG',
+};
+
+describe('UC-15 · Tự xóa tài khoản trên màn hình Cài đặt', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useSession.setState({
+      token: 'member-jwt',
+      user: activeMember,
+      loading: false,
+      restriction: null,
+      restrictionDismissed: false,
+      logout: mockedLogout,
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('UC-15 §3.2: xác nhận 2 bước — bấm Hủy thì không gọi API và giữ nguyên phiên', async () => {
+    render(<SettingsScreen />);
+
+    fireEvent.press(screen.getByTestId('settings-delete'));
+    expect(screen.getByTestId('settings-delete-confirm')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Hủy'));
+    await waitFor(() => expect(screen.queryByTestId('settings-delete-confirm')).toBeNull());
+
+    expect(mockedDeleteAccount).not.toHaveBeenCalled();
+    expect(mockedLogout).not.toHaveBeenCalled();
+    expect(mockReset).not.toHaveBeenCalled();
+    // Bước 1 vẫn còn để người dùng mở lại luồng xóa.
+    expect(screen.getByTestId('settings-delete')).toBeTruthy();
+    expect(useSession.getState().token).toBe('member-jwt');
+  });
+
+  test('UC-15 §3.1: xác nhận xóa — gọi DELETE, clear phiên và về danh sách tin', async () => {
+    mockedDeleteAccount.mockResolvedValueOnce(undefined);
+    render(<SettingsScreen />);
+
+    fireEvent.press(screen.getByTestId('settings-delete'));
+    fireEvent.press(screen.getByTestId('settings-delete-confirm'));
+
+    await waitFor(() => expect(mockedDeleteAccount).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockedLogout).toHaveBeenCalledTimes(1));
+    expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'Listings' }] });
+  });
+
+  test('UC-15 §3.3: lỗi 409 ACTIVE_TRANSACTIONS hiển thị thông báo và giữ phiên', async () => {
+    mockedDeleteAccount.mockRejectedValueOnce(
+      new Error('Tài khoản đang có 1 giao dịch chưa hoàn tất. Hãy hoàn tất hoặc hủy các giao dịch đang xử lý trước khi xóa.'),
+    );
+    render(<SettingsScreen />);
+
+    fireEvent.press(screen.getByTestId('settings-delete'));
+    fireEvent.press(screen.getByTestId('settings-delete-confirm'));
+
+    expect(await screen.findByText(/giao dịch chưa hoàn tất/)).toBeTruthy();
+    expect(mockedLogout).not.toHaveBeenCalled();
+    expect(mockReset).not.toHaveBeenCalled();
+    expect(useSession.getState().token).toBe('member-jwt');
+    // Vẫn ở bước xác nhận để người dùng thử lại sau khi xử lý giao dịch.
+    expect(screen.getByTestId('settings-delete-confirm')).toBeTruthy();
+  });
+
+  test('UC-15 §2: tài khoản BI_KHOA không thấy lối vào xóa tài khoản', () => {
+    useSession.setState({ user: { ...activeMember, accountStatus: 'BI_KHOA' } });
+    render(<SettingsScreen />);
+
+    expect(screen.queryByTestId('settings-delete')).toBeNull();
+    expect(screen.getByText(/Tài khoản đang bị khóa nên không thể đổi email hay mật khẩu/)).toBeTruthy();
+  });
+});

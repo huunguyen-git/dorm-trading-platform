@@ -304,7 +304,9 @@ describe('UserRestrictionPanel', () => {
         onRestrictionChanged={vi.fn()}
       />,
     );
-    expect(screen.getByText('Không thể tự khóa/mở khóa tài khoản của chính mình.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Không thể tự khóa/mở khóa/xóa tài khoản của chính mình. Thành viên tự xóa tài khoản trên ứng dụng di động (UC-15).'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Khóa tài khoản' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Mở khóa tài khoản' })).toBeDisabled();
 
@@ -317,7 +319,7 @@ describe('UserRestrictionPanel', () => {
       />,
     );
     expect(
-      screen.getByText('Tài khoản đã bị xóa/vô hiệu hóa, không thể thực hiện khóa hoặc mở khóa.'),
+      screen.getByText('Tài khoản đã bị xóa/vô hiệu hóa, không thể khóa, mở khóa hoặc xóa thêm.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Khóa tài khoản' })).toBeDisabled();
 
@@ -336,7 +338,7 @@ describe('UserRestrictionPanel', () => {
     );
     expect(
       screen.getByText(
-        'Kiểm duyệt viên không được khóa/mở khóa Kiểm duyệt viên khác hoặc Quản trị viên cấp cao.',
+        'Kiểm duyệt viên không được khóa/mở khóa/xóa Kiểm duyệt viên khác hoặc Quản trị viên cấp cao.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Khóa tài khoản' })).toBeDisabled();
@@ -349,6 +351,128 @@ describe('UserRestrictionPanel', () => {
       />,
     );
     expect(screen.getByRole('button', { name: 'Khóa tài khoản' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Xóa tài khoản' })).toBeEnabled();
+  });
+
+  it('enforces UC-16 2-step delete flow: blocks blank reason, cancels without DELETE, submits reason + expectedVersion', async () => {
+    const onChanged = vi.fn();
+    const deletedDetail: AdminUserDetail = {
+      ...activeMemberDetail,
+      accountStatus: 'VO_HIEU_HOA',
+      restrictionType: null,
+      restrictionReason: 'Gian lận giao dịch có bằng chứng',
+      appealable: false,
+      version: 5,
+    };
+
+    const { rerender } = render(
+      <UserRestrictionPanel
+        currentUser={seniorAdminActor}
+        detail={activeMemberDetail}
+        onRestrictionChanged={onChanged}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tài khoản' }));
+    // UC-16 3.3: blank reason blocked before confirmation
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Vui lòng nhập lý do xóa tài khoản.');
+    expect(screen.queryByLabelText('Xác nhận quyết định xóa tài khoản')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Lý do xóa tài khoản *'), {
+      target: { value: '  Gian lận giao dịch có bằng chứng  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+
+    const confirmBox = await screen.findByLabelText('Xác nhận quyết định xóa tài khoản');
+    expect(within(confirmBox).getByText(/Vô hiệu hóa \(VO_HIEU_HOA\)/)).toBeInTheDocument();
+    expect(within(confirmBox).getByText('Gian lận giao dịch có bằng chứng')).toBeInTheDocument();
+    expect(mockedApi).not.toHaveBeenCalled();
+
+    // UC-16 3.2: cancel closes form without DELETE
+    fireEvent.click(within(confirmBox).getByRole('button', { name: 'Hủy' }));
+    expect(screen.queryByLabelText('Biểu mẫu xóa tài khoản')).not.toBeInTheDocument();
+    expect(mockedApi).not.toHaveBeenCalled();
+
+    // Re-open and confirm delete
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tài khoản' }));
+    fireEvent.change(screen.getByLabelText('Lý do xóa tài khoản *'), {
+      target: { value: 'Gian lận giao dịch có bằng chứng' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+    mockedApi.mockResolvedValueOnce(deletedDetail as never);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận xóa vĩnh viễn' }));
+
+    await waitFor(() =>
+      expect(mockedApi).toHaveBeenCalledWith('/admin/users/user-500', {
+        method: 'DELETE',
+        body: JSON.stringify({ reason: 'Gian lận giao dịch có bằng chứng', expectedVersion: 4 }),
+      }),
+    );
+    expect(onChanged).toHaveBeenCalledWith(deletedDetail);
+    expect(await screen.findByText('Đã xóa (vô hiệu hóa vĩnh viễn) tài khoản người dùng.')).toBeInTheDocument();
+
+    // Deleted account: controls disabled, delete button gone from usable state
+    rerender(
+      <UserRestrictionPanel
+        currentUser={seniorAdminActor}
+        detail={deletedDetail}
+        onRestrictionChanged={onChanged}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Xóa tài khoản' })).toBeDisabled();
+  });
+
+  it('chặn vượt 1000 ký tự và đặt trần maxLength cho lý do xóa (UC-16 3.3)', async () => {
+    render(
+      <UserRestrictionPanel
+        currentUser={seniorAdminActor}
+        detail={activeMemberDetail}
+        onRestrictionChanged={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tài khoản' }));
+    const reasonBox = screen.getByLabelText('Lý do xóa tài khoản *') as HTMLTextAreaElement;
+    expect(reasonBox.maxLength).toBe(1000);
+
+    // Backend chặn >1000 ký tự: UI cũng báo lỗi trước khi sang bước xác nhận.
+    fireEvent.change(reasonBox, { target: { value: 'a'.repeat(1001) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Lý do xóa tài khoản không được vượt quá 1000 ký tự.',
+    );
+    expect(screen.queryByLabelText('Xác nhận quyết định xóa tài khoản')).not.toBeInTheDocument();
+    expect(mockedApi).not.toHaveBeenCalled();
+  });
+
+  it('auto-reloads user detail when delete returns 409 conflict (UC-16 3.3)', async () => {
+    const onChanged = vi.fn();
+    const reloadedDetail: AdminUserDetail = { ...activeMemberDetail, version: 7 };
+
+    render(
+      <UserRestrictionPanel
+        currentUser={seniorAdminActor}
+        detail={activeMemberDetail}
+        onRestrictionChanged={onChanged}
+      />,
+    );
+
+    mockedApi
+      .mockRejectedValueOnce(new ApiError(409, 'Tài khoản đang có giao dịch chưa hoàn tất.'))
+      .mockResolvedValueOnce(reloadedDetail as never);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tài khoản' }));
+    fireEvent.change(screen.getByLabelText('Lý do xóa tài khoản *'), { target: { value: 'Thử xóa' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận xóa vĩnh viễn' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Tài khoản đang có giao dịch chưa hoàn tất.');
+    expect(alert).toHaveTextContent('Đã tự động tải lại thông tin tài khoản mới nhất.');
+    expect(mockedApi).toHaveBeenCalledWith('/admin/users/user-500');
+    expect(onChanged).toHaveBeenCalledWith(reloadedDetail);
   });
 
   it('surfaces 403 error and auto-reloads user detail when lock or unlock returns 409 conflict (UC-13/14 3.3)', async () => {

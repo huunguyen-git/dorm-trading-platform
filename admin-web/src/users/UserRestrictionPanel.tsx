@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { User } from '../auth/session';
 import {
+  deleteAdminUser,
   getAdminUserDetail,
   lockAdminUser,
   unlockAdminUser,
@@ -17,7 +18,14 @@ export interface UserRestrictionPanelProps {
   onConflictReload?: (userId: string) => void | Promise<void>;
 }
 
-type RestrictionFlowState = 'idle' | 'lock-input' | 'lock-confirm' | 'unlock-input' | 'unlock-confirm';
+type RestrictionFlowState =
+  | 'idle'
+  | 'lock-input'
+  | 'lock-confirm'
+  | 'unlock-input'
+  | 'unlock-confirm'
+  | 'delete-input'
+  | 'delete-confirm';
 
 export default function UserRestrictionPanel({
   currentUser,
@@ -32,6 +40,7 @@ export default function UserRestrictionPanel({
   const [estimatedLockedUntil, setEstimatedLockedUntil] = useState<string | null>(null);
 
   const [unlockReason, setUnlockReason] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -44,6 +53,7 @@ export default function UserRestrictionPanel({
     setLockReason('');
     setEstimatedLockedUntil(null);
     setUnlockReason('');
+    setDeleteReason('');
     setErrorMessage('');
     setSuccessMessage('');
   }, [detail.id]);
@@ -57,11 +67,11 @@ export default function UserRestrictionPanel({
     (targetRoles.includes('MODERATOR') || targetRoles.includes('SENIOR_ADMIN'));
 
   const guardMessage = isSelf
-    ? 'Không thể tự khóa/mở khóa tài khoản của chính mình.'
+    ? 'Không thể tự khóa/mở khóa/xóa tài khoản của chính mình. Thành viên tự xóa tài khoản trên ứng dụng di động (UC-15).'
     : isModeratorTargetingPeerOrAdmin
-      ? 'Kiểm duyệt viên không được khóa/mở khóa Kiểm duyệt viên khác hoặc Quản trị viên cấp cao.'
+      ? 'Kiểm duyệt viên không được khóa/mở khóa/xóa Kiểm duyệt viên khác hoặc Quản trị viên cấp cao.'
       : isDeactivated
-        ? 'Tài khoản đã bị xóa/vô hiệu hóa, không thể thực hiện khóa hoặc mở khóa.'
+        ? 'Tài khoản đã bị xóa/vô hiệu hóa, không thể khóa, mở khóa hoặc xóa thêm.'
         : '';
 
   const controlsDisabled = Boolean(guardMessage) || busy;
@@ -109,7 +119,62 @@ export default function UserRestrictionPanel({
     setLockReason('');
     setEstimatedLockedUntil(null);
     setUnlockReason('');
+    setDeleteReason('');
     setErrorMessage('');
+  }
+
+  function openDeleteFlow() {
+    setErrorMessage('');
+    setSuccessMessage('');
+    setDeleteReason('');
+    setFlowState('delete-input');
+  }
+
+  function handleDeleteContinue(event: FormEvent) {
+    event.preventDefault();
+    if (guardMessage) return;
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    const trimmedReason = deleteReason.trim();
+    if (!trimmedReason) {
+      setErrorMessage('Vui lòng nhập lý do xóa tài khoản.');
+      return;
+    }
+    if (trimmedReason.length > 1000) {
+      setErrorMessage('Lý do xóa tài khoản không được vượt quá 1000 ký tự.');
+      return;
+    }
+
+    setFlowState('delete-confirm');
+  }
+
+  async function handleDeleteConfirm() {
+    if (guardMessage) return;
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    setBusy(true);
+    try {
+      const updated = await deleteAdminUser(detail.id, {
+        reason: deleteReason.trim(),
+        expectedVersion: detail.version,
+      });
+      setFlowState('idle');
+      setDeleteReason('');
+      setSuccessMessage('Đã xóa (vô hiệu hóa vĩnh viễn) tài khoản người dùng.');
+      await onRestrictionChanged(updated);
+    } catch (cause) {
+      setFlowState('idle');
+      if (cause instanceof ApiError && cause.status === 409) {
+        await triggerConflictReload();
+        setErrorMessage(`${cause.message} Đã tự động tải lại thông tin tài khoản mới nhất.`);
+      } else {
+        setErrorMessage((cause as Error).message || 'Không thể xóa tài khoản.');
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   function handleLockContinue(event: FormEvent) {
@@ -258,6 +323,14 @@ export default function UserRestrictionPanel({
                 Mở khóa tài khoản
               </button>
             )}
+            <button
+              type="button"
+              className="button button-danger button-compact"
+              disabled={controlsDisabled}
+              onClick={openDeleteFlow}
+            >
+              Xóa tài khoản
+            </button>
           </div>
         )}
       </div>
@@ -527,6 +600,88 @@ export default function UserRestrictionPanel({
                   onClick={() => void handleUnlockConfirm()}
                 >
                   {busy ? 'Đang mở khóa…' : 'Xác nhận mở khóa'}
+                </button>
+                <button type="button" className="button" disabled={busy} onClick={cancelFlow}>
+                  Hủy
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {(flowState === 'delete-input' || flowState === 'delete-confirm') && (
+        <section className="account-card" aria-label="Biểu mẫu xóa tài khoản">
+          <p className="eyebrow">XÓA TÀI KHOẢN (UC-16)</p>
+          <h3>Xóa tài khoản người dùng</h3>
+          <p className="form-help" style={{ marginBottom: 16 }}>
+            Xóa là vô hiệu hóa vĩnh viễn: tài khoản không thể đăng nhập, mọi phiên bị kết thúc và các tin đang hiển
+            thị bị ẩn. Lịch sử giao dịch và địa chỉ email được bảo lưu.
+          </p>
+
+          {flowState === 'delete-input' ? (
+            <form className="admin-form" onSubmit={handleDeleteContinue} noValidate>
+              <label htmlFor="delete-reason">
+                Lý do xóa tài khoản *
+                <textarea
+                  id="delete-reason"
+                  placeholder="Ghi rõ căn cứ vô hiệu hóa tài khoản khỏi hệ thống..."
+                  maxLength={1000}
+                  value={deleteReason}
+                  disabled={controlsDisabled}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                />
+              </label>
+
+              {errorMessage && (
+                <p className="notice notice-error" role="alert">
+                  {errorMessage}
+                </p>
+              )}
+
+              <div className="form-actions-inline">
+                <button type="submit" className="button button-danger" disabled={controlsDisabled}>
+                  Tiếp tục
+                </button>
+                <button type="button" className="button" disabled={controlsDisabled} onClick={cancelFlow}>
+                  Hủy
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="admin-form" aria-label="Xác nhận quyết định xóa tài khoản">
+              <div className="confirm-summary">
+                <h4>Xác nhận quyết định xóa tài khoản</h4>
+                <dl className="meta-list">
+                  <div>
+                    <dt>Trạng thái đích</dt>
+                    <dd>Vô hiệu hóa (VO_HIEU_HOA) — không thể khôi phục bằng mở khóa</dd>
+                  </div>
+                  <div>
+                    <dt>Hệ quả</dt>
+                    <dd>Ẩn toàn bộ tin đang hiển thị, kết thúc mọi phiên đăng nhập của người dùng, giữ lịch sử giao dịch.</dd>
+                  </div>
+                  <div>
+                    <dt>Lý do xóa</dt>
+                    <dd>{deleteReason.trim()}</dd>
+                  </div>
+                </dl>
+              </div>
+
+              {errorMessage && (
+                <p className="notice notice-error" role="alert">
+                  {errorMessage}
+                </p>
+              )}
+
+              <div className="form-actions-inline">
+                <button
+                  type="button"
+                  className="button button-danger"
+                  disabled={controlsDisabled}
+                  onClick={() => void handleDeleteConfirm()}
+                >
+                  {busy ? 'Đang xóa tài khoản…' : 'Xác nhận xóa vĩnh viễn'}
                 </button>
                 <button type="button" className="button" disabled={busy} onClick={cancelFlow}>
                   Hủy

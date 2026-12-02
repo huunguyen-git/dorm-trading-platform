@@ -193,6 +193,10 @@ export function formatModerationActionType(actionType: string): string {
       return 'Tự khóa tạm theo ngưỡng điểm';
     case 'THRESHOLD_LOCK_PERMANENT':
       return 'Tự khóa vĩnh viễn theo ngưỡng điểm';
+    case 'DELETE_ACCOUNT_SELF':
+      return 'Người dùng tự xóa tài khoản';
+    case 'DELETE_ACCOUNT_MODERATOR':
+      return 'Kiểm duyệt viên xóa tài khoản';
     default:
       return actionType;
   }

@@ -22,6 +22,8 @@ export default function SettingsScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   const remaining = challenge ? Math.max(0, Math.ceil((challenge.expiresAt - now) / 1000)) : 0;
@@ -31,6 +33,9 @@ export default function SettingsScreen() {
   const wantedEmail = newEmail.trim().toLowerCase();
 
   async function run(action: () => Promise<void>) { setBusy(true); setError(''); setMessage(''); try { await action(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
+
+  // ponytail: lỗi xóa tách khỏi `error` đổi-email để hai Notice không cùng hiển thị một message. Nâng cấp khi gộp thành toast toàn màn hình.
+  async function runDelete() { setBusy(true); setDeleteError(''); try { await deleteAccountFlow(nav)(); } catch (e) { setDeleteError((e as Error).message); } finally { setBusy(false); } }
 
   function request() {
     return run(async () => {
@@ -80,5 +85,38 @@ export default function SettingsScreen() {
       <Action title="Đăng xuất thiết bị này" variant="destructive" disabled={busy} onPress={() => void run(async () => { await useSession.getState().logout(); if (typeof nav.reset === 'function') { nav.reset({ index: 0, routes: [{ name: 'Listings' }] }); } else { nav.replace('Listings'); } })} />
       <Action title="Về hồ sơ" secondary disabled={busy} onPress={() => nav.navigate('Profile')} />
     </View>
+    {/* UC-15: tự xóa tài khoản, xác nhận 2 bước; hủy xác nhận thì giữ nguyên trạng thái. */}
+    {!readOnly && (
+      <View style={ui.divider}>
+        <Text style={ui.label}>Xóa tài khoản</Text>
+        {confirmDelete ? <>
+          <Text style={ui.caption}>
+            Xóa tài khoản là vĩnh viễn: toàn bộ tin đăng đang hiển thị bị ẩn và bạn không thể đăng nhập lại.
+            Lịch sử giao dịch và email vẫn được lưu giữ.
+          </Text>
+          <Notice message={deleteError} error />
+          <Action title="Xác nhận xóa vĩnh viễn" variant="destructive" testID="settings-delete-confirm" busy={busy} onPress={() => void runDelete()} />
+          <Action title="Hủy" secondary disabled={busy} onPress={() => { setConfirmDelete(false); setDeleteError(''); }} />
+        </> : <>
+          <Text style={ui.caption}>Tài khoản chỉ xóa được khi không còn giao dịch đang xử lý.</Text>
+          <Notice message={deleteError} error />
+          <Action title="Xóa tài khoản" variant="destructive" testID="settings-delete" disabled={busy} onPress={() => { setError(''); setConfirmDelete(true); }} />
+        </>}
+      </View>
+    )}
   </AuthScreen>;
+}
+
+function deleteAccountFlow(nav: ReturnType<typeof useNavigation<Nav>>) {
+  return async () => {
+    // Chỉ clear store khi xóa thành công. 409 (còn giao dịch) giữ phiên để người dùng thấy lỗi và thử lại.
+    await profileApi.deleteAccount();
+    // Server đã revoke mọi phiên (kể cả phiên hiện tại) → về màn hình chưa đăng nhập.
+    await useSession.getState().logout();
+    if (typeof nav.reset === 'function') {
+      nav.reset({ index: 0, routes: [{ name: 'Listings' }] });
+    } else {
+      nav.replace('Listings');
+    }
+  };
 }
