@@ -7,6 +7,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -299,31 +300,14 @@ public class ChatService {
             throw new AuthFailure(400, "INVALID_INPUT", "Mã tin đăng không được để trống.");
         }
 
-        List<ListingSnapshot> listings = db.query("""
-                SELECT t.ma_tin, t.nguoi_dang_id, u.ho_ten, u.trang_thai_tai_khoan,
-                       t.tieu_de, t.mo_ta, t.gia_vnd, t.hinh_thuc, t.trang_thai, t.expires_at
-                FROM tin_dangs t
-                JOIN thanh_viens u ON u.user_id = t.nguoi_dang_id
-                WHERE t.ma_tin = ?
-                """,
-                (rs, i) -> new ListingSnapshot(
-                        rs.getObject("ma_tin", UUID.class),
-                        rs.getObject("nguoi_dang_id", UUID.class),
-                        rs.getString("ho_ten"),
-                        rs.getString("trang_thai_tai_khoan"),
-                        rs.getString("tieu_de"),
-                        rs.getString("mo_ta"),
-                        rs.getInt("gia_vnd"),
-                        rs.getString("hinh_thuc"),
-                        resolveEffectiveListingStatus(rs.getString("trang_thai"), rs.getTimestamp("expires_at"))),
-                req.listingId());
-
-        if (listings.isEmpty()) {
+        // Kiểm tra tồn tại tin đăng và hội thoại hiện hữu trước khi khóa để tránh khóa thừa cho nhánh đọc lại
+        List<ListingSnapshot> initialListings = loadListingSnapshot(req.listingId());
+        if (initialListings.isEmpty()) {
             throw new AuthFailure(404, "LISTING_NOT_FOUND", "Không tìm thấy tin đăng.");
         }
-        ListingSnapshot listing = listings.getFirst();
+        ListingSnapshot initialListing = initialListings.getFirst();
 
-        if (listing.sellerId().equals(userId)) {
+        if (initialListing.sellerId().equals(userId)) {
             throw new AuthFailure(
                     400,
                     "SELF_CONVERSATION_NOT_ALLOWED",
@@ -333,13 +317,35 @@ public class ChatService {
         List<UUID> existingIds = db.queryForList(
                 "SELECT ma_hoi_thoai FROM hoi_thoais WHERE ma_tin = ? AND nguoi_mua_id = ? AND nguoi_ban_id = ?",
                 UUID.class,
+                initialListing.id(),
+                userId,
+                initialListing.sellerId());
+        if (!existingIds.isEmpty()) {
+            return new OpenResult(buildDetailDto(loadConversationForParticipant(userId, existingIds.getFirst(), false), userId), false);
+        }
+
+        // Đối soát khóa tạm hết hạn trên thanh_viens ở REQUIRES_NEW trước khi giữ khóa giao dịch chính
+        reconcileTemporaryLockIfApplicable(initialListing.sellerId());
+
+        // Tuân thủ thứ tự khóa chuẩn toàn hệ thống: thanh_viens (ORDER BY user_id ASC, FOR KEY SHARE) -> tin_dangs (FOR SHARE)
+        lockParticipantsKeyShare(userId, initialListing.sellerId());
+        db.queryForList("SELECT ma_tin FROM tin_dangs WHERE ma_tin = ? FOR SHARE", UUID.class, initialListing.id());
+
+        // Đọc lại snapshot tươi dưới khóa để tránh TOCTOU khi tin bị ẩn/rút/hết hạn hoặc chủ tin bị khóa đồng thời
+        List<ListingSnapshot> lockedListings = loadListingSnapshot(req.listingId());
+        if (lockedListings.isEmpty()) {
+            throw new AuthFailure(404, "LISTING_NOT_FOUND", "Không tìm thấy tin đăng.");
+        }
+        ListingSnapshot listing = lockedListings.getFirst();
+
+        List<UUID> lockedExistingIds = db.queryForList(
+                "SELECT ma_hoi_thoai FROM hoi_thoais WHERE ma_tin = ? AND nguoi_mua_id = ? AND nguoi_ban_id = ?",
+                UUID.class,
                 listing.id(),
                 userId,
                 listing.sellerId());
-
-        if (!existingIds.isEmpty()) {
-            // Existing conversation can be reopened even if listing is no longer CONG_KHAI
-            return new OpenResult(getConversationDetail(userId, existingIds.getFirst()), false);
+        if (!lockedExistingIds.isEmpty()) {
+            return new OpenResult(buildDetailDto(loadConversationRowById(lockedExistingIds.getFirst()), userId), false);
         }
 
         // Kiểm tra tính hiển thị của tin trước khi kiểm tra trạng thái chủ tin (NFR-01 & DiscoveryService: ẩn NHAP/CHO_DUYET/AN)
@@ -352,14 +358,7 @@ public class ChatService {
                     "LISTING_NOT_AVAILABLE",
                     "Tin đăng không còn ở trạng thái cho phép mở cuộc hội thoại mới.");
         }
-
-        reconcileTemporaryLockIfApplicable(listing.sellerId());
-        String effectiveSellerStatus = db.queryForObject(
-                "SELECT trang_thai_tai_khoan FROM thanh_viens WHERE user_id = ?",
-                String.class,
-                listing.sellerId());
-
-        if (!PUBLIC_STATUS_ACTIVE.equals(effectiveSellerStatus)) {
+        if (!PUBLIC_STATUS_ACTIVE.equals(listing.sellerStatus())) {
             throw new AuthFailure(
                     403,
                     "COUNTERPARTY_RESTRICTED",
@@ -383,7 +382,7 @@ public class ChatService {
                 listing.id());
 
         if (inserted == 1) {
-            return new OpenResult(getConversationDetail(userId, newId), true);
+            return new OpenResult(buildDetailDto(loadConversationRowById(newId), userId), true);
         }
 
         List<UUID> concurrentIds = db.queryForList(
@@ -395,7 +394,40 @@ public class ChatService {
         if (concurrentIds.isEmpty()) {
             throw new AuthFailure(404, "LISTING_NOT_FOUND", "Không tìm thấy tin đăng.");
         }
-        return new OpenResult(getConversationDetail(userId, concurrentIds.getFirst()), false);
+        return new OpenResult(buildDetailDto(loadConversationRowById(concurrentIds.getFirst()), userId), false);
+    }
+
+    private List<ListingSnapshot> loadListingSnapshot(UUID listingId) {
+        return db.query("""
+                SELECT t.ma_tin, t.nguoi_dang_id, u.ho_ten, u.trang_thai_tai_khoan,
+                       t.tieu_de, t.mo_ta, t.gia_vnd, t.hinh_thuc, t.trang_thai, t.expires_at
+                FROM tin_dangs t
+                JOIN thanh_viens u ON u.user_id = t.nguoi_dang_id
+                WHERE t.ma_tin = ?
+                """,
+                (rs, i) -> new ListingSnapshot(
+                        rs.getObject("ma_tin", UUID.class),
+                        rs.getObject("nguoi_dang_id", UUID.class),
+                        rs.getString("ho_ten"),
+                        rs.getString("trang_thai_tai_khoan"),
+                        rs.getString("tieu_de"),
+                        rs.getString("mo_ta"),
+                        rs.getInt("gia_vnd"),
+                        rs.getString("hinh_thuc"),
+                        resolveEffectiveListingStatus(rs.getString("trang_thai"), rs.getTimestamp("expires_at"))),
+                listingId);
+    }
+
+    private void lockParticipantsKeyShare(UUID userA, UUID userB) {
+        if (userA.equals(userB)) {
+            db.queryForList("SELECT user_id FROM thanh_viens WHERE user_id = ? FOR KEY SHARE", UUID.class, userA);
+            return;
+        }
+        db.queryForList(
+                "SELECT user_id FROM thanh_viens WHERE user_id IN (?, ?) ORDER BY user_id ASC FOR KEY SHARE",
+                UUID.class,
+                userA,
+                userB);
     }
 
     public ConversationDetailDto getConversationDetail(UUID userId, UUID conversationId) {
@@ -423,7 +455,12 @@ public class ChatService {
 
         if (clientMessageId != null) {
             ChatMessageDto replay = findExistingMessageByClientId(
-                    conversationId, userId, clientMessageId, MSG_TEXT, content, null, null, cap.canMakeOffer(), conv.version());
+                    conversationId,
+                    userId,
+                    clientMessageId,
+                    ReplayExpectation.textMessage(content),
+                    cap.canMakeOffer(),
+                    conv.version());
             if (replay != null) {
                 return new MessageSendResult(replay, false);
             }
@@ -453,7 +490,12 @@ public class ChatService {
 
         if (inserted == 0) {
             ChatMessageDto replay = findExistingMessageByClientId(
-                    conversationId, userId, Objects.requireNonNull(clientMessageId), MSG_TEXT, content, null, null, cap.canMakeOffer(), conv.version());
+                    conversationId,
+                    userId,
+                    Objects.requireNonNull(clientMessageId),
+                    ReplayExpectation.textMessage(content),
+                    cap.canMakeOffer(),
+                    conv.version());
             return new MessageSendResult(Objects.requireNonNull(replay), false);
         }
 
@@ -482,7 +524,12 @@ public class ChatService {
 
         if (clientMessageId != null) {
             ChatMessageDto replay = findExistingMessageByClientId(
-                    conversationId, userId, clientMessageId, MSG_OFFER, content, offeredPrice, null, cap.canMakeOffer(), conv.version());
+                    conversationId,
+                    userId,
+                    clientMessageId,
+                    ReplayExpectation.createOffer(content, offeredPrice),
+                    cap.canMakeOffer(),
+                    conv.version());
             if (replay != null) {
                 return new OfferCreateResult(buildDetailDto(conv, userId), false);
             }
@@ -542,7 +589,12 @@ public class ChatService {
 
         if (inserted == 0) {
             findExistingMessageByClientId(
-                    conversationId, userId, Objects.requireNonNull(clientMessageId), MSG_OFFER, content, offeredPrice, null, cap.canMakeOffer(), conv.version());
+                    conversationId,
+                    userId,
+                    Objects.requireNonNull(clientMessageId),
+                    ReplayExpectation.createOffer(content, offeredPrice),
+                    cap.canMakeOffer(),
+                    conv.version());
             return new OfferCreateResult(buildDetailDto(conv, userId), false);
         }
 
@@ -598,43 +650,7 @@ public class ChatService {
             parsedCounterPrice = parseStrictVndPrice(req.counterPrice());
         }
 
-        // Kiểm tra idempotency/conflict của clientMessageId TRƯỚC ensureCanMakeOffer để replay COUNTER không bị chặn nếu tin đổi trạng thái sau đó
-        if (clientMessageId != null) {
-            if (ACTION_COUNTER.equals(action)) {
-                ChatMessageDto replay = findExistingMessageByClientId(
-                        conversationId,
-                        userId,
-                        clientMessageId,
-                        MSG_OFFER,
-                        counterContent,
-                        parsedCounterPrice,
-                        offerMessageId,
-                        cap.canMakeOffer(),
-                        conv.version());
-                if (replay != null) {
-                    return buildDetailDto(conv, userId);
-                }
-            } else {
-                Integer conflictCount = db.queryForObject(
-                        "SELECT count(*) FROM tin_nhans WHERE ma_hoi_thoai = ? AND nguoi_gui_id = ? AND client_message_id = ?",
-                        Integer.class,
-                        conversationId,
-                        userId,
-                        clientMessageId);
-                if (conflictCount != null && conflictCount > 0) {
-                    throw new AuthFailure(
-                            409,
-                            "CLIENT_MESSAGE_ID_CONFLICT",
-                            "Mã clientMessageId đã được sử dụng cho một thao tác khác.");
-                }
-            }
-        }
-
-        ensureCanMakeOffer(conv, userId);
-        if (ACTION_COUNTER.equals(action)) {
-            validateOfferedPrice(Objects.requireNonNull(parsedCounterPrice), Objects.requireNonNull(conv.listingPrice()));
-        }
-
+        // Khóa và kiểm tra quyền phản hồi trên đề nghị gốc TRƯỚC nhánh replay (chặn tự phản hồi 403 kể cả khi trùng clientMessageId)
         List<OfferRow> offers = db.query("""
                 SELECT ma_tin_nhan, ma_hoi_thoai, nguoi_gui_id, gia_de_nghi, trang_thai_de_nghi, client_message_id
                 FROM tin_nhans
@@ -661,6 +677,40 @@ public class ChatService {
                     403,
                     "OFFER_RESPONSE_FORBIDDEN",
                     "Bạn không thể tự phản hồi đề nghị giá do chính mình gửi.");
+        }
+
+        // Kiểm tra idempotency/conflict của clientMessageId TRƯỚC ensureCanMakeOffer để replay COUNTER không bị chặn nếu tin đổi trạng thái sau đó
+        if (clientMessageId != null) {
+            if (ACTION_COUNTER.equals(action)) {
+                ChatMessageDto replay = findExistingMessageByClientId(
+                        conversationId,
+                        userId,
+                        clientMessageId,
+                        ReplayExpectation.counterOffer(counterContent, Objects.requireNonNull(parsedCounterPrice), offerMessageId),
+                        cap.canMakeOffer(),
+                        conv.version());
+                if (replay != null) {
+                    return buildDetailDto(conv, userId);
+                }
+            } else {
+                Integer conflictCount = db.queryForObject(
+                        "SELECT count(*) FROM tin_nhans WHERE ma_hoi_thoai = ? AND nguoi_gui_id = ? AND client_message_id = ?",
+                        Integer.class,
+                        conversationId,
+                        userId,
+                        clientMessageId);
+                if (conflictCount != null && conflictCount > 0) {
+                    throw new AuthFailure(
+                            409,
+                            "CLIENT_MESSAGE_ID_CONFLICT",
+                            "Mã clientMessageId đã được sử dụng cho một thao tác khác.");
+                }
+            }
+        }
+
+        ensureCanMakeOffer(conv, userId);
+        if (ACTION_COUNTER.equals(action)) {
+            validateOfferedPrice(Objects.requireNonNull(parsedCounterPrice), Objects.requireNonNull(conv.listingPrice()));
         }
 
         if (!OFFER_PENDING.equals(targetOffer.offerStatus())) {
@@ -926,42 +976,43 @@ public class ChatService {
     }
 
     private void ensureCanSendMessage(ConversationRow conv, UUID userId) {
-        String counterpartyStatus = conv.buyerId().equals(userId) ? conv.sellerStatus() : conv.buyerStatus();
-        if (!PUBLIC_STATUS_ACTIVE.equals(counterpartyStatus)) {
+        CapabilityState cap = computeCapabilities(conv, userId);
+        if (cap.canSendMessage()) {
+            return;
+        }
+        if (REASON_COUNTERPARTY_RESTRICTED.equals(cap.restrictionReason())) {
             throw new AuthFailure(
                     403,
-                    "COUNTERPARTY_RESTRICTED",
+                    REASON_COUNTERPARTY_RESTRICTED,
                     "Tài khoản của đối phương hiện đang bị khóa hoặc hạn chế giao dịch.");
         }
-        if (conv.listingId() == null
-                || (!"CONG_KHAI".equals(conv.listingStatus()) && !"GIU_CHO".equals(conv.listingStatus()))) {
-            throw new AuthFailure(
-                    409,
-                    "LISTING_NOT_AVAILABLE",
-                    "Tin đăng không còn ở trạng thái công khai hoặc giữ chỗ để tiếp tục nhắn tin.");
-        }
+        throw new AuthFailure(
+                409,
+                REASON_LISTING_NOT_AVAILABLE,
+                "Tin đăng không còn ở trạng thái công khai hoặc giữ chỗ để tiếp tục nhắn tin.");
     }
 
     private void ensureCanMakeOffer(ConversationRow conv, UUID userId) {
-        String counterpartyStatus = conv.buyerId().equals(userId) ? conv.sellerStatus() : conv.buyerStatus();
-        if (!PUBLIC_STATUS_ACTIVE.equals(counterpartyStatus)) {
+        CapabilityState cap = computeCapabilities(conv, userId);
+        if (cap.canMakeOffer()) {
+            return;
+        }
+        if (REASON_COUNTERPARTY_RESTRICTED.equals(cap.restrictionReason())) {
             throw new AuthFailure(
                     403,
-                    "COUNTERPARTY_RESTRICTED",
+                    REASON_COUNTERPARTY_RESTRICTED,
                     "Tài khoản của đối phương hiện đang bị khóa hoặc hạn chế giao dịch.");
         }
-        if (conv.listingId() == null || !"CONG_KHAI".equals(conv.listingStatus())) {
+        if (REASON_FREE_LISTING.equals(cap.restrictionReason())) {
             throw new AuthFailure(
                     409,
-                    "LISTING_NOT_AVAILABLE",
-                    "Chỉ có thể thương lượng giá khi tin đăng đang ở trạng thái công khai.");
-        }
-        if ("CHO_TANG".equals(conv.listingType()) || conv.listingPrice() == null || conv.listingPrice() <= 0) {
-            throw new AuthFailure(
-                    409,
-                    "FREE_LISTING_NO_NEGOTIATION",
+                    REASON_FREE_LISTING,
                     "Tin đăng cho tặng miễn phí (0đ) không hỗ trợ thương lượng giá.");
         }
+        throw new AuthFailure(
+                409,
+                REASON_LISTING_NOT_AVAILABLE,
+                "Chỉ có thể thương lượng giá khi tin đăng đang ở trạng thái công khai.");
     }
 
     private CapabilityState computeCapabilities(ConversationRow conv, UUID userId) {
@@ -1007,12 +1058,14 @@ public class ChatService {
             throw new AuthFailure(404, "CONVERSATION_NOT_FOUND", "Không tìm thấy cuộc hội thoại.");
         }
 
-        // Bước 2: Đối soát khóa tạm hết hạn trên thanh_viens (chạy ở REQUIRES_NEW) TRƯỚC khi giữ khóa tin_dangs/hoi_thoais
+        // Bước 2: Đối soát khóa tạm hết hạn trên thanh_viens (chạy ở REQUIRES_NEW) TRƯỚC khi giữ khóa giao dịch chính
         UUID counterpartyId = header.buyerId().equals(userId) ? header.sellerId() : header.buyerId();
         reconcileTemporaryLockIfApplicable(counterpartyId);
 
-        // Bước 3: Nếu là mutation, khóa tin_dangs FOR SHARE trước rồi mới khóa hoi_thoais FOR UPDATE (thứ tự thanh_viens -> tin_dangs -> hoi_thoais -> tin_nhans)
+        // Bước 3: Nếu là mutation, giữ khóa đúng thứ tự chuẩn toàn hệ thống:
+        // thanh_viens (ORDER BY user_id ASC, FOR KEY SHARE) -> tin_dangs (FOR SHARE) -> hoi_thoais (FOR UPDATE) -> tin_nhans
         if (forUpdate) {
+            lockParticipantsKeyShare(header.buyerId(), header.sellerId());
             if (header.listingId() != null) {
                 db.queryForList(
                         "SELECT ma_tin FROM tin_dangs WHERE ma_tin = ? FOR SHARE",
@@ -1030,6 +1083,10 @@ public class ChatService {
             }
         }
 
+        return loadConversationRowById(conversationId);
+    }
+
+    private ConversationRow loadConversationRowById(UUID conversationId) {
         String sql = """
                 SELECT h.ma_hoi_thoai, h.ma_tin,
                        t.tieu_de AS listing_title,
@@ -1197,8 +1254,8 @@ public class ChatService {
         boolean counterpartyRestricted = !PUBLIC_STATUS_ACTIVE.equals(publicCounterpartyStatus);
         CapabilityState cap = computeCapabilities(row, currentUserId);
 
-        // Lấy MAX_MESSAGE_HISTORY_LIMIT (500) tin nhắn MỚI NHẤT bằng subquery DESC rồi sắp lại ASC
-        List<ChatMessageDto> messages = db.query("""
+        // Lấy tối đa MAX_MESSAGE_HISTORY_LIMIT (500) tin nhắn MỚI NHẤT, đồng thời luôn giữ đề nghị giá đang CHO_PHAN_HOI để đối phương có thể phản hồi trên Mobile
+        List<ChatMessageDto> messages = new ArrayList<>(db.query("""
                 SELECT * FROM (
                     SELECT m.ma_tin_nhan, m.ma_hoi_thoai, m.sequence_no, m.nguoi_gui_id, u.ho_ten AS sender_name,
                            m.loai_tin_nhan, m.noi_dung, m.gia_de_nghi, m.trang_thai_de_nghi,
@@ -1214,7 +1271,17 @@ public class ChatService {
                 """,
                 (rs, i) -> mapMessageDto(rs, currentUserId, cap.canMakeOffer(), row.version()),
                 row.id(),
-                MAX_MESSAGE_HISTORY_LIMIT);
+                MAX_MESSAGE_HISTORY_LIMIT));
+
+        if (row.pendingOfferId() != null
+                && messages.stream().noneMatch(m -> row.pendingOfferId().equals(m.id()))) {
+            ChatMessageDto pendingDto = loadSingleMessageDto(
+                    row.pendingOfferId(), currentUserId, cap.canMakeOffer(), row.version());
+            if (messages.size() >= MAX_MESSAGE_HISTORY_LIMIT) {
+                messages.removeFirst();
+            }
+            messages.addFirst(pendingDto);
+        }
 
         String reservationNotice = row.agreedPrice() != null ? ChatDtos.RESERVATION_NOTICE : null;
 
@@ -1267,52 +1334,87 @@ public class ChatService {
         return rows.getFirst();
     }
 
+    private record ReplayExpectation(
+            Kind kind,
+            String messageType,
+            String content,
+            Integer offeredPrice,
+            UUID targetOfferId) {
+        enum Kind { TEXT_MESSAGE, CREATE_OFFER, COUNTER_OFFER }
+
+        static ReplayExpectation textMessage(String content) {
+            return new ReplayExpectation(Kind.TEXT_MESSAGE, MSG_TEXT, content, null, null);
+        }
+
+        static ReplayExpectation createOffer(String content, int offeredPrice) {
+            return new ReplayExpectation(Kind.CREATE_OFFER, MSG_OFFER, content, offeredPrice, null);
+        }
+
+        static ReplayExpectation counterOffer(String content, int counterPrice, UUID targetOfferId) {
+            return new ReplayExpectation(Kind.COUNTER_OFFER, MSG_OFFER, content, counterPrice, targetOfferId);
+        }
+    }
+
+    private record ReplayCandidate(ChatMessageDto message, String parentResponseAction) {}
+
     private ChatMessageDto findExistingMessageByClientId(
             UUID conversationId,
             UUID senderId,
             String clientMessageId,
-            String expectedType,
-            String expectedContent,
-            Integer expectedOfferedPrice,
-            UUID expectedParentOfferId,
+            ReplayExpectation expected,
             boolean canMakeOffer,
             long conversationVersion) {
-        List<ChatMessageDto> rows = db.query("""
+        List<ReplayCandidate> rows = db.query("""
                 SELECT m.ma_tin_nhan, m.ma_hoi_thoai, m.sequence_no, m.nguoi_gui_id, u.ho_ten AS sender_name,
                        m.loai_tin_nhan, m.noi_dung, m.gia_de_nghi, m.trang_thai_de_nghi,
                        m.hanh_dong_phan_hoi, m.ghi_chu_phan_hoi, m.phan_hoi_boi_id, m.de_nghi_goc_id,
-                       m.client_message_id, m.thoi_diem_gui, m.updated_at, m.thoi_diem_phan_hoi
+                       m.client_message_id, m.thoi_diem_gui, m.updated_at, m.thoi_diem_phan_hoi,
+                       parent.hanh_dong_phan_hoi AS parent_response_action
                 FROM tin_nhans m
                 JOIN thanh_viens u ON u.user_id = m.nguoi_gui_id
+                LEFT JOIN tin_nhans parent ON parent.ma_tin_nhan = m.de_nghi_goc_id
                 WHERE m.ma_hoi_thoai = ? AND m.nguoi_gui_id = ? AND m.client_message_id = ?
                 """,
-                (rs, i) -> mapMessageDto(rs, senderId, canMakeOffer, conversationVersion),
+                (rs, i) -> new ReplayCandidate(
+                        mapMessageDto(rs, senderId, canMakeOffer, conversationVersion),
+                        rs.getString("parent_response_action")),
                 conversationId,
                 senderId,
                 clientMessageId);
         if (rows.isEmpty()) {
             return null;
         }
-        ChatMessageDto existing = rows.getFirst();
-        if (!expectedType.equals(existing.messageType())) {
+        ReplayCandidate candidate = rows.getFirst();
+        ChatMessageDto existing = candidate.message();
+        boolean existingIsCounter = existing.parentOfferId() != null
+                && ACTION_COUNTER.equals(candidate.parentResponseAction());
+
+        if (!expected.messageType().equals(existing.messageType())) {
             throw new AuthFailure(
                     409,
                     "CLIENT_MESSAGE_ID_CONFLICT",
                     "Mã clientMessageId đã được sử dụng cho một tin nhắn khác.");
         }
-        if (expectedContent != null && !expectedContent.equals(existing.content())) {
+        if (expected.content() != null && !expected.content().equals(existing.content())) {
             throw new AuthFailure(
                     409,
                     "CLIENT_MESSAGE_ID_CONFLICT",
                     "Mã clientMessageId đã được sử dụng với nội dung khác.");
         }
-        if (expectedOfferedPrice != null && !expectedOfferedPrice.equals(existing.offeredPrice())) {
+        if (expected.offeredPrice() != null && !expected.offeredPrice().equals(existing.offeredPrice())) {
             throw new AuthFailure(
                     409,
                     "CLIENT_MESSAGE_ID_CONFLICT",
                     "Mã clientMessageId đã được sử dụng với mức giá đề nghị khác.");
         }
-        if (expectedParentOfferId != null && !expectedParentOfferId.equals(existing.parentOfferId())) {
+        if (expected.kind() == ReplayExpectation.Kind.CREATE_OFFER && existingIsCounter) {
+            throw new AuthFailure(
+                    409,
+                    "CLIENT_MESSAGE_ID_CONFLICT",
+                    "Mã clientMessageId đã được sử dụng cho thao tác đề xuất lại giá.");
+        }
+        if (expected.kind() == ReplayExpectation.Kind.COUNTER_OFFER
+                && (!existingIsCounter || !Objects.equals(expected.targetOfferId(), existing.parentOfferId()))) {
             throw new AuthFailure(
                     409,
                     "CLIENT_MESSAGE_ID_CONFLICT",

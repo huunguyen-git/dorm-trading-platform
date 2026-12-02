@@ -499,6 +499,7 @@ class ChatIntegrationTest extends BaseIntegrationTest {
                     ts);
         }
 
+        // Đề nghị giá đang CHO_PHAN_HOI dù cũ hơn 500 tin nhắn gần nhất vẫn được giữ ở đầu danh sách để đối phương phản hồi
         given()
                 .auth().oauth2(buyerToken)
                 .when()
@@ -506,10 +507,26 @@ class ChatIntegrationTest extends BaseIntegrationTest {
                 .then()
                 .statusCode(200)
                 .body("messages", hasSize(500))
-                .body("messages[0].content", equalTo("Tin nhan thu 6"))
+                .body("messages[0].id", equalTo(earlyOfferId))
+                .body("messages[0].offerStatus", equalTo("CHO_PHAN_HOI"))
+                .body("messages[0].canRespond", equalTo(false))
+                .body("messages[1].content", equalTo("Tin nhan thu 7"))
                 .body("messages[499].content", equalTo("Tin nhan thu 505"))
                 .body("pendingOfferId", equalTo(earlyOfferId))
                 .body("pendingOfferPrice", equalTo(130000));
+
+        given()
+                .auth().oauth2(sellerToken)
+                .when()
+                .get("/api/v1/conversations/{id}", convId)
+                .then()
+                .statusCode(200)
+                .body("messages", hasSize(500))
+                .body("messages[0].id", equalTo(earlyOfferId))
+                .body("messages[0].canRespond", equalTo(true))
+                .body("messages[1].content", equalTo("Tin nhan thu 7"))
+                .body("messages[499].content", equalTo("Tin nhan thu 505"))
+                .body("pendingOfferId", equalTo(earlyOfferId));
     }
 
     @Test
@@ -654,15 +671,30 @@ class ChatIntegrationTest extends BaseIntegrationTest {
         String offer2Id = given()
                 .auth().oauth2(buyerToken)
                 .contentType(ContentType.JSON)
-                .body(Map.of("offeredPrice", 130000))
+                .body(Map.of("offeredPrice", 130000, "clientMessageId", "offer-replace-key-002"))
                 .when()
                 .post("/api/v1/conversations/{id}/offers", convId)
                 .then()
                 .statusCode(201)
                 .body("messages[1].offerStatus", equalTo("DA_THAY_THE"))
+                .body("messages[1].responseAction", nullValue())
                 .body("messages[2].content", equalTo(""))
                 .body("messages[2].offerStatus", equalTo("CHO_PHAN_HOI"))
                 .extract().jsonPath().getString("messages[2].id");
+
+        // Self-COUNTER reusing clientMessageId of an ordinary replacement offer MUST still return 403 OFFER_RESPONSE_FORBIDDEN
+        given()
+                .auth().oauth2(buyerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of(
+                        "action", "COUNTER",
+                        "counterPrice", 130000,
+                        "clientMessageId", "offer-replace-key-002"))
+                .when()
+                .post("/api/v1/conversations/{id}/offers/{offerId}/respond", convId, offer2aId)
+                .then()
+                .statusCode(403)
+                .body("code", equalTo("OFFER_RESPONSE_FORBIDDEN"));
 
         // Invalid counterPrice (> listingPrice) is rejected with 400 INVALID_OFFER_PRICE
         given()
@@ -711,6 +743,20 @@ class ChatIntegrationTest extends BaseIntegrationTest {
                 .then()
                 .statusCode(200)
                 .body("messages", hasSize(4));
+
+        // Cross-operation replay: POST /offers reusing a COUNTER clientMessageId MUST return 409 CLIENT_MESSAGE_ID_CONFLICT
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of(
+                        "offeredPrice", 140000,
+                        "note", "Bớt bạn 10k còn 140k nha",
+                        "clientMessageId", "counter-key-001"))
+                .when()
+                .post("/api/v1/conversations/{id}/offers", convId)
+                .then()
+                .statusCode(409)
+                .body("code", equalTo("CLIENT_MESSAGE_ID_CONFLICT"));
 
         // Replaying COUNTER with same clientMessageId but different counterPrice returns 409 CLIENT_MESSAGE_ID_CONFLICT
         given()

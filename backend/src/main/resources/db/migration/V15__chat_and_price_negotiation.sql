@@ -11,6 +11,10 @@ ALTER TABLE hoi_thoais
     ADD COLUMN updated_at TIMESTAMPTZ,
     ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
 
+-- Dọn dẹp bản ghi tự tạo hội thoại với chính mình (nếu tồn tại từ lược đồ V1) trước khi áp ràng buộc CHECK
+DELETE FROM hoi_thoais
+WHERE nguoi_mua_id = nguoi_ban_id;
+
 -- Backfill updated_at từ thời điểm tin nhắn mới nhất hoặc thoi_diem_tao của hội thoại
 UPDATE hoi_thoais h
 SET updated_at = GREATEST(
