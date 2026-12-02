@@ -6,6 +6,7 @@ import com.dormtrading.catalog.media.MediaImageSanitizer;
 import com.dormtrading.catalog.media.MediaMagicBytes;
 import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AuthFailure;
+import com.dormtrading.order.HandoverProofStorage;
 import com.dormtrading.order.OrderDtos;
 import com.dormtrading.order.OrderNotificationService;
 import com.dormtrading.review.reputation.ReputationLedgerService;
@@ -34,6 +35,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -82,6 +85,7 @@ public class DisputeService {
     public static final int MAX_ADMIN_PAGE = 500;
     public static final int MAX_ADMIN_PAGE_SIZE = 50;
 
+    private static final Logger log = LoggerFactory.getLogger(DisputeService.class);
     private static final Set<String> VALID_REASONS = Set.of("ALL", "OVERDUE_24H", "CANCEL_DISPUTE");
     private static final Set<String> VALID_QUEUE_STATES = Set.of("ALL", "READY", "WAITING_EVIDENCE", "RESOLVED");
     private static final Set<String> VALID_TARGET_PARTIES = Set.of("BUYER", "SELLER", "BOTH");
@@ -91,6 +95,7 @@ public class DisputeService {
     private final ReputationLedgerService reputationLedger;
     private final OrderNotificationService notificationService;
     private final DisputeEvidenceStorage evidenceStorage;
+    private final HandoverProofStorage handoverProofStorage;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
 
@@ -100,6 +105,7 @@ public class DisputeService {
             ReputationLedgerService reputationLedger,
             OrderNotificationService notificationService,
             DisputeEvidenceStorage evidenceStorage,
+            HandoverProofStorage handoverProofStorage,
             ObjectMapper objectMapper,
             TransactionTemplate transactionTemplate
     ) {
@@ -108,6 +114,7 @@ public class DisputeService {
         this.reputationLedger = reputationLedger;
         this.notificationService = notificationService;
         this.evidenceStorage = evidenceStorage;
+        this.handoverProofStorage = handoverProofStorage;
         this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
     }
@@ -334,7 +341,7 @@ public class DisputeService {
             String storageKey = (String) row.get("storage_key");
             String contentType = (String) row.get("content_type");
             long dbSize = ((Number) row.get("size_bytes")).longValue();
-            Resource resource = evidenceStorage.loadHandoverAsResource(storageKey);
+            Resource resource = loadHandoverProofResource(storageKey);
             return new DisputeDtos.EvidenceBinaryContent(photoId, contentType, resolveSize(resource, dbSize), resource);
         }
 
@@ -352,7 +359,7 @@ public class DisputeService {
                         && !lower.startsWith("http://")
                         && !lower.startsWith("https://")
                         && !rawKey.contains("://")) {
-                    Resource resource = evidenceStorage.loadHandoverAsResource(rawKey);
+                    Resource resource = loadHandoverProofResource(rawKey);
                     long size = resolveSize(resource, 0L);
                     String contentType = guessImageContentType(rawKey);
                     return new DisputeDtos.EvidenceBinaryContent(photoId, contentType, size, resource);
@@ -471,7 +478,7 @@ public class DisputeService {
                 orderId
         );
         db.update(
-                "UPDATE yeu_cau_huy_giao_dichs SET trang_thai = 'DA_DONG_DO_HOAN_TAT', updated_at = ? WHERE ma_giao_dich = ? AND trang_thai = 'CHO_XAC_NHAN'",
+                "UPDATE yeu_cau_huy_giao_dichs SET trang_thai = 'DA_DONG_DO_HOAN_TAT', updated_at = ? WHERE ma_giao_dich = ? AND trang_thai IN ('CHO_XAC_NHAN', 'TU_CHOI')",
                 tsNow,
                 orderId
         );
@@ -585,7 +592,7 @@ public class DisputeService {
                 orderId
         );
         db.update(
-                "UPDATE yeu_cau_huy_giao_dichs SET trang_thai = 'DA_DONG_DO_HUY', updated_at = ? WHERE ma_giao_dich = ? AND trang_thai = 'CHO_XAC_NHAN'",
+                "UPDATE yeu_cau_huy_giao_dichs SET trang_thai = 'DA_DONG_DO_HUY', updated_at = ? WHERE ma_giao_dich = ? AND trang_thai IN ('CHO_XAC_NHAN', 'TU_CHOI')",
                 tsNow,
                 orderId
         );
@@ -631,9 +638,10 @@ public class DisputeService {
         String listingStatusAfter = listing.status();
         String listingHiddenReason = "AN".equals(listing.status()) ? listing.hiddenReason() : null;
 
-        if (ListingDtos.ListingStatus.GIU_CHO.name().equals(listing.status())) {
+        if (ListingDtos.ListingStatus.GIU_CHO.name().equals(listing.status())
+                && countActiveReservationsForListing(listing.id()) == 0) {
             String ineligibleReason = evaluateListingReopenIneligibility(seller, listing, current);
-            if (ineligibleReason == null && countActiveReservationsForListing(listing.id()) == 0) {
+            if (ineligibleReason == null) {
                 listingStatusAfter = ListingDtos.ListingStatus.CONG_KHAI.name();
                 listingHiddenReason = null;
                 db.update(
@@ -650,9 +658,7 @@ public class DisputeService {
                 );
             } else {
                 listingStatusAfter = ListingDtos.ListingStatus.AN.name();
-                listingHiddenReason = ineligibleReason != null
-                        ? ineligibleReason
-                        : "Tin đăng vẫn còn giao dịch khác đang giữ chỗ nên được chuyển sang trạng thái Ẩn.";
+                listingHiddenReason = ineligibleReason;
                 db.update(
                         """
                         UPDATE tin_dangs
@@ -916,6 +922,7 @@ public class DisputeService {
 
     @Transactional(readOnly = true)
     public DisputeDtos.EvidenceBinaryContent loadMemberSupplementaryAttachment(UUID viewerId, UUID orderId, UUID attachmentId) {
+        requireReadableMemberAccount(viewerId, now());
         OrderLookup lookup = lookupOrderOrThrow(orderId);
         if (!viewerId.equals(lookup.buyerId()) && !viewerId.equals(lookup.sellerId())) {
             throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Chỉ người mua hoặc người bán của giao dịch mới được xem bằng chứng này.");
@@ -924,9 +931,14 @@ public class DisputeService {
     }
 
     /**
-     * Submits supplementary evidence response from buyer or seller.
-     * Validates and sanitizes images (magic bytes + EXIF strip) BEFORE opening DB transaction or acquiring locks,
-     * and cleans up stored files automatically on transaction rollback.
+     * Submits supplementary evidence response from buyer or seller in 3 phases:
+     * <ol>
+     *   <li>Read-only preflight validates order ownership, active account, dispute state, and evidence request
+     *       BEFORE reading or decoding up to 25MB of multipart images.</li>
+     *   <li>Validates, strips EXIF/GPS/XMP, and uploads sanitized images to {@link DisputeEvidenceStorage}
+     *       OUTSIDE DB transactions and row locks, with automatic cleanup on upload/TX failure.</li>
+     *   <li>Runs short locked DB transaction using canonical lock order and re-checks state before insert.</li>
+     * </ol>
      */
     public DisputeDtos.MemberDisputeDto submitEvidenceResponse(
             UUID senderId,
@@ -943,94 +955,102 @@ public class DisputeService {
                 "Nội dung giải trình bổ sung phải có từ " + MIN_RESPONSE_NOTE_LENGTH + " đến " + MAX_RESPONSE_NOTE_LENGTH + " ký tự."
         );
 
-        // Validate & sanitize images outside DB transaction/locks (NFR-01 / performance)
+        // Phase 1: DB preflight BEFORE reading/sanitizing images (blocks unauthorized/closed DoS early)
+        preflightVerifyEvidenceSubmission(senderId, orderId, requestId, now());
+
+        // Phase 2: Validate, sanitize (EXIF strip), and upload outside DB transaction/locks
         List<SanitizedEvidenceFile> preparedFiles = validateAndSanitizeEvidenceFiles(orderId, files);
-
-        DisputeDtos.MemberDisputeDto result = transactionTemplate.execute(status -> {
-            Instant current = now();
-            Timestamp tsNow = Timestamp.from(current);
-
-            OrderLookup lookup = lookupOrderOrThrow(orderId);
-            boolean isBuyer = lookup.buyerId().equals(senderId);
-            boolean isSeller = lookup.sellerId().equals(senderId);
-            if (!isBuyer && !isSeller) {
-                throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Bạn không thuộc giao dịch này nên không thể bổ sung bằng chứng.");
+        List<String> storedKeys = new ArrayList<>(preparedFiles.size());
+        try {
+            for (SanitizedEvidenceFile file : preparedFiles) {
+                storedKeys.add(file.storageKey());
+                evidenceStorage.store(file.storageKey(), file.bytes(), file.contentType());
             }
-            String senderRole = isBuyer ? "BUYER" : "SELLER";
+        } catch (RuntimeException ex) {
+            deleteStoredEvidenceQuietly(storedKeys);
+            throw ex;
+        }
 
-            // Strict global lock order: (1) thanh_viens ASC -> (2) tin_dangs (FOR KEY SHARE) -> (3) giao_dichs -> (4) yeu_cau_bo_sung_giao_dichs
-            UUID evidenceRequesterId = lookupEvidenceRequestActorOrNull(orderId, requestId);
-            lockMembersCanonicalForEvidenceSubmit(senderId, lookup.sellerId(), lookup.buyerId(), evidenceRequesterId);
-            String listingTitle = lockListingTitleForKeyShare(lookup.listingId());
-
-            LockedOrder order = lockOrderForNoKeyUpdate(orderId);
-            if ("HOAN_TAT".equals(order.status()) || "HUY".equals(order.status())) {
-                throw new AuthFailure(409, "DISPUTE_ALREADY_RESOLVED", "Giao dịch đã có kết quả xử lý nên không thể gửi thêm bằng chứng.");
-            }
-            if (!"CHO_XU_LY".equals(order.status())) {
-                throw new AuthFailure(409, "INVALID_STATE_TRANSITION", "Giao dịch hiện không ở trạng thái Chờ xử lý tranh chấp.");
-            }
-
-            LockedEvidenceRequest evReq = lockEvidenceRequestForNoKeyUpdate(orderId, requestId);
-            if (!"BOTH".equals(evReq.targetParty()) && !senderRole.equals(evReq.targetParty())) {
-                throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Yêu cầu bổ sung bằng chứng này không dành cho vai trò của bạn.");
-            }
-            if (!"CHO_BO_SUNG".equals(evReq.status())) {
-                throw new AuthFailure(409, "EVIDENCE_REQUEST_CLOSED", "Yêu cầu bổ sung bằng chứng đã đóng hoặc đã được phản hồi.");
-            }
-            if (!evReq.dueAt().isAfter(current)) {
-                throw new AuthFailure(409, "EVIDENCE_REQUEST_EXPIRED", "Yêu cầu bổ sung bằng chứng đã quá thời hạn nộp.");
-            }
-
-            Integer existingResp = db.queryForObject(
-                    "SELECT COUNT(*) FROM phan_hoi_bo_sung_giao_dichs WHERE yeu_cau_id = ? AND vai_tro_gui = ?",
-                    Integer.class,
-                    requestId,
-                    senderRole
-            );
-            if (existingResp != null && existingResp > 0) {
-                throw new AuthFailure(409, "EVIDENCE_ALREADY_SUBMITTED", "Bạn đã gửi phản hồi bổ sung cho yêu cầu này.");
-            }
-
-            List<String> storedKeys = new ArrayList<>(preparedFiles.size());
-            if (TransactionSynchronizationManager.isActualTransactionActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCompletion(int completionStatus) {
-                        if (completionStatus != STATUS_COMMITTED) {
-                            for (String key : storedKeys) {
-                                evidenceStorage.deleteQuietly(key);
+        // Phase 3: Short DB transaction in canonical lock order with rollback orphan cleanup
+        try {
+            return transactionTemplate.execute(status -> {
+                if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCompletion(int completionStatus) {
+                            if (completionStatus != STATUS_COMMITTED) {
+                                deleteStoredEvidenceQuietly(storedKeys);
                             }
                         }
-                    }
-                });
-            }
+                    });
+                }
 
-            UUID responseId = UUID.randomUUID();
-            try {
-                db.update(
-                        """
-                        INSERT INTO phan_hoi_bo_sung_giao_dichs(
-                            id, yeu_cau_id, ma_giao_dich, nguoi_gui_id, vai_tro_gui, noi_dung, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        responseId,
+                Instant current = now();
+                Timestamp tsNow = Timestamp.from(current);
+
+                OrderLookup lookup = lookupOrderOrThrow(orderId);
+                boolean isBuyer = lookup.buyerId().equals(senderId);
+                boolean isSeller = lookup.sellerId().equals(senderId);
+                if (!isBuyer && !isSeller) {
+                    throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Bạn không thuộc giao dịch này nên không thể bổ sung bằng chứng.");
+                }
+                String senderRole = isBuyer ? "BUYER" : "SELLER";
+
+                // Strict global lock order: (1) thanh_viens ASC -> (2) tin_dangs (FOR KEY SHARE) -> (3) giao_dichs -> (4) yeu_cau_bo_sung_giao_dichs
+                UUID evidenceRequesterId = lookupEvidenceRequestActorOrNull(orderId, requestId);
+                lockMembersCanonicalForEvidenceSubmit(senderId, lookup.sellerId(), lookup.buyerId(), evidenceRequesterId);
+                String listingTitle = lockListingTitleForKeyShare(lookup.listingId());
+
+                LockedOrder order = lockOrderForNoKeyUpdate(orderId);
+                if ("HOAN_TAT".equals(order.status()) || "HUY".equals(order.status())) {
+                    throw new AuthFailure(409, "DISPUTE_ALREADY_RESOLVED", "Giao dịch đã có kết quả xử lý nên không thể gửi thêm bằng chứng.");
+                }
+                if (!"CHO_XU_LY".equals(order.status())) {
+                    throw new AuthFailure(409, "INVALID_STATE_TRANSITION", "Giao dịch hiện không ở trạng thái Chờ xử lý tranh chấp.");
+                }
+
+                LockedEvidenceRequest evReq = lockEvidenceRequestForNoKeyUpdate(orderId, requestId);
+                if (!"BOTH".equals(evReq.targetParty()) && !senderRole.equals(evReq.targetParty())) {
+                    throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Yêu cầu bổ sung bằng chứng này không dành cho vai trò của bạn.");
+                }
+                if (!"CHO_BO_SUNG".equals(evReq.status())) {
+                    throw new AuthFailure(409, "EVIDENCE_REQUEST_CLOSED", "Yêu cầu bổ sung bằng chứng đã đóng hoặc đã được phản hồi.");
+                }
+                if (!evReq.dueAt().isAfter(current)) {
+                    throw new AuthFailure(409, "EVIDENCE_REQUEST_EXPIRED", "Yêu cầu bổ sung bằng chứng đã quá thời hạn nộp.");
+                }
+
+                Integer existingResp = db.queryForObject(
+                        "SELECT COUNT(*) FROM phan_hoi_bo_sung_giao_dichs WHERE yeu_cau_id = ? AND vai_tro_gui = ?",
+                        Integer.class,
                         requestId,
-                        orderId,
-                        senderId,
-                        senderRole,
-                        note,
-                        tsNow
+                        senderRole
                 );
-            } catch (DataIntegrityViolationException ex) {
-                throw new AuthFailure(409, "EVIDENCE_ALREADY_SUBMITTED", "Bạn đã gửi phản hồi bổ sung cho yêu cầu này.");
-            }
+                if (existingResp != null && existingResp > 0) {
+                    throw new AuthFailure(409, "EVIDENCE_ALREADY_SUBMITTED", "Bạn đã gửi phản hồi bổ sung cho yêu cầu này.");
+                }
 
-            try {
+                UUID responseId = UUID.randomUUID();
+                try {
+                    db.update(
+                            """
+                            INSERT INTO phan_hoi_bo_sung_giao_dichs(
+                                id, yeu_cau_id, ma_giao_dich, nguoi_gui_id, vai_tro_gui, noi_dung, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            responseId,
+                            requestId,
+                            orderId,
+                            senderId,
+                            senderRole,
+                            note,
+                            tsNow
+                    );
+                } catch (DataIntegrityViolationException ex) {
+                    throw new AuthFailure(409, "EVIDENCE_ALREADY_SUBMITTED", "Bạn đã gửi phản hồi bổ sung cho yêu cầu này.");
+                }
+
                 for (SanitizedEvidenceFile file : preparedFiles) {
-                    storedKeys.add(file.storageKey());
-                    evidenceStorage.store(file.storageKey(), file.bytes());
-
                     db.update(
                             """
                             INSERT INTO bang_chung_bo_sung_giao_dichs(
@@ -1050,65 +1070,62 @@ public class DisputeService {
                             tsNow
                     );
                 }
-            } catch (RuntimeException e) {
-                for (String key : storedKeys) {
-                    evidenceStorage.deleteQuietly(key);
+
+                // Transition evidence request to DA_PHAN_HOI once all targeted parties have responded
+                boolean allResponded;
+                if ("BOTH".equals(evReq.targetParty())) {
+                    Integer distinctRoles = db.queryForObject(
+                            "SELECT COUNT(DISTINCT vai_tro_gui) FROM phan_hoi_bo_sung_giao_dichs WHERE yeu_cau_id = ?",
+                            Integer.class,
+                            requestId
+                    );
+                    allResponded = distinctRoles != null && distinctRoles >= 2;
+                } else {
+                    allResponded = true;
                 }
-                throw e;
-            }
 
-            // Transition evidence request to DA_PHAN_HOI once all targeted parties have responded
-            boolean allResponded;
-            if ("BOTH".equals(evReq.targetParty())) {
-                Integer distinctRoles = db.queryForObject(
-                        "SELECT COUNT(DISTINCT vai_tro_gui) FROM phan_hoi_bo_sung_giao_dichs WHERE yeu_cau_id = ?",
-                        Integer.class,
-                        requestId
-                );
-                allResponded = distinctRoles != null && distinctRoles >= 2;
-            } else {
-                allResponded = true;
-            }
+                if (allResponded) {
+                    db.update(
+                            """
+                            UPDATE yeu_cau_bo_sung_giao_dichs
+                            SET trang_thai = 'DA_PHAN_HOI',
+                                thoi_diem_phan_hoi = ?
+                            WHERE id = ?
+                            """,
+                            tsNow,
+                            requestId
+                    );
+                }
 
-            if (allResponded) {
                 db.update(
-                        """
-                        UPDATE yeu_cau_bo_sung_giao_dichs
-                        SET trang_thai = 'DA_PHAN_HOI',
-                            thoi_diem_phan_hoi = ?
-                        WHERE id = ?
-                        """,
+                        "UPDATE giao_dichs SET updated_at = ?, version = version + 1 WHERE ma_giao_dich = ?",
                         tsNow,
-                        requestId
+                        orderId
                 );
-            }
 
-            db.update(
-                    "UPDATE giao_dichs SET updated_at = ?, version = version + 1 WHERE ma_giao_dich = ?",
-                    tsNow,
-                    orderId
-            );
+                String timelineNote = preparedFiles.isEmpty()
+                        ? note
+                        : note + " (đính kèm " + preparedFiles.size() + " ảnh)";
+                insertTimeline(orderId, "EVIDENCE_SUBMITTED", "CHO_XU_LY", "CHO_XU_LY", senderId, senderRole, timelineNote, tsNow);
 
-            String timelineNote = preparedFiles.isEmpty()
-                    ? note
-                    : note + " (đính kèm " + preparedFiles.size() + " ảnh)";
-            insertTimeline(orderId, "EVIDENCE_SUBMITTED", "CHO_XU_LY", "CHO_XU_LY", senderId, senderRole, timelineNote, tsNow);
+                String senderRoleLabel = isBuyer ? "Người mua" : "Người bán";
+                notificationService.notifyUser(
+                        evReq.requestedById(),
+                        OrderDtos.NotificationType.DISPUTE_EVIDENCE_SUBMITTED,
+                        senderRoleLabel + " đã bổ sung bằng chứng tranh chấp",
+                        senderRoleLabel + " đã gửi phản hồi bổ sung"
+                                + (preparedFiles.isEmpty() ? "" : " kèm " + preparedFiles.size() + " ảnh bằng chứng")
+                                + " cho giao dịch tin \"" + listingTitle + "\".",
+                        order.listingId(),
+                        orderId
+                );
 
-            String senderRoleLabel = isBuyer ? "Người mua" : "Người bán";
-            notificationService.notifyUser(
-                    evReq.requestedById(),
-                    OrderDtos.NotificationType.DISPUTE_EVIDENCE_SUBMITTED,
-                    senderRoleLabel + " đã bổ sung bằng chứng tranh chấp",
-                    senderRoleLabel + " đã gửi phản hồi bổ sung"
-                            + (preparedFiles.isEmpty() ? "" : " kèm " + preparedFiles.size() + " ảnh bằng chứng")
-                            + " cho giao dịch tin \"" + listingTitle + "\".",
-                    order.listingId(),
-                    orderId
-            );
-
-            return loadMemberDispute(senderId, orderId);
-        });
-        return result;
+                return loadMemberDispute(senderId, orderId);
+            });
+        } catch (RuntimeException | Error ex) {
+            deleteStoredEvidenceQuietly(storedKeys);
+            throw ex;
+        }
     }
 
     // =========================================================================
@@ -1125,9 +1142,14 @@ public class DisputeService {
      * {@code thanh_viens (ASC, FOR KEY SHARE) -> tin_dangs (FOR KEY SHARE) -> giao_dichs (FOR NO KEY UPDATE SKIP LOCKED)}.
      */
     public int escalateOverdueTransactionsBatch(int batchSize) {
+        return escalateOverdueTransactionsBatch(batchSize, OVERDUE_CONFIRM_HOURS);
+    }
+
+    public int escalateOverdueTransactionsBatch(int batchSize, int confirmEscalationHours) {
         int safeBatchSize = Math.clamp(batchSize, 1, 500);
+        int safeHours = confirmEscalationHours > 0 ? confirmEscalationHours : OVERDUE_CONFIRM_HOURS;
         Instant current = now();
-        Instant cutoff = current.minus(OVERDUE_CONFIRM_HOURS, ChronoUnit.HOURS);
+        Instant cutoff = current.minus(safeHours, ChronoUnit.HOURS);
         Instant responseDeadline = addBusinessDays(current, SLA_RESPONSE_BUSINESS_DAYS);
         Timestamp tsNow = Timestamp.from(current);
         Timestamp tsCutoff = Timestamp.from(cutoff);
@@ -1208,7 +1230,7 @@ public class DisputeService {
                         "CHO_XU_LY",
                         null,
                         "SYSTEM",
-                        "Quá 24 giờ kể từ lúc người bán báo đã giao nhưng người mua chưa xác nhận hoàn tất. Hệ thống tự động chuyển Kiểm duyệt viên xem xét (hạn phản hồi 3 ngày làm việc).",
+                        "Quá 24 giờ chưa xác nhận, chuyển đội kiểm duyệt xem xét.",
                         tsNow
                 );
 
@@ -1669,6 +1691,7 @@ public class DisputeService {
 
     private DisputeDtos.MemberDisputeDto loadMemberDispute(UUID viewerId, UUID orderId) {
         Instant current = now();
+        boolean viewerActive = requireReadableMemberAccount(viewerId, current);
         List<MemberOrderRow> rows = db.query(
                 """
                 SELECT g.ma_giao_dich, g.trang_thai, g.version, g.nguoi_mua_id, g.nguoi_ban_id,
@@ -1708,7 +1731,6 @@ public class DisputeService {
             throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Bạn không có quyền xem thông tin tranh chấp của giao dịch này.");
         }
         String viewerRole = isBuyer ? "BUYER" : "SELLER";
-        boolean viewerActive = isAccountActivelyAvailableReadOnly(viewerId, current);
 
         DisputeDtos.MemberDisputeDecisionDto decision = row.decisionId() != null
                 ? new DisputeDtos.MemberDisputeDecisionDto(
@@ -2812,6 +2834,138 @@ public class DisputeService {
         return result;
     }
 
+    private Resource loadHandoverProofResource(String storageKey) {
+        try {
+            return handoverProofStorage.loadAsResource(storageKey);
+        } catch (AuthFailure ex) {
+            if (ex.status == 404 || "PROOF_NOT_FOUND".equals(ex.code)) {
+                throw new AuthFailure(404, "EVIDENCE_NOT_FOUND", "Không tìm thấy ảnh bàn giao của giao dịch.");
+            }
+            throw ex;
+        } catch (IllegalStateException ex) {
+            log.error("Failed to read handover proof object storageKey={}", storageKey, ex);
+            throw new AuthFailure(503, "DISPUTE_UNAVAILABLE", "Không thể truy cập ảnh bàn giao lúc này. Vui lòng thử lại.");
+        }
+    }
+
+    private void deleteStoredEvidenceQuietly(List<String> keys) {
+        for (String key : keys) {
+            evidenceStorage.deleteQuietly(key);
+        }
+    }
+
+    private void preflightVerifyEvidenceSubmission(UUID senderId, UUID orderId, UUID requestId, Instant current) {
+        OrderLookup lookup = lookupOrderOrThrow(orderId);
+        boolean isBuyer = lookup.buyerId().equals(senderId);
+        boolean isSeller = lookup.sellerId().equals(senderId);
+        if (!isBuyer && !isSeller) {
+            throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Bạn không thuộc giao dịch này nên không thể bổ sung bằng chứng.");
+        }
+        String senderRole = isBuyer ? "BUYER" : "SELLER";
+
+        preflightVerifyActiveMemberForWrite(senderId, current);
+
+        List<String> orderStatuses = db.queryForList(
+                "SELECT trang_thai FROM giao_dichs WHERE ma_giao_dich = ?",
+                String.class,
+                orderId
+        );
+        if (orderStatuses.isEmpty()) {
+            throw new AuthFailure(404, "DISPUTE_NOT_FOUND", "Không tìm thấy hồ sơ giao dịch tranh chấp.");
+        }
+        String orderStatus = orderStatuses.getFirst();
+        if ("HOAN_TAT".equals(orderStatus) || "HUY".equals(orderStatus)) {
+            throw new AuthFailure(409, "DISPUTE_ALREADY_RESOLVED", "Giao dịch đã có kết quả xử lý nên không thể gửi thêm bằng chứng.");
+        }
+        if (!"CHO_XU_LY".equals(orderStatus)) {
+            throw new AuthFailure(409, "INVALID_STATE_TRANSITION", "Giao dịch hiện không ở trạng thái Chờ xử lý tranh chấp.");
+        }
+
+        List<LockedEvidenceRequest> reqRows = db.query(
+                """
+                SELECT id, ma_giao_dich, nguoi_yeu_cau_id, ben_duoc_yeu_cau, han_bo_sung, trang_thai
+                FROM yeu_cau_bo_sung_giao_dichs
+                WHERE id = ? AND ma_giao_dich = ?
+                """,
+                (rs, rowNum) -> new LockedEvidenceRequest(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("ma_giao_dich", UUID.class),
+                        rs.getObject("nguoi_yeu_cau_id", UUID.class),
+                        rs.getString("ben_duoc_yeu_cau"),
+                        toInstant(rs.getTimestamp("han_bo_sung")),
+                        rs.getString("trang_thai")
+                ),
+                requestId,
+                orderId
+        );
+        if (reqRows.isEmpty()) {
+            throw new AuthFailure(404, "EVIDENCE_REQUEST_NOT_FOUND", "Không tìm thấy yêu cầu bổ sung bằng chứng.");
+        }
+        LockedEvidenceRequest evReq = reqRows.getFirst();
+        if (!"BOTH".equals(evReq.targetParty()) && !senderRole.equals(evReq.targetParty())) {
+            throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Yêu cầu bổ sung bằng chứng này không dành cho vai trò của bạn.");
+        }
+        if (!"CHO_BO_SUNG".equals(evReq.status())) {
+            throw new AuthFailure(409, "EVIDENCE_REQUEST_CLOSED", "Yêu cầu bổ sung bằng chứng đã đóng hoặc đã được phản hồi.");
+        }
+        if (!evReq.dueAt().isAfter(current)) {
+            throw new AuthFailure(409, "EVIDENCE_REQUEST_EXPIRED", "Yêu cầu bổ sung bằng chứng đã quá thời hạn nộp.");
+        }
+
+        Integer existingResp = db.queryForObject(
+                "SELECT COUNT(*) FROM phan_hoi_bo_sung_giao_dichs WHERE yeu_cau_id = ? AND vai_tro_gui = ?",
+                Integer.class,
+                requestId,
+                senderRole
+        );
+        if (existingResp != null && existingResp > 0) {
+            throw new AuthFailure(409, "EVIDENCE_ALREADY_SUBMITTED", "Bạn đã gửi phản hồi bổ sung cho yêu cầu này.");
+        }
+    }
+
+    private void preflightVerifyActiveMemberForWrite(UUID userId, Instant current) {
+        List<Map<String, Object>> rows = db.queryForList(
+                """
+                SELECT diem_uy_tin, trang_thai_tai_khoan, email_verified, profile_approved,
+                       khoa_den_ngay, loai_han_che, ly_do_han_che, cho_phep_khieu_nai
+                FROM thanh_viens
+                WHERE user_id = ?
+                """,
+                userId
+        );
+        if (rows.isEmpty()) {
+            throw new AuthFailure(401, "UNAUTHORIZED", "Tài khoản không tồn tại.");
+        }
+        Map<String, Object> row = rows.getFirst();
+        String status = String.valueOf(row.get("trang_thai_tai_khoan"));
+        int score = ((Number) row.get("diem_uy_tin")).intValue();
+        if ("VO_HIEU_HOA".equals(status)) {
+            throw new AuthFailure(401, "UNAUTHORIZED", "Tài khoản đã bị vô hiệu hóa.");
+        }
+        if ("BI_KHOA".equals(status)) {
+            Timestamp lockedUntilTs = (Timestamp) row.get("khoa_den_ngay");
+            boolean expiredTempLock = "KHOA_TAM_THOI".equals(row.get("loai_han_che"))
+                    && lockedUntilTs != null
+                    && !lockedUntilTs.toInstant().isAfter(current);
+            if (!expiredTempLock) {
+                throw new AccountRestrictedFailure(new AccountRestrictedFailure.RestrictionPayload(
+                        status,
+                        (String) row.get("loai_han_che"),
+                        (String) row.get("ly_do_han_che"),
+                        lockedUntilTs != null ? lockedUntilTs.toInstant() : null,
+                        Boolean.TRUE.equals(row.get("cho_phep_khieu_nai")),
+                        score
+                ));
+            }
+        } else if (!"HOAT_DONG".equals(status)) {
+            throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Tài khoản không ở trạng thái hoạt động để gửi bổ sung bằng chứng.");
+        }
+        if (!Boolean.TRUE.equals(row.get("email_verified"))
+                || !Boolean.TRUE.equals(row.get("profile_approved"))) {
+            throw new AuthFailure(403, "DISPUTE_FORBIDDEN", "Tài khoản không ở trạng thái hoạt động để gửi bổ sung bằng chứng.");
+        }
+    }
+
     private void verifyActiveMemberForWrite(UUID userId) {
         reputationLedger.reconcileExpiredTemporaryLock(userId);
         List<Map<String, Object>> rows = db.queryForList(
@@ -2830,6 +2984,9 @@ public class DisputeService {
         Map<String, Object> row = rows.getFirst();
         String status = String.valueOf(row.get("trang_thai_tai_khoan"));
         int score = ((Number) row.get("diem_uy_tin")).intValue();
+        if ("VO_HIEU_HOA".equals(status)) {
+            throw new AuthFailure(401, "UNAUTHORIZED", "Tài khoản đã bị vô hiệu hóa.");
+        }
         if ("BI_KHOA".equals(status)) {
             Timestamp lockedUntilTs = (Timestamp) row.get("khoa_den_ngay");
             throw new AccountRestrictedFailure(new AccountRestrictedFailure.RestrictionPayload(
@@ -2848,7 +3005,7 @@ public class DisputeService {
         }
     }
 
-    private boolean isAccountActivelyAvailableReadOnly(UUID userId, Instant current) {
+    private boolean requireReadableMemberAccount(UUID userId, Instant current) {
         List<Map<String, Object>> rows = db.queryForList(
                 """
                 SELECT trang_thai_tai_khoan, email_verified, profile_approved, loai_han_che, khoa_den_ngay
@@ -2858,22 +3015,28 @@ public class DisputeService {
                 userId
         );
         if (rows.isEmpty()) {
-            return false;
+            throw new AuthFailure(401, "UNAUTHORIZED", "Tài khoản không tồn tại.");
         }
         Map<String, Object> row = rows.getFirst();
-        if (!Boolean.TRUE.equals(row.get("email_verified")) || !Boolean.TRUE.equals(row.get("profile_approved"))) {
-            return false;
-        }
         String status = String.valueOf(row.get("trang_thai_tai_khoan"));
+        if ("VO_HIEU_HOA".equals(status)) {
+            throw new AuthFailure(401, "UNAUTHORIZED", "Tài khoản đã bị vô hiệu hóa.");
+        }
+        if ("CHO_KICH_HOAT".equals(status)) {
+            throw new AuthFailure(403, "FORBIDDEN", "Tài khoản chưa được kích hoạt để xem tranh chấp.");
+        }
+        boolean verified = Boolean.TRUE.equals(row.get("email_verified"))
+                && Boolean.TRUE.equals(row.get("profile_approved"));
         if ("HOAT_DONG".equals(status)) {
-            return true;
+            return verified;
         }
         if ("BI_KHOA".equals(status)) {
             String lockType = (String) row.get("loai_han_che");
             Timestamp lockedUntil = (Timestamp) row.get("khoa_den_ngay");
-            return "KHOA_TAM_THOI".equals(lockType)
+            boolean expiredTempLock = "KHOA_TAM_THOI".equals(lockType)
                     && lockedUntil != null
                     && !lockedUntil.toInstant().isAfter(current);
+            return expiredTempLock && verified;
         }
         return false;
     }

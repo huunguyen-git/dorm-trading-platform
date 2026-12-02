@@ -7,6 +7,7 @@ import com.dormtrading.catalog.media.MediaImageSanitizer;
 import com.dormtrading.catalog.media.MediaMagicBytes;
 import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AuthFailure;
+import com.dormtrading.order.dispute.DisputeService;
 import com.dormtrading.review.reputation.ReputationLedgerService;
 import java.io.IOException;
 import java.sql.Array;
@@ -79,6 +80,7 @@ public class TransactionHandoverService {
     private final HandoverProofStorage proofStorage;
     private final HandoverOtpCrypto otpCrypto;
     private final ReputationLedgerService reputationLedger;
+    private final DisputeService disputeService;
     private final TransactionTemplate txTemplate;
     private final Clock clock;
     private final long maxProofSizeBytes;
@@ -92,6 +94,7 @@ public class TransactionHandoverService {
             HandoverProofStorage proofStorage,
             HandoverOtpCrypto otpCrypto,
             ReputationLedgerService reputationLedger,
+            DisputeService disputeService,
             TransactionTemplate txTemplate,
             Clock clock,
             @Value("${app.media.max-file-size-bytes:5242880}") long maxProofSizeBytes,
@@ -103,6 +106,7 @@ public class TransactionHandoverService {
         this.proofStorage = proofStorage;
         this.otpCrypto = otpCrypto;
         this.reputationLedger = reputationLedger;
+        this.disputeService = disputeService;
         this.txTemplate = txTemplate;
         this.clock = clock != null ? clock : Clock.systemUTC();
         this.maxProofSizeBytes = maxProofSizeBytes > 0 ? maxProofSizeBytes : DEFAULT_MAX_PROOF_SIZE_BYTES;
@@ -1622,17 +1626,22 @@ public class TransactionHandoverService {
                 requestId
         );
 
+        Timestamp tsDeadline = Timestamp.from(
+                DisputeService.addBusinessDays(current, DisputeService.SLA_RESPONSE_BUSINESS_DAYS)
+        );
         db.update(
                 """
                 UPDATE giao_dichs
                 SET trang_thai = 'CHO_XU_LY',
                     ly_do_cho_xu_ly = COALESCE(ly_do_cho_xu_ly, 'CANCEL_DISPUTE'),
                     thoi_diem_chuyen_xu_ly = COALESCE(thoi_diem_chuyen_xu_ly, ?),
+                    han_phan_hoi_kdv = COALESCE(han_phan_hoi_kdv, ?),
                     updated_at = ?,
                     version = version + 1
                 WHERE ma_giao_dich = ?
                 """,
                 tsNow,
+                tsDeadline,
                 tsNow,
                 transactionId
         );
@@ -1655,66 +1664,8 @@ public class TransactionHandoverService {
     // FR-09 / UC-27 E7: Scheduled 24-hour overdue escalation (CHO_XAC_NHAN -> CHO_XU_LY)
     // =========================================================================
 
-    @Transactional
     public int reconcileOverdueDeliveries(int batchSize) {
-        int safeBatch = batchSize > 0 ? Math.min(batchSize, 500) : 100;
-        Instant current = now();
-        Timestamp tsNow = Timestamp.from(current);
-        Timestamp cutoff = Timestamp.from(current.minus(confirmEscalationHours, ChronoUnit.HOURS));
-
-        List<UUID> overdueIds = db.queryForList(
-                """
-                SELECT ma_giao_dich
-                FROM giao_dichs
-                WHERE trang_thai = 'CHO_XAC_NHAN'
-                  AND thoi_diem_bao_giao IS NOT NULL
-                  AND thoi_diem_bao_giao <= ?
-                ORDER BY ma_giao_dich ASC
-                LIMIT ?
-                FOR UPDATE SKIP LOCKED
-                """,
-                UUID.class,
-                cutoff,
-                safeBatch
-        );
-        if (overdueIds.isEmpty()) {
-            return 0;
-        }
-
-        UUID[] idArray = overdueIds.toArray(new UUID[0]);
-        db.update(con -> {
-            PreparedStatement ps = con.prepareStatement(
-                    """
-                    UPDATE giao_dichs
-                    SET trang_thai = 'CHO_XU_LY',
-                        ly_do_cho_xu_ly = COALESCE(ly_do_cho_xu_ly, 'OVERDUE_24H'),
-                        thoi_diem_chuyen_xu_ly = COALESCE(thoi_diem_chuyen_xu_ly, ?),
-                        updated_at = ?,
-                        version = version + 1
-                    WHERE ma_giao_dich = ANY(?)
-                      AND trang_thai = 'CHO_XAC_NHAN'
-                    """
-            );
-            ps.setTimestamp(1, tsNow);
-            ps.setTimestamp(2, tsNow);
-            ps.setArray(3, con.createArrayOf("uuid", idArray));
-            return ps;
-        });
-
-        for (UUID overdueId : overdueIds) {
-            recordTimelineEvent(
-                    overdueId,
-                    "AUTO_ESCALATED_OVERDUE_24H",
-                    TransactionDtos.TransactionStatus.CHO_XAC_NHAN.name(),
-                    TransactionDtos.TransactionStatus.CHO_XU_LY.name(),
-                    null,
-                    "SYSTEM",
-                    "Quá 24 giờ chưa xác nhận, chuyển đội kiểm duyệt xem xét.",
-                    tsNow
-            );
-        }
-
-        return overdueIds.size();
+        return disputeService.escalateOverdueTransactionsBatch(batchSize, confirmEscalationHours);
     }
 
     // =========================================================================

@@ -3,6 +3,8 @@ package com.dormtrading.order.dispute;
 import com.dormtrading.common.BaseIntegrationTest;
 import com.dormtrading.iam.auth.AuthService;
 import com.dormtrading.iam.auth.OtpDelivery;
+import com.dormtrading.order.TransactionEscalationScheduler;
+import com.dormtrading.order.TransactionHandoverService;
 import io.restassured.http.ContentType;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -33,7 +35,9 @@ import static org.mockito.Mockito.doAnswer;
 @TestPropertySource(properties = {
         "app.dispute.scheduler.enabled=true",
         "app.dispute.scheduler.initial-delay-ms=3600000",
-        "app.dispute.scheduler.fixed-delay-ms=3600000"
+        "app.dispute.scheduler.fixed-delay-ms=3600000",
+        "app.order.escalation-enabled=true",
+        "app.order.escalation-delay-ms=3600000"
 })
 class DisputeSchedulerIntegrationTest extends BaseIntegrationTest {
 
@@ -41,6 +45,12 @@ class DisputeSchedulerIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private DisputeEscalationScheduler scheduler;
+
+    @Autowired
+    private TransactionEscalationScheduler transactionEscalationScheduler;
+
+    @Autowired
+    private TransactionHandoverService handoverService;
 
     @Autowired
     private DisputeService disputeService;
@@ -159,8 +169,7 @@ class DisputeSchedulerIntegrationTest extends BaseIntegrationTest {
                 recentOrderId
         );
 
-        int count = scheduler.escalateOverdueTransactions();
-        assertThat(count).isGreaterThanOrEqualTo(1);
+        transactionEscalationScheduler.escalateOverdueDeliveries();
 
         // Overdue order -> CHO_XU_LY with OVERDUE_24H + SLA + timeline + 2 notifications; items stay DANG_GIU!
         Map<String, Object> overdueRow = db.queryForMap(
@@ -196,8 +205,14 @@ class DisputeSchedulerIntegrationTest extends BaseIntegrationTest {
         assertThat(db.queryForObject("SELECT trang_thai FROM giao_dichs WHERE ma_giao_dich = ?", String.class, recentOrderId))
                 .isEqualTo("CHO_XAC_NHAN");
 
-        // Idempotent second run does not re-escalate
-        assertThat(scheduler.escalateOverdueTransactions()).isZero();
+        // Idempotent second run (and dispute maintenance scheduler) does not re-escalate or duplicate notifications
+        assertThat(handoverService.reconcileOverdueDeliveries(50)).isZero();
+        scheduler.runScheduledMaintenance();
+        assertThat(db.queryForObject(
+                "SELECT COUNT(*) FROM thong_baos WHERE ma_giao_dich = ? AND loai = 'ORDER_ESCALATED_OVERDUE_24H'",
+                Integer.class,
+                overdueOrderId
+        )).isEqualTo(2);
     }
 
     @Test

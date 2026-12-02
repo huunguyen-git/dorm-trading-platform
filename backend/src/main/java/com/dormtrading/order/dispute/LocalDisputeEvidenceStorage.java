@@ -11,15 +11,17 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 
 /**
- * Local filesystem implementation of {@link DisputeEvidenceStorage} with strict lexical and
- * symlink-safe path-traversal protection. Never writes into or reads from public {@code media_files} storage.
+ * Local filesystem implementation of {@link DisputeEvidenceStorage} ({@code storage.backend=local}) with strict
+ * lexical and symlink-safe path-traversal protection. Never writes into or reads from public {@code media_files}.
  */
 @Component
+@ConditionalOnProperty(name = "storage.backend", havingValue = "local", matchIfMissing = true)
 public class LocalDisputeEvidenceStorage implements DisputeEvidenceStorage {
 
     private static final Logger log = LoggerFactory.getLogger(LocalDisputeEvidenceStorage.class);
@@ -27,23 +29,15 @@ public class LocalDisputeEvidenceStorage implements DisputeEvidenceStorage {
             "Không thể truy cập kho tệp bằng chứng lúc này. Vui lòng thử lại.";
 
     private final Path evidenceRootDir;
-    private final Path handoverRootDir;
 
     public LocalDisputeEvidenceStorage(
-            @Value("${app.dispute.evidence.local-dir:.local/dispute-evidence}") String evidenceDir,
-            @Value("${app.dispute.handover-proofs.local-dir:${storage.handover-proofs.local-dir:.local/handover-proofs}}")
-            String handoverDir
+            @Value("${app.dispute.evidence.local-dir:.local/dispute-evidence}") String evidenceDir
     ) {
         this.evidenceRootDir = Paths.get(evidenceDir).toAbsolutePath().normalize();
-        this.handoverRootDir = Paths.get(handoverDir).toAbsolutePath().normalize();
     }
 
     public Path evidenceRootDir() {
         return evidenceRootDir;
-    }
-
-    public Path handoverRootDir() {
-        return handoverRootDir;
     }
 
     public Path resolveSafePath(Path root, String storageKey) {
@@ -66,7 +60,7 @@ public class LocalDisputeEvidenceStorage implements DisputeEvidenceStorage {
     }
 
     @Override
-    public void store(String storageKey, byte[] content) {
+    public void store(String storageKey, byte[] content, String contentType) {
         Path target = resolveSafePath(evidenceRootDir, storageKey);
         try {
             Files.createDirectories(evidenceRootDir);
@@ -96,19 +90,6 @@ public class LocalDisputeEvidenceStorage implements DisputeEvidenceStorage {
     public Resource loadAsResource(String storageKey) {
         return tryLoadSafeRegularFile(evidenceRootDir, storageKey)
                 .orElseThrow(() -> new AuthFailure(404, "EVIDENCE_NOT_FOUND", "Không tìm thấy tệp bằng chứng."));
-    }
-
-    @Override
-    public Resource loadHandoverAsResource(String storageKey) {
-        Optional<Resource> inHandoverDir = tryLoadSafeRegularFile(handoverRootDir, storageKey);
-        if (inHandoverDir.isPresent()) {
-            return inHandoverDir.get();
-        }
-        Optional<Resource> inEvidenceDir = tryLoadSafeRegularFile(evidenceRootDir, storageKey);
-        if (inEvidenceDir.isPresent()) {
-            return inEvidenceDir.get();
-        }
-        throw new AuthFailure(404, "EVIDENCE_NOT_FOUND", "Không tìm thấy ảnh bàn giao.");
     }
 
     @Override

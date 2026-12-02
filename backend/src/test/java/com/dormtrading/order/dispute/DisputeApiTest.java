@@ -1,9 +1,14 @@
 package com.dormtrading.order.dispute;
 
 import com.dormtrading.common.BaseIntegrationTest;
+import com.dormtrading.config.PostgresTestContainer;
 import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.auth.AuthService;
 import com.dormtrading.iam.auth.OtpDelivery;
+import com.dormtrading.order.HandoverProofStorage;
+import com.dormtrading.order.OrderNotificationService;
+import com.dormtrading.review.reputation.ReputationLedgerService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import java.awt.Color;
@@ -14,6 +19,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -27,16 +33,20 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,10 +60,10 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 
 @TestPropertySource(properties = {
         "app.dispute.evidence.local-dir=${java.io.tmpdir}/dorm-trading-test-dispute-evidence",
-        "app.dispute.handover-proofs.local-dir=${java.io.tmpdir}/dorm-trading-test-handover-proofs",
         "app.dispute.scheduler.enabled=false"
 })
 class DisputeApiTest extends BaseIntegrationTest {
@@ -69,8 +79,17 @@ class DisputeApiTest extends BaseIntegrationTest {
     @Autowired
     private JdbcTemplate db;
 
+    @Autowired
+    private DisputeService disputeService;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @MockitoSpyBean
     private LocalDisputeEvidenceStorage evidenceStorage;
+
+    @MockitoSpyBean
+    private HandoverProofStorage handoverProofStorage;
 
     @MockitoBean
     private JavaMailSender mail;
@@ -256,10 +275,8 @@ class DisputeApiTest extends BaseIntegrationTest {
         if (withHandoverPhoto) {
             photoId = UUID.randomUUID();
             byte[] png = createValidPngBytes();
-            String key = "handover/" + orderId + "/" + photoId + ".png";
-            Path target = evidenceStorage.handoverRootDir().resolve(key);
-            Files.createDirectories(target.getParent());
-            Files.write(target, png);
+            String key = orderId + "/" + photoId + ".png";
+            handoverProofStorage.store(key, png, "image/png");
             db.update(
                     """
                     INSERT INTO anh_ban_giao_giao_dichs(
@@ -286,7 +303,11 @@ class DisputeApiTest extends BaseIntegrationTest {
                     seller.id()
             );
             db.update(
-                    "INSERT INTO tin_nhans(ma_hoi_thoai, nguoi_gui_id, noi_dung, gia_de_nghi) VALUES (?, ?, 'Fix 110k nhé bạn', 110000)",
+                    """
+                    INSERT INTO tin_nhans(
+                        ma_hoi_thoai, nguoi_gui_id, noi_dung, gia_de_nghi, loai_tin_nhan, trang_thai_de_nghi
+                    ) VALUES (?, ?, 'Fix 110k nhé bạn', 110000, 'DE_NGHI_GIA', 'CHO_PHAN_HOI')
+                    """,
                     convId,
                     buyer.id()
             );
@@ -1234,7 +1255,7 @@ class DisputeApiTest extends BaseIntegrationTest {
                 return invocation.callRealMethod();
             }
             throw new AuthFailure(503, "DISPUTE_UNAVAILABLE", "Không thể truy cập kho tệp bằng chứng lúc này. Vui lòng thử lại.");
-        }).when(evidenceStorage).store(anyString(), any(byte[].class));
+        }).when(evidenceStorage).store(anyString(), any(byte[].class), anyString());
 
         try {
             given().auth().oauth2(buyer.mobileToken())
@@ -1297,5 +1318,289 @@ class DisputeApiTest extends BaseIntegrationTest {
 
         // Clean up expired test row so subsequent scheduler tests on shared DB see a clean slate
         db.update("UPDATE yeu_cau_bo_sung_giao_dichs SET trang_thai = 'QUA_HAN' WHERE id = ?", reqId);
+    }
+
+    @Test
+    void preflightRejectsBeforeMediaParsingAccountStatusGuardsMemberReadsAndCloseRejectedCancelAndKeepActiveHoldGiuCho()
+            throws Exception {
+        Account seller = createAccount("rvS1", 100, null);
+        Account buyer = createAccount("rvB1", 100, null);
+        Account outsider = createAccount("rvOut", 100, null);
+        Account mod = createAccount("rvMod1", 100, "KIEM_DUYET_VIEN");
+
+        // 1. Complete closes TU_CHOI cancel request to DA_DONG_DO_HOAN_TAT + HandoverProofStorage S3 outage -> 503
+        SeededDispute completeDispute = seedDisputeOrder(
+                seller,
+                buyer,
+                "Review complete TU_CHOI",
+                "CANCEL_DISPUTE",
+                true,
+                false
+        );
+        db.update(
+                """
+                INSERT INTO yeu_cau_huy_giao_dichs(
+                    ma_giao_dich, nguoi_yeu_cau_id, ma_ly_do, ly_do, trang_thai, nguoi_phan_hoi_id, thoi_diem_phan_hoi
+                ) VALUES (?, ?, 'ITEM_NOT_AS_DESCRIBED', 'Khong giong mo ta', 'TU_CHOI', ?, NOW())
+                """,
+                completeDispute.orderId(),
+                buyer.id(),
+                seller.id()
+        );
+
+        doThrow(new IllegalStateException("MinIO read timeout"))
+                .when(handoverProofStorage).loadAsResource(anyString());
+        try {
+            given().auth().oauth2(mod.adminToken())
+                    .get("/api/v1/admin/disputes/" + completeDispute.orderId() + "/evidence/handover/" + completeDispute.handoverPhotoId())
+                    .then().statusCode(503)
+                    .body("code", equalTo("DISPUTE_UNAVAILABLE"));
+        } finally {
+            Mockito.reset(handoverProofStorage);
+        }
+
+        // Request supplementary evidence + have buyer upload 1 real attachment so we can test GET evidence guards
+        String reqId = given().auth().oauth2(mod.adminToken())
+                .contentType(ContentType.JSON)
+                .body(Map.of(
+                        "targetParty", "BUYER",
+                        "instruction", "Vui lòng gửi ảnh minh họa tình trạng đồ vật.",
+                        "dueHours", 24
+                ))
+                .post("/api/v1/admin/disputes/" + completeDispute.orderId() + "/request-evidence")
+                .then().statusCode(200)
+                .extract().jsonPath().getString("evidenceRequests[0].id");
+
+        // Item 5 preflight: outsider & BI_KHOA sending invalid garbage bytes MUST hit 403 BEFORE file parsing (not 400 INVALID_MEDIA)
+        byte[] garbagePayload = "not-an-image-at-all".getBytes();
+        given().auth().oauth2(outsider.mobileToken())
+                .multiPart("note", "Người ngoài thử gửi rác kiểm preflight")
+                .multiPart("files", "garbage.txt", garbagePayload, "text/plain")
+                .post("/api/v1/orders/" + completeDispute.orderId() + "/dispute/evidence-requests/" + reqId + "/responses")
+                .then().statusCode(403)
+                .body("code", equalTo("DISPUTE_FORBIDDEN"));
+
+        db.update(
+                "UPDATE thanh_viens SET trang_thai_tai_khoan = 'BI_KHOA', loai_han_che = 'KHOA_TAM_THOI', "
+                        + "ly_do_han_che = 'Khóa tạm kiểm preflight', khoa_den_ngay = NOW() + INTERVAL '3 days' WHERE user_id = ?",
+                buyer.id()
+        );
+        given().auth().oauth2(buyer.mobileToken())
+                .multiPart("note", "Tài khoản khóa thử gửi rác kiểm preflight")
+                .multiPart("files", "garbage.txt", garbagePayload, "text/plain")
+                .post("/api/v1/orders/" + completeDispute.orderId() + "/dispute/evidence-requests/" + reqId + "/responses")
+                .then().statusCode(403)
+                .body("code", equalTo("ACCOUNT_RESTRICTED"));
+        db.update(
+                "UPDATE thanh_viens SET trang_thai_tai_khoan = 'HOAT_DONG', loai_han_che = NULL, ly_do_han_che = NULL, khoa_den_ngay = NULL WHERE user_id = ?",
+                buyer.id()
+        );
+
+        // Upload real evidence by buyer so attachmentId exists
+        String attachmentId = given().auth().oauth2(buyer.mobileToken())
+                .multiPart("note", "Bằng chứng thật của người mua để kiểm GET guard.")
+                .multiPart("files", "real.png", createValidPngBytes(), "image/png")
+                .post("/api/v1/orders/" + completeDispute.orderId() + "/dispute/evidence-requests/" + reqId + "/responses")
+                .then().statusCode(201)
+                .extract().jsonPath().getString("evidenceRequests[0].responses[0].attachments[0].id");
+
+        // Item 6: CHO_KICH_HOAT -> 403, VO_HIEU_HOA -> 401, BI_KHOA -> 200 read-only on BOTH GET endpoints
+        db.update("UPDATE thanh_viens SET trang_thai_tai_khoan = 'CHO_KICH_HOAT' WHERE user_id = ?", buyer.id());
+        given().auth().oauth2(buyer.mobileToken())
+                .get("/api/v1/orders/" + completeDispute.orderId() + "/dispute")
+                .then().statusCode(403);
+        given().auth().oauth2(buyer.mobileToken())
+                .get("/api/v1/orders/" + completeDispute.orderId() + "/dispute/evidence/" + attachmentId)
+                .then().statusCode(403);
+        assertThatThrownBy(() -> disputeService.getMemberDispute(buyer.id(), completeDispute.orderId()))
+                .isInstanceOf(AuthFailure.class)
+                .extracting("status", "code")
+                .containsExactly(403, "FORBIDDEN");
+        assertThatThrownBy(() -> disputeService.loadMemberSupplementaryAttachment(
+                buyer.id(), completeDispute.orderId(), UUID.fromString(attachmentId)))
+                .isInstanceOf(AuthFailure.class)
+                .extracting("status", "code")
+                .containsExactly(403, "FORBIDDEN");
+
+        db.update("UPDATE thanh_viens SET trang_thai_tai_khoan = 'VO_HIEU_HOA' WHERE user_id = ?", buyer.id());
+        given().auth().oauth2(buyer.mobileToken())
+                .get("/api/v1/orders/" + completeDispute.orderId() + "/dispute")
+                .then().statusCode(401);
+        given().auth().oauth2(buyer.mobileToken())
+                .get("/api/v1/orders/" + completeDispute.orderId() + "/dispute/evidence/" + attachmentId)
+                .then().statusCode(401);
+        assertThatThrownBy(() -> disputeService.getMemberDispute(buyer.id(), completeDispute.orderId()))
+                .isInstanceOf(AuthFailure.class)
+                .extracting("status", "code")
+                .containsExactly(401, "UNAUTHORIZED");
+        assertThatThrownBy(() -> disputeService.loadMemberSupplementaryAttachment(
+                buyer.id(), completeDispute.orderId(), UUID.fromString(attachmentId)))
+                .isInstanceOf(AuthFailure.class)
+                .extracting("status", "code")
+                .containsExactly(401, "UNAUTHORIZED");
+
+        db.update(
+                "UPDATE thanh_viens SET trang_thai_tai_khoan = 'BI_KHOA', loai_han_che = 'KHOA_TAM_THOI', "
+                        + "ly_do_han_che = 'Khóa tạm đọc tranh chấp', khoa_den_ngay = NOW() + INTERVAL '5 days' WHERE user_id = ?",
+                buyer.id()
+        );
+        given().auth().oauth2(buyer.mobileToken())
+                .get("/api/v1/orders/" + completeDispute.orderId() + "/dispute")
+                .then().statusCode(200);
+        given().auth().oauth2(buyer.mobileToken())
+                .get("/api/v1/orders/" + completeDispute.orderId() + "/dispute/evidence/" + attachmentId)
+                .then().statusCode(200);
+        db.update(
+                "UPDATE thanh_viens SET trang_thai_tai_khoan = 'HOAT_DONG', loai_han_che = NULL, ly_do_han_che = NULL, khoa_den_ngay = NULL WHERE user_id = ?",
+                buyer.id()
+        );
+
+        Long completeVersion = db.queryForObject(
+                "SELECT version FROM giao_dichs WHERE ma_giao_dich = ?",
+                Long.class,
+                completeDispute.orderId()
+        );
+        // Complete closes TU_CHOI cancel request to DA_DONG_DO_HOAN_TAT
+        given().auth().oauth2(mod.adminToken())
+                .contentType(ContentType.JSON)
+                .body(Map.of("basis", "Đóng yêu cầu hủy TU_CHOI khi xác nhận hoàn tất.", "expectedVersion", completeVersion))
+                .post("/api/v1/admin/disputes/" + completeDispute.orderId() + "/complete")
+                .then().statusCode(200)
+                .body("status", equalTo("HOAN_TAT"));
+
+        assertThat(db.queryForObject(
+                "SELECT trang_thai FROM yeu_cau_huy_giao_dichs WHERE ma_giao_dich = ?",
+                String.class,
+                completeDispute.orderId()
+        )).isEqualTo("DA_DONG_DO_HOAN_TAT");
+
+        // 2. Cancel closes TU_CHOI cancel request to DA_DONG_DO_HUY on standard schema
+        SeededDispute cancelDispute = seedDisputeOrder(
+                seller,
+                buyer,
+                "Review cancel close TU_CHOI",
+                "CANCEL_DISPUTE",
+                false,
+                false
+        );
+        db.update(
+                """
+                INSERT INTO yeu_cau_huy_giao_dichs(
+                    ma_giao_dich, nguoi_yeu_cau_id, ma_ly_do, ly_do, trang_thai, nguoi_phan_hoi_id, thoi_diem_phan_hoi
+                ) VALUES (?, ?, 'OTHER', 'Hai bên không thống nhất hủy', 'TU_CHOI', ?, NOW())
+                """,
+                cancelDispute.orderId(),
+                buyer.id(),
+                seller.id()
+        );
+
+        Long cancelVersion = db.queryForObject(
+                "SELECT version FROM giao_dichs WHERE ma_giao_dich = ?",
+                Long.class,
+                cancelDispute.orderId()
+        );
+        given().auth().oauth2(mod.adminToken())
+                .contentType(ContentType.JSON)
+                .body(Map.of("basis", "Đóng yêu cầu hủy TU_CHOI khi hủy giao dịch tranh chấp.", "expectedVersion", cancelVersion))
+                .post("/api/v1/admin/disputes/" + cancelDispute.orderId() + "/cancel")
+                .then().statusCode(200)
+                .body("status", equalTo("HUY"))
+                .body("decision.listingStatusAfter", equalTo("CONG_KHAI"));
+
+        assertThat(db.queryForObject(
+                "SELECT trang_thai FROM yeu_cau_huy_giao_dichs WHERE ma_giao_dich = ?",
+                String.class,
+                cancelDispute.orderId()
+        )).isEqualTo("DA_DONG_DO_HUY");
+
+        // 3. Real PG16 check (isolated schema without uq_giao_dichs_active_listing): preserves GIU_CHO when another order holds listing
+        var pg = PostgresTestContainer.getInstance();
+        String holdSchema = "dispute_hold_" + UUID.randomUUID().toString().replace("-", "");
+        Flyway.configure()
+                .dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
+                .schemas(holdSchema)
+                .defaultSchema(holdSchema)
+                .target("18")
+                .load()
+                .migrate();
+        String sep = pg.getJdbcUrl().contains("?") ? "&" : "?";
+        DriverManagerDataSource holdDs = new DriverManagerDataSource(
+                pg.getJdbcUrl() + sep + "currentSchema=" + holdSchema,
+                pg.getUsername(),
+                pg.getPassword()
+        );
+        JdbcTemplate holdDb = new JdbcTemplate(holdDs);
+        TransactionTemplate holdTx = new TransactionTemplate(new DataSourceTransactionManager(holdDs));
+        holdDb.execute("DROP INDEX IF EXISTS uq_giao_dichs_active_listing");
+
+        UUID sId = UUID.randomUUID();
+        UUID b1Id = UUID.randomUUID();
+        UUID b2Id = UUID.randomUUID();
+        UUID mId = UUID.randomUUID();
+        UUID lId = UUID.randomUUID();
+        UUID item1Id = UUID.randomUUID();
+        UUID dispOrderId = UUID.randomUUID();
+        UUID otherHoldOrderId = UUID.randomUUID();
+
+        holdDb.update(
+                "INSERT INTO thanh_viens(user_id, email, mat_khau_hash, ho_ten, mssv, trang_thai_tai_khoan, email_verified, profile_approved, diem_uy_tin) VALUES "
+                        + "(?, 'hs@student.edu.vn', 'h', 'Seller H', '23528001', 'HOAT_DONG', TRUE, TRUE, 100), "
+                        + "(?, 'hb1@student.edu.vn', 'h', 'Buyer 1', '23528002', 'HOAT_DONG', TRUE, TRUE, 100), "
+                        + "(?, 'hb2@student.edu.vn', 'h', 'Buyer 2', '23528003', 'HOAT_DONG', TRUE, TRUE, 100), "
+                        + "(?, 'hm@student.edu.vn', 'h', 'Mod H', '23528004', 'HOAT_DONG', TRUE, TRUE, 100)",
+                sId, b1Id, b2Id, mId
+        );
+        holdDb.update(
+                "INSERT INTO do_vats(ma_vat, user_id, ten, tinh_trang, trang_thai) VALUES (?, ?, 'Đồ H', 'Tốt', 'DANG_GIU')",
+                item1Id, sId
+        );
+        holdDb.update(
+                "INSERT INTO tin_dangs(ma_tin, nguoi_dang_id, tieu_de, gia_vnd, trang_thai) VALUES (?, ?, 'Tin còn giữ chỗ khác', 120000, 'GIU_CHO')",
+                lId, sId
+        );
+        holdDb.update("INSERT INTO tin_dang_do_vat(ma_tin, ma_vat) VALUES (?, ?)", lId, item1Id);
+        holdDb.update(
+                "INSERT INTO giao_dichs(ma_giao_dich, ma_tin, nguoi_ban_id, nguoi_mua_id, gia_thoa_thuan, trang_thai, ly_do_cho_xu_ly, thoi_diem_chuyen_xu_ly) "
+                        + "VALUES (?, ?, ?, ?, 120000, 'CHO_XU_LY', 'CANCEL_DISPUTE', NOW()), (?, ?, ?, ?, 120000, 'GIU_CHO', NULL, NULL)",
+                dispOrderId, lId, sId, b1Id,
+                otherHoldOrderId, lId, sId, b2Id
+        );
+        holdDb.update(
+                "INSERT INTO giao_dich_do_vat(ma_giao_dich, ma_vat, ten_vat_snapshot, tinh_trang_snapshot, giu_hieu_luc) VALUES (?, ?, 'Đồ H', 'Tốt', TRUE)",
+                dispOrderId, item1Id
+        );
+        holdDb.update(
+                "INSERT INTO yeu_cau_huy_giao_dichs(ma_giao_dich, nguoi_yeu_cau_id, ma_ly_do, trang_thai, nguoi_phan_hoi_id, thoi_diem_phan_hoi) "
+                        + "VALUES (?, ?, 'OTHER', 'TU_CHOI', ?, NOW())",
+                dispOrderId, b1Id, sId
+        );
+
+        DisputeService holdService = new DisputeService(
+                holdDb,
+                Clock.systemUTC(),
+                new ReputationLedgerService(holdDb, Clock.systemUTC(), objectMapper),
+                new OrderNotificationService(holdDb, Clock.systemUTC()),
+                evidenceStorage,
+                handoverProofStorage,
+                objectMapper,
+                holdTx
+        );
+        DisputeDtos.DisputeDetailDto cancelledDetail = holdTx.execute(status -> holdService.cancelDispute(
+                mId,
+                dispOrderId,
+                new DisputeDtos.ResolveDisputeRequest("Hủy giao dịch tranh chấp nhưng tin còn giao dịch khác đang giữ chỗ.", 0L)
+        ));
+
+        assertThat(cancelledDetail).isNotNull();
+        assertThat(cancelledDetail.status()).isEqualTo("HUY");
+        assertThat(cancelledDetail.decision().listingStatusAfter()).isEqualTo("GIU_CHO");
+        assertThat(cancelledDetail.decision().listingHiddenReason()).isNull();
+        assertThat(holdDb.queryForObject("SELECT trang_thai FROM tin_dangs WHERE ma_tin = ?", String.class, lId))
+                .isEqualTo("GIU_CHO");
+        assertThat(holdDb.queryForObject("SELECT ly_do_an FROM tin_dangs WHERE ma_tin = ?", String.class, lId))
+                .isNull();
+        assertThat(holdDb.queryForObject(
+                "SELECT trang_thai FROM yeu_cau_huy_giao_dichs WHERE ma_giao_dich = ?", String.class, dispOrderId))
+                .isEqualTo("DA_DONG_DO_HUY");
     }
 }
