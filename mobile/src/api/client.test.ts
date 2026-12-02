@@ -976,3 +976,33 @@ test('reportDelivered uses apiMultipart to build a fresh FormData instance when 
   expect((retryAttempt[1].headers as Record<string, string>).Authorization).toBe('Bearer fresh-jwt');
   expect(typeof apiMultipart).toBe('function');
 });
+
+test('leaves caller session intact on 403 COUNTERPARTY_RESTRICTED from chat endpoints', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'http://localhost:8082/api/v1';
+  useSession.setState({ token: 'valid-jwt', user: activeUser, loading: false, restriction: null });
+  store.get.mockResolvedValue('valid-jwt');
+  fetchMock.mockResolvedValueOnce({
+    status: 403,
+    ok: false,
+    text: async () =>
+      JSON.stringify({
+        code: 'COUNTERPARTY_RESTRICTED',
+        message: 'Tài khoản của đối phương hiện đang bị khóa hoặc hạn chế giao dịch.',
+      }),
+  });
+
+  await expect(
+    api('/conversations/conv-1/messages', {
+      method: 'POST',
+      body: JSON.stringify({ content: 'Xin chào' }),
+    }),
+  ).rejects.toMatchObject({
+    status: 403,
+    code: 'COUNTERPARTY_RESTRICTED',
+    message: 'Tài khoản của đối phương hiện đang bị khóa hoặc hạn chế giao dịch.',
+  });
+  expect(store.clear).not.toHaveBeenCalled();
+  expect(useSession.getState().token).toBe('valid-jwt');
+  expect(useSession.getState().user).toEqual(activeUser);
+  expect(useSession.getState().restriction).toBeNull();
+});
