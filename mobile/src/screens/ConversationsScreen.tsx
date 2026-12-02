@@ -1,7 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
 import {
-  AppState,
-  type AppStateStatus,
   FlatList,
   Pressable,
   RefreshControl,
@@ -10,17 +7,15 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { Nav } from '../navigation';
-import { RestrictedAccountError } from '../api/client';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
+import { useConversationRefresh } from '../chat/useConversationRefresh';
 import type { ConversationSummary } from '../chat/types';
 import { Action, Notice, ui } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
 import { colors, radius, space, text } from '../theme';
-
-const POLL_INTERVAL_MS = 5000;
 
 function formatConversationTime(iso?: string | null): string | null {
   if (!iso) {
@@ -47,87 +42,13 @@ export default function ConversationsScreen() {
   const hasVisibleRestriction = Boolean(
     restriction ?? (restrictionDismissed ? null : resolveUserRestriction(user)),
   );
-  const { conversations, loadingList, error, loadConversations, clearError } = useChat();
-  const [refreshError, setRefreshError] = useState<string>('');
-  const inFlightRef = useRef(false);
-  const stoppedRef = useRef(false);
-
-  const runFetch = useCallback(
-    async (silent: boolean) => {
-      const currentSession = useSession.getState();
-      if (
-        stoppedRef.current ||
-        inFlightRef.current ||
-        !currentSession.token ||
-        (currentSession.user && !currentSession.user.roles.includes('MEMBER'))
-      ) {
-        return;
-      }
-      inFlightRef.current = true;
-      try {
-        await loadConversations({ silent });
-        setRefreshError('');
-      } catch (err: any) {
-        if (
-          (typeof RestrictedAccountError === 'function' && err instanceof RestrictedAccountError) ||
-          err?.status === 401 ||
-          err?.code === 'ACCOUNT_RESTRICTED' ||
-          err?.code === 'ACCOUNT_NOT_ACTIVE'
-        ) {
-          stoppedRef.current = true;
-        }
-        setRefreshError(err?.message || 'Không thể tải danh sách hộp thư.');
-      } finally {
-        inFlightRef.current = false;
-      }
-    },
-    [loadConversations],
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      stoppedRef.current = false;
-      setRefreshError('');
-      clearError();
-      void runFetch(false);
-
-      let appState: AppStateStatus =
-        AppState.currentState === 'background' || AppState.currentState === 'inactive'
-          ? AppState.currentState
-          : 'active';
-      const intervalId = setInterval(() => {
-        if (!stoppedRef.current && appState === 'active') {
-          void runFetch(true);
-        }
-      }, POLL_INTERVAL_MS);
-
-      const sub = AppState.addEventListener?.('change', (nextState: AppStateStatus) => {
-        const wasBackground = appState !== 'active';
-        appState = nextState;
-        if (wasBackground && nextState === 'active' && !stoppedRef.current) {
-          void runFetch(true);
-        }
-      });
-
-      return () => {
-        stoppedRef.current = true;
-        clearInterval(intervalId);
-        sub?.remove?.();
-      };
-    }, [runFetch, clearError]),
-  );
-
-  const handleManualRefresh = async () => {
-    stoppedRef.current = false;
-    setRefreshError('');
-    clearError();
-    await runFetch(false);
-  };
+  const { conversations, error, loadConversations, clearError } = useChat();
+  const { refreshing, refresh } = useConversationRefresh(loadConversations, clearError);
 
   const renderConversationCard = ({ item }: { item: ConversationSummary }) => {
     const listingTitle =
       item.listing?.title ?? item.listingTitle ?? 'Tin đăng đã bị gỡ hoặc không còn tồn tại';
-    const isListingRemoved = item.listing === null && item.listingId === null;
+    const isListingRemoved = item.listingId === null;
     const isFree = item.listingType === 'CHO_TANG' || item.listingPrice === 0;
     const isCounterpartyRestricted = Boolean(
       item.counterpartyRestricted ||
@@ -245,7 +166,7 @@ export default function ConversationsScreen() {
             title="Làm mới"
             testID="refresh-conversations-button"
             disabled={!token || Boolean(user && !user.roles.includes('MEMBER'))}
-            onPress={() => void handleManualRefresh()}
+            onPress={refresh}
           />
           <Action
             secondary
@@ -261,9 +182,9 @@ export default function ConversationsScreen() {
         </View>
       ) : null}
 
-      {refreshError || error ? (
+      {error ? (
         <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
-          <Notice message={refreshError || error || ''} error />
+          <Notice message={error} error />
         </View>
       ) : null}
 
@@ -271,11 +192,11 @@ export default function ConversationsScreen() {
         data={conversations}
         keyExtractor={(item) => item.id}
         refreshControl={
-          <RefreshControl refreshing={loadingList} onRefresh={() => void handleManualRefresh()} />
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} />
         }
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          !loadingList ? (
+          !refreshing ? (
             <View style={styles.emptyContainer} testID="conversations-empty-state">
               <Text style={styles.emptyTitle}>Chưa có cuộc hội thoại nào</Text>
               <Text style={ui.caption}>

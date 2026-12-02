@@ -295,6 +295,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.restoreAllMocks();
   jest.useRealTimers();
 });
 
@@ -505,7 +506,10 @@ describe('TC-02: Gửi tin nhắn văn bản & Thử gửi lại giữ nguyên c
       );
 
     render(<ChatScreen />);
-    await waitFor(() => expect(mockedChatApi.fetchConversationDetail).toHaveBeenCalledWith('conv-1'));
+    await waitFor(() => expect(mockedChatApi.fetchConversationDetail).toHaveBeenCalledWith(
+      'conv-1',
+      expect.any(AbortSignal),
+    ));
 
     fireEvent.changeText(
       screen.getByTestId('chat-message-input'),
@@ -548,7 +552,10 @@ describe('TC-02: Gửi tin nhắn văn bản & Thử gửi lại giữ nguyên c
     mockedChatApi.fetchConversationDetail.mockResolvedValue(makeSampleDetail());
 
     render(<ChatScreen />);
-    await waitFor(() => expect(mockedChatApi.fetchConversationDetail).toHaveBeenCalledWith('conv-1'));
+    await waitFor(() => expect(mockedChatApi.fetchConversationDetail).toHaveBeenCalledWith(
+      'conv-1',
+      expect.any(AbortSignal),
+    ));
 
     const longText = 'a'.repeat(2001);
     const input = screen.getByTestId('chat-message-input');
@@ -1129,7 +1136,13 @@ describe('TC-05 & Ràng buộc đồng bộ: Lỗi 409 tự refetch, 403 COUNTER
     const initialSummary = makeSampleSummary({ id: 'conv-1', counterpartyName: 'Nguyễn Bán Hàng' });
     mockedChatApi.fetchConversations.mockResolvedValueOnce([initialSummary]);
 
-    render(<ConversationsScreen />);
+    const previousAppState = AppState.currentState;
+    AppState.currentState = 'active';
+    try {
+      render(<ConversationsScreen />);
+    } finally {
+      AppState.currentState = previousAppState;
+    }
 
     await act(async () => {
       await Promise.resolve();
@@ -1196,6 +1209,51 @@ describe('TC-05 & Ràng buộc đồng bộ: Lỗi 409 tự refetch, 403 COUNTER
       jest.advanceTimersByTime(10000);
     });
     expect(mockedChatApi.fetchConversations).toHaveBeenCalledTimes(3);
+  });
+
+  test('aborts an inbox refresh on blur and ignores a late snapshot', async () => {
+    let finishRefresh!: (summaries: ConversationSummary[]) => void;
+    mockedChatApi.fetchConversations.mockReturnValueOnce(
+      new Promise((resolve) => { finishRefresh = resolve; }),
+    );
+
+    render(<ConversationsScreen />);
+    const [signal] = mockedChatApi.fetchConversations.mock.lastCall!;
+    expect(signal?.aborted).toBe(false);
+
+    await act(async () => {
+      focusCleanup?.();
+      finishRefresh([makeSampleSummary()]);
+    });
+
+    expect(signal?.aborted).toBe(true);
+    expect(useChat.getState().conversations).toEqual([]);
+  });
+
+  test('ignores a chat refresh that fails after switching to another conversation', async () => {
+    mockRouteParams.conversationId = 'conv-old';
+    let failRefresh!: (error: Error) => void;
+    mockedChatApi.fetchConversationDetail.mockReturnValueOnce(
+      new Promise((_resolve, reject) => { failRefresh = reject; }),
+    );
+    const { rerender } = render(<ChatScreen />);
+    const [, oldSignal] = mockedChatApi.fetchConversationDetail.mock.lastCall!;
+
+    mockRouteParams.conversationId = 'conv-new';
+    mockedChatApi.fetchConversationDetail.mockResolvedValueOnce(makeSampleDetail({
+      id: 'conv-new',
+      listingTitle: 'Tin của hội thoại mới',
+    }));
+    rerender(<ChatScreen />);
+    await screen.findByText('Tin của hội thoại mới');
+
+    await act(async () => {
+      failRefresh(new ApiError(404, 'Hội thoại cũ không tồn tại', 'CONVERSATION_NOT_FOUND'));
+    });
+
+    expect(oldSignal?.aborted).toBe(true);
+    expect(screen.queryByText('Hội thoại cũ không tồn tại')).toBeNull();
+    expect(useChat.getState().error).toBeNull();
   });
 });
 
@@ -1990,5 +2048,30 @@ describe('P2-03 V12 Review Fixes: draft clientMessageId retry, double-tap refs, 
     ).toBeTruthy();
     expect(screen.queryByTestId('offer-composer-section')).toBeNull();
     expect(screen.getByTestId('chat-send-button').props.accessibilityState.disabled).toBe(false);
+  });
+
+  test('keeps deleted listing history read-only when the flat listing price is null', async () => {
+    mockRouteParams.conversationId = 'conv-1';
+    mockedChatApi.fetchConversationDetail.mockResolvedValueOnce(makeSampleDetail({
+      listing: null,
+      listingId: null,
+      listingTitle: null,
+      listingPrice: null,
+      listingType: null,
+      listingStatus: null,
+      canSendMessage: false,
+      canMakeOffer: false,
+      restrictionReason: 'LISTING_NOT_AVAILABLE',
+      messages: [makeTextMessage({ content: 'Lịch sử trao đổi' })],
+    }));
+
+    render(<ChatScreen />);
+
+    expect(await screen.findByText('Lịch sử trao đổi')).toBeTruthy();
+    expect(screen.getByText('Tin đăng đã bị gỡ')).toBeTruthy();
+    expect(screen.getByText(/Lịch sử hội thoại được giữ ở chế độ chỉ đọc/)).toBeTruthy();
+    expect(screen.queryByText(/Giá niêm yết|cho tặng miễn phí/i)).toBeNull();
+    expect(screen.getByTestId('chat-send-button').props.accessibilityState.disabled).toBe(true);
+    expect(screen.queryByTestId('offer-composer-section')).toBeNull();
   });
 });

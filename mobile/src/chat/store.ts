@@ -5,6 +5,7 @@ import * as chatApi from './api';
 import type {
   ChatMessage,
   ConversationDetail,
+  ConversationLoadOptions,
   ConversationSummary,
   CreateOfferInput,
   PendingOutgoingMessage,
@@ -186,11 +187,11 @@ export interface ChatState {
   error: string | null;
   sessionGeneration: number;
 
-  loadConversations: (options?: { silent?: boolean }) => Promise<ConversationSummary[]>;
+  loadConversations: (options?: ConversationLoadOptions) => Promise<ConversationSummary[]>;
   openOrCreateConversation: (listingId: string) => Promise<ConversationDetail>;
   loadConversationDetail: (
     conversationId: string,
-    options?: { silent?: boolean },
+    options?: ConversationLoadOptions,
   ) => Promise<ConversationDetail>;
   sendMessage: (
     conversationId: string,
@@ -422,8 +423,8 @@ export const useChat = create<ChatState>((set, get) => {
       }
       try {
         const fetchSeq = ++requestSeqCounter;
-        const fetched = await chatApi.fetchConversations();
-        if (!isGuardActive(guard)) {
+        const fetched = await chatApi.fetchConversations(options?.signal);
+        if (options?.signal?.aborted || !isGuardActive(guard)) {
           return get().conversations;
         }
         const currentById = new Map(get().conversations.map((c) => [c.id, c]));
@@ -516,7 +517,7 @@ export const useChat = create<ChatState>((set, get) => {
         );
         return sorted;
       } catch (err: any) {
-        if (isGuardActive(guard)) {
+        if (!options?.signal?.aborted && isGuardActive(guard)) {
           const message = err?.message || 'Không thể tải danh sách hộp thư.';
           set({ error: message });
         }
@@ -560,15 +561,15 @@ export const useChat = create<ChatState>((set, get) => {
       }
       try {
         const fetchSeq = ++requestSeqCounter;
-        const detail = await chatApi.fetchConversationDetail(conversationId);
-        if (!isGuardActive(guard)) {
+        const detail = await chatApi.fetchConversationDetail(conversationId, options?.signal);
+        if (options?.signal?.aborted || !isGuardActive(guard)) {
           return get().detailsById[conversationId] ?? detail;
         }
         const applied = applyDetailWithVersionGuard(detail, fetchSeq);
         set({ error: null });
         return applied;
       } catch (err: any) {
-        if (isGuardActive(guard)) {
+        if (!options?.signal?.aborted && isGuardActive(guard)) {
           const message = err?.message || 'Không thể tải nội dung cuộc hội thoại.';
           set({ error: message });
         }

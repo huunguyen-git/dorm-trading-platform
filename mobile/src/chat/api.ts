@@ -8,8 +8,8 @@ import type {
   SendMessageInput,
 } from './types';
 
-export async function fetchConversations(): Promise<ConversationSummary[]> {
-  return api<ConversationSummary[]>('/conversations');
+export async function fetchConversations(signal?: AbortSignal): Promise<ConversationSummary[]> {
+  return api<ConversationSummary[]>('/conversations', { signal });
 }
 
 export async function openOrCreateConversation(listingId: string): Promise<ConversationDetail> {
@@ -19,8 +19,11 @@ export async function openOrCreateConversation(listingId: string): Promise<Conve
   });
 }
 
-export async function fetchConversationDetail(conversationId: string): Promise<ConversationDetail> {
-  return api<ConversationDetail>(`/conversations/${conversationId}`);
+export async function fetchConversationDetail(
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<ConversationDetail> {
+  return api<ConversationDetail>(`/conversations/${conversationId}`, { signal });
 }
 
 export async function sendChatMessage(

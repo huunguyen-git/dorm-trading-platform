@@ -16,6 +16,8 @@ export type OfferStatus = 'CHO_PHAN_HOI' | 'DA_DONG_Y' | 'DA_TU_CHOI' | 'DA_THAY
 
 export type OfferAction = 'ACCEPT' | 'REJECT' | 'COUNTER';
 
+export type ConversationLoadOptions = { silent?: boolean; signal?: AbortSignal };
+
 export type RestrictionReason =
   | 'ACCOUNT_RESTRICTED'
   | 'COUNTERPARTY_RESTRICTED'

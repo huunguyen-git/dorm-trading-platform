@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AppState,
-  type AppStateStatus,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -12,17 +10,16 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useFocusEffect, useRoute, type RouteProp } from '@react-navigation/native';
+import { useRoute, type RouteProp } from '@react-navigation/native';
 import type { RootStack } from '../navigation';
-import { ApiError, RestrictedAccountError } from '../api/client';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
-import type { ChatMessage, OfferStatus, PendingOutgoingMessage, RestrictionReason } from '../chat/types';
+import { useConversationRefresh } from '../chat/useConversationRefresh';
+import type { ChatMessage, ConversationLoadOptions, OfferStatus, PendingOutgoingMessage, RestrictionReason } from '../chat/types';
 import { Action, Notice, ui } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
 import { colors, radius, space } from '../theme';
 
-const POLL_INTERVAL_MS = 5000;
 const EMPTY_PENDING: PendingOutgoingMessage[] = [];
 const MAX_OFFER_NOTE_LENGTH = 1000;
 
@@ -83,13 +80,13 @@ function validateOfferAmount(raw: string, listingPrice: number | null): { price?
 
 function getRestrictionMessage(
   reason: RestrictionReason,
-  options?: { listingStatus?: string | null; canSendMessage?: boolean },
+  canSendMessage?: boolean,
 ): string | null {
   switch (reason) {
     case 'COUNTERPARTY_RESTRICTED':
       return 'Tài khoản của đối phương hiện đang bị khóa hoặc hạn chế giao dịch. Tính năng nhắn tin và thương lượng đã bị khóa.';
     case 'LISTING_NOT_AVAILABLE':
-      if (options?.canSendMessage) {
+      if (canSendMessage) {
         return 'Tin đăng đang được giữ chỗ nên tạm khóa thương lượng giá. Bạn vẫn có thể nhắn tin trao đổi thông thường.';
       }
       return 'Tin đăng không còn ở trạng thái công khai. Lịch sử hội thoại được giữ ở chế độ chỉ đọc.';
@@ -130,7 +127,6 @@ export default function ChatScreen() {
   const pendingMessages = useChat(
     (s) => s.pendingMessagesByConversation[conversationId] ?? EMPTY_PENDING,
   );
-  const loadingDetail = useChat((s) => s.loadingDetail);
   const storeError = useChat((s) => s.error);
   const loadConversationDetail = useChat((s) => s.loadConversationDetail);
   const sendMessage = useChat((s) => s.sendMessage);
@@ -151,8 +147,6 @@ export default function ChatScreen() {
   const [submittingOffer, setSubmittingOffer] = useState(false);
   const [respondingMessageId, setRespondingMessageId] = useState<string | null>(null);
 
-  const inFlightRef = useRef(false);
-  const stoppedRef = useRef(false);
   const autoOpenedOfferRef = useRef(false);
   const sendingTextRef = useRef(false);
   const submittingOfferRef = useRef(false);
@@ -180,73 +174,15 @@ export default function ChatScreen() {
     return [...delivered, ...pending];
   }, [detail?.messages, pendingMessages]);
 
-  const runFetch = useCallback(
-    async (silent: boolean) => {
-      const currentSession = useSession.getState();
-      if (
-        stoppedRef.current ||
-        inFlightRef.current ||
-        !currentSession.token ||
-        (currentSession.user && !currentSession.user.roles.includes('MEMBER'))
-      ) {
-        return;
-      }
-      inFlightRef.current = true;
-      try {
-        await loadConversationDetail(conversationId, { silent });
-      } catch (err: any) {
-        const status = err instanceof ApiError ? err.status : err?.status;
-        const code = err instanceof ApiError ? err.code : err?.code;
-        if (
-          (typeof RestrictedAccountError === 'function' && err instanceof RestrictedAccountError) ||
-          status === 401 ||
-          status === 403 ||
-          status === 404 ||
-          code === 'CONVERSATION_NOT_FOUND' ||
-          code === 'ACCOUNT_RESTRICTED' ||
-          code === 'ACCOUNT_NOT_ACTIVE'
-        ) {
-          stoppedRef.current = true;
-        }
-      } finally {
-        inFlightRef.current = false;
-      }
-    },
+  const loadDetail = useCallback(
+    (options: ConversationLoadOptions) => loadConversationDetail(conversationId, options),
     [conversationId, loadConversationDetail],
   );
-
-  useFocusEffect(
-    useCallback(() => {
-      stoppedRef.current = false;
-      setLocalError('');
-      clearError();
-      void runFetch(false);
-
-      let appState: AppStateStatus =
-        AppState.currentState === 'background' || AppState.currentState === 'inactive'
-          ? AppState.currentState
-          : 'active';
-      const intervalId = setInterval(() => {
-        if (!stoppedRef.current && appState === 'active') {
-          void runFetch(true);
-        }
-      }, POLL_INTERVAL_MS);
-
-      const sub = AppState.addEventListener?.('change', (nextState: AppStateStatus) => {
-        const wasBackground = appState !== 'active';
-        appState = nextState;
-        if (wasBackground && nextState === 'active' && !stoppedRef.current) {
-          void runFetch(true);
-        }
-      });
-
-      return () => {
-        stoppedRef.current = true;
-        clearInterval(intervalId);
-        sub?.remove?.();
-      };
-    }, [runFetch, clearError]),
-  );
+  const clearRefreshError = useCallback(() => {
+    setLocalError('');
+    clearError();
+  }, [clearError]);
+  const { refreshing, refresh } = useConversationRefresh(loadDetail, clearRefreshError);
 
   const currentUserId = detail?.currentUserId ?? user?.id ?? '';
   const isFreeListing =
@@ -258,17 +194,16 @@ export default function ChatScreen() {
     user?.accountStatus !== 'BI_KHOA' &&
     !restriction;
   const canSendMessage = Boolean(detail && detail.canSendMessage && isCallerMember);
-  const canMakeOffer = Boolean(detail && detail.canMakeOffer && !isFreeListing && isCallerMember);
+  const canMakeOffer = Boolean(
+    detail?.canMakeOffer && detail.listingPrice != null && !isFreeListing && isCallerMember,
+  );
   const isCounterpartyRestricted = Boolean(
     detail?.counterpartyRestricted ||
       (detail?.counterpartyStatus && detail.counterpartyStatus !== 'HOAT_DONG') ||
       detail?.restrictionReason === 'COUNTERPARTY_RESTRICTED',
   );
   const restrictionBanner =
-    getRestrictionMessage(detail?.restrictionReason ?? null, {
-      listingStatus: detail?.listingStatus,
-      canSendMessage: detail?.canSendMessage,
-    }) ||
+    getRestrictionMessage(detail?.restrictionReason ?? null, detail?.canSendMessage) ||
     (isCounterpartyRestricted ? getRestrictionMessage('COUNTERPARTY_RESTRICTED') : null);
   const reservationNotice =
     detail?.agreedPrice != null
@@ -319,13 +254,6 @@ export default function ChatScreen() {
       flatListRef.current?.scrollToEnd?.({ animated: true });
     }
   }, [conversationId, timelineItems.length]);
-
-  const handleManualRefresh = useCallback(() => {
-    stoppedRef.current = false;
-    setLocalError('');
-    clearError();
-    void runFetch(false);
-  }, [clearError, runFetch]);
 
   const handleSendText = async () => {
     if (sendingTextRef.current) return;
@@ -634,9 +562,9 @@ export default function ChatScreen() {
   };
 
   const listingTitle =
-    detail?.listing?.title ??
     detail?.listingTitle ??
-    (detail && detail.listing === null && detail.listingId === null
+    detail?.listing?.title ??
+    (detail && detail.listingId === null
       ? 'Tin đăng đã bị gỡ'
       : 'Đang tải thông tin tin đăng...');
 
@@ -676,7 +604,7 @@ export default function ChatScreen() {
               secondary
               title="Làm mới"
               testID="chat-refresh-button"
-              onPress={handleManualRefresh}
+              onPress={refresh}
             />
           </View>
 
@@ -706,11 +634,11 @@ export default function ChatScreen() {
             item.kind === 'message' ? `msg:${item.message.id}` : `pending:${item.pending.clientMessageId}`
           }
           refreshControl={
-            <RefreshControl refreshing={loadingDetail} onRefresh={handleManualRefresh} />
+            <RefreshControl refreshing={refreshing} onRefresh={refresh} />
           }
           contentContainerStyle={styles.messagesList}
           ListEmptyComponent={
-            !loadingDetail ? (
+            !refreshing ? (
               <View style={styles.emptyChat} testID="chat-empty-messages">
                 <Text style={ui.caption}>
                   Chưa có tin nhắn nào. Hãy gửi lời chào hoặc đề nghị mức giá phù hợp!
