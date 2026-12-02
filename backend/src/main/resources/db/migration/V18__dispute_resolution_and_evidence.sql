@@ -1,8 +1,8 @@
 -- ==============================================================================
--- Flyway Migration V14: Xử lý giao dịch quá hạn / tranh chấp & Bằng chứng bổ sung
+-- Flyway Migration V18: Xử lý giao dịch quá hạn / tranh chấp & Bằng chứng bổ sung
 -- Task: P3-03 (UC-29)
 -- Tham chiếu: FR-05, FR-08, FR-09, FR-10, FR-12, FR-13, NFR-01, NFR-02, NFR-03
--- Thiết kế 100% idempotent với cả V13 trên main (P2-04/P2-05) và P3-02 (PR #38)
+-- Thiết kế 100% idempotent trên nền V1..V17 (bao gồm P3-02 V14 & P3-01 V17)
 -- ==============================================================================
 
 -- 1. Mở rộng bảng giao_dichs phục vụ chuyển xử lý, SLA 3 ngày làm việc & hạn đánh giá 15 ngày
@@ -72,16 +72,26 @@ ALTER TABLE ma_xac_nhan_otp
   ADD COLUMN IF NOT EXISTS nguoi_cap_id UUID REFERENCES thanh_viens(user_id);
 
 DO $$
+DECLARE
+  v_conname TEXT;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint c
+  -- Thay thế động constraint cũ trên so_lan_thu_toi_da (tránh cứng = 5, đồng bộ app.order.otp-max-attempts)
+  FOR v_conname IN
+    SELECT c.conname
+    FROM pg_constraint c
     JOIN pg_namespace n ON n.oid = c.connamespace
-    WHERE c.conname = 'chk_otp_max_attempts' AND n.nspname = current_schema()
-  ) THEN
-    ALTER TABLE ma_xac_nhan_otp
-      ADD CONSTRAINT chk_otp_max_attempts
-        CHECK (so_lan_thu_toi_da = 5);
-  END IF;
+    WHERE c.conrelid = 'ma_xac_nhan_otp'::regclass
+      AND n.nspname = current_schema()
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) LIKE '%so_lan_thu_toi_da%'
+      AND pg_get_constraintdef(c.oid) NOT LIKE '%so_lan_thu_sai%'
+  LOOP
+    EXECUTE format('ALTER TABLE ma_xac_nhan_otp DROP CONSTRAINT %I', v_conname);
+  END LOOP;
+
+  ALTER TABLE ma_xac_nhan_otp
+    ADD CONSTRAINT chk_otp_max_attempts
+      CHECK (so_lan_thu_toi_da > 0);
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint c
@@ -102,22 +112,32 @@ BEGIN
       ADD CONSTRAINT chk_otp_expiry_after_issue
         CHECK (thoi_diem_het_han > thoi_diem_phat);
   END IF;
+
+  -- Drop động mọi CHECK constraint cũ trên ly_do_vo_hieu trước khi bổ sung QUYET_DINH_KIEM_DUYET
+  FOR v_conname IN
+    SELECT c.conname
+    FROM pg_constraint c
+    JOIN pg_namespace n ON n.oid = c.connamespace
+    WHERE c.conrelid = 'ma_xac_nhan_otp'::regclass
+      AND n.nspname = current_schema()
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) LIKE '%ly_do_vo_hieu%'
+  LOOP
+    EXECUTE format('ALTER TABLE ma_xac_nhan_otp DROP CONSTRAINT %I', v_conname);
+  END LOOP;
+
+  ALTER TABLE ma_xac_nhan_otp
+    ADD CONSTRAINT chk_otp_invalidation_reason
+      CHECK (
+        ly_do_vo_hieu IS NULL OR ly_do_vo_hieu IN (
+          'CAP_LAI',
+          'VUOT_SO_LAN_SAI',
+          'DA_HUY_GIAO_DICH',
+          'HET_HAN',
+          'QUYET_DINH_KIEM_DUYET'
+        )
+      );
 END $$;
-
-ALTER TABLE ma_xac_nhan_otp
-  DROP CONSTRAINT IF EXISTS chk_otp_invalidation_reason;
-
-ALTER TABLE ma_xac_nhan_otp
-  ADD CONSTRAINT chk_otp_invalidation_reason
-    CHECK (
-      ly_do_vo_hieu IS NULL OR ly_do_vo_hieu IN (
-        'CAP_LAI',
-        'VUOT_SO_LAN_SAI',
-        'DA_HUY_GIAO_DICH',
-        'HET_HAN',
-        'QUYET_DINH_KIEM_DUYET'
-      )
-    );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_otp_active_per_order
   ON ma_xac_nhan_otp(ma_giao_dich)
@@ -232,6 +252,8 @@ BEGIN
         'UNLOCK_EXPIRED_TEMP',
         'THRESHOLD_LOCK_TEMPORARY',
         'THRESHOLD_LOCK_PERMANENT',
+        'DELETE_ACCOUNT_SELF',
+        'DELETE_ACCOUNT_MODERATOR',
         'DISPUTE_DECIDED_COMPLETE',
         'DISPUTE_DECIDED_CANCEL',
         'DISPUTE_EVIDENCE_REQUESTED'

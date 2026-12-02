@@ -18,18 +18,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class V14MigrationIntegrationTest extends BaseIntegrationTest {
+class V18MigrationIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private JdbcTemplate db;
 
     @Test
-    void migrationV14CreatesAllDisputeTablesColumnsConstraintsAndIndexes() {
-        Boolean v14Applied = db.queryForObject(
-                "SELECT success FROM flyway_schema_history WHERE version = '14'",
+    void migrationV18CreatesAllDisputeTablesColumnsConstraintsAndIndexes() {
+        Boolean v18Applied = db.queryForObject(
+                "SELECT success FROM flyway_schema_history WHERE version = '18'",
                 Boolean.class
         );
-        assertThat(v14Applied).isTrue();
+        assertThat(v18Applied).isTrue();
 
         List<String> tables = db.queryForList(
                 """
@@ -117,18 +117,20 @@ class V14MigrationIntegrationTest extends BaseIntegrationTest {
                   AND conname IN (
                       'uq_quyet_dinh_gd',
                       'chk_quyet_dinh_gd_ket_luan',
-                      'chk_quyet_dinh_gd_can_cu',
-                      'chk_otp_invalidation_reason',
-                      'chk_yc_huy_trang_thai',
-                      'chk_nhat_ky_kiem_duyet_action_type'
-                  )
-                """,
+                    'chk_quyet_dinh_gd_can_cu',
+                    'chk_otp_max_attempts',
+                    'chk_otp_invalidation_reason',
+                    'chk_yc_huy_trang_thai',
+                    'chk_nhat_ky_kiem_duyet_action_type'
+                )
+              """,
                 String.class
         );
         assertThat(constraints).containsExactlyInAnyOrder(
                 "uq_quyet_dinh_gd",
                 "chk_quyet_dinh_gd_ket_luan",
                 "chk_quyet_dinh_gd_can_cu",
+                "chk_otp_max_attempts",
                 "chk_otp_invalidation_reason",
                 "chk_yc_huy_trang_thai",
                 "chk_nhat_ky_kiem_duyet_action_type"
@@ -136,28 +138,28 @@ class V14MigrationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void freshV1ToV14UpgradeV13ToV14AndIdempotentReapplicationOnP302PreExistingObjectsSucceed() throws Exception {
+    void freshV1ToV18UpgradeV17ToV18AndIdempotentReapplicationOnCustomConstraintsSucceed() throws Exception {
         var pg = PostgresTestContainer.getInstance();
 
-        // 1. Fresh V1 -> V14
-        String cleanSchema = "v14_clean_" + UUID.randomUUID().toString().replace("-", "");
+        // 1. Fresh V1 -> V18
+        String cleanSchema = "v18_clean_" + UUID.randomUUID().toString().replace("-", "");
         var cleanResult = Flyway.configure()
                 .dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
                 .schemas(cleanSchema)
                 .defaultSchema(cleanSchema)
-                .target("14")
+                .target("18")
                 .load()
                 .migrate();
-        assertThat(cleanResult.migrationsExecuted).isEqualTo(14);
+        assertThat(cleanResult.migrationsExecuted).isEqualTo(18);
 
-        // 2. Upgrade V13 -> V14 preserving existing rows & verifying idempotency with P3-02 constraints
-        String upgradeSchema = "v14_upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        // 2. Upgrade V17 -> V18 preserving existing rows, replacing dynamically named OTP constraints & preserving V17 audit actions
+        String upgradeSchema = "v18_upgrade_" + UUID.randomUUID().toString().replace("-", "");
         var upgradeConfig = Flyway.configure()
                 .dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
                 .schemas(upgradeSchema)
                 .defaultSchema(upgradeSchema);
-        var v13Result = upgradeConfig.target("13").load().migrate();
-        assertThat(v13Result.migrationsExecuted).isEqualTo(13);
+        var v17Result = upgradeConfig.target("17").load().migrate();
+        assertThat(v17Result.migrationsExecuted).isEqualTo(17);
 
         UUID sellerId = UUID.randomUUID();
         UUID buyerId = UUID.randomUUID();
@@ -170,55 +172,45 @@ class V14MigrationIntegrationTest extends BaseIntegrationTest {
                 Statement stmt = conn.createStatement()) {
             stmt.execute("SET search_path TO " + upgradeSchema);
 
-            // Simulate P3-02 PR #38 already having added 4-value chk_otp_invalidation_reason and 4-value yeu_cau_huy_giao_dichs before V14
+            // Simulate custom/auto-generated constraint names on ma_xac_nhan_otp (ly_do_vo_hieu & so_lan_thu_toi_da = 5)
             stmt.execute("""
-                    ALTER TABLE ma_xac_nhan_otp ADD COLUMN IF NOT EXISTS ly_do_vo_hieu VARCHAR(40);
-                    ALTER TABLE ma_xac_nhan_otp ADD CONSTRAINT chk_otp_invalidation_reason
+                    ALTER TABLE ma_xac_nhan_otp DROP CONSTRAINT IF EXISTS chk_otp_invalidation_reason;
+                    ALTER TABLE ma_xac_nhan_otp ADD CONSTRAINT custom_otp_reason_check
                       CHECK (ly_do_vo_hieu IS NULL OR ly_do_vo_hieu IN ('CAP_LAI', 'VUOT_SO_LAN_SAI', 'DA_HUY_GIAO_DICH', 'HET_HAN'));
-                    CREATE TABLE yeu_cau_huy_giao_dichs (
-                      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                      ma_giao_dich UUID NOT NULL REFERENCES giao_dichs(ma_giao_dich) ON DELETE CASCADE,
-                      nguoi_yeu_cau_id UUID NOT NULL REFERENCES thanh_viens(user_id),
-                      ma_ly_do VARCHAR(50) NOT NULL DEFAULT 'OTHER',
-                      ly_do TEXT,
-                      trang_thai VARCHAR(30) NOT NULL DEFAULT 'CHO_XAC_NHAN'
-                        CHECK (trang_thai IN ('CHO_XAC_NHAN', 'DONG_Y', 'TU_CHOI', 'DA_DONG_DO_HOAN_TAT')),
-                      nguoi_phan_hoi_id UUID REFERENCES thanh_viens(user_id),
-                      phan_hoi_ghi_chu TEXT,
-                      thoi_diem_phan_hoi TIMESTAMPTZ,
-                      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    );
                     """);
 
             stmt.execute(
                     "INSERT INTO thanh_viens(user_id, email, mat_khau_hash, ho_ten, mssv, trang_thai_tai_khoan) VALUES "
-                            + "('" + sellerId + "', 'v14s@student.edu.vn', 'hash', 'Seller', '23529001', 'HOAT_DONG'), "
-                            + "('" + buyerId + "', 'v14b@student.edu.vn', 'hash', 'Buyer', '23529002', 'HOAT_DONG'), "
-                            + "('" + modId + "', 'v14m@student.edu.vn', 'hash', 'Mod', '23529003', 'HOAT_DONG')"
+                            + "('" + sellerId + "', 'v18s@student.edu.vn', 'hash', 'Seller', '23529001', 'HOAT_DONG'), "
+                            + "('" + buyerId + "', 'v18b@student.edu.vn', 'hash', 'Buyer', '23529002', 'HOAT_DONG'), "
+                            + "('" + modId + "', 'v18m@student.edu.vn', 'hash', 'Mod', '23529003', 'HOAT_DONG')"
             );
             stmt.execute(
                     "INSERT INTO tin_dangs(ma_tin, nguoi_dang_id, tieu_de, gia_vnd, trang_thai) "
-                            + "VALUES ('" + listingId + "', '" + sellerId + "', 'Tin V13', 80000, 'GIU_CHO')"
+                            + "VALUES ('" + listingId + "', '" + sellerId + "', 'Tin V17', 80000, 'GIU_CHO')"
             );
             stmt.execute(
                     "INSERT INTO giao_dichs(ma_giao_dich, ma_tin, nguoi_ban_id, nguoi_mua_id, gia_thoa_thuan, trang_thai) "
                             + "VALUES ('" + orderId + "', '" + listingId + "', '" + sellerId + "', '" + buyerId + "', 80000, 'CHO_XU_LY')"
             );
 
-            var v14Upgrade = upgradeConfig.target("14").load().migrate();
-            assertThat(v14Upgrade.migrationsExecuted).isEqualTo(1);
+            var v18Upgrade = upgradeConfig.target("18").load().migrate();
+            assertThat(v18Upgrade.migrationsExecuted).isEqualTo(1);
 
-            // Re-execute entire V14 script directly to prove 100% idempotency!
-            String v14Sql = new ClassPathResource("db/migration/V14__dispute_resolution_and_evidence.sql")
+            // Re-execute entire V18 script directly to prove 100% idempotency!
+            String v18Sql = new ClassPathResource("db/migration/V18__dispute_resolution_and_evidence.sql")
                     .getContentAsString(StandardCharsets.UTF_8);
-            stmt.execute(v14Sql);
+            stmt.execute(v18Sql);
 
-            // Verify QUYET_DINH_KIEM_DUYET is allowed on ma_xac_nhan_otp after upgrade
+            // Verify QUYET_DINH_KIEM_DUYET & configurable positive so_lan_thu_toi_da (e.g. 7 instead of hardcoded 5) work, and 0 is rejected
             stmt.execute(
-                    "INSERT INTO ma_xac_nhan_otp(ma_giao_dich, ma_otp, thoi_diem_phat, thoi_diem_het_han, bi_vo_hieu, ly_do_vo_hieu) "
-                            + "VALUES ('" + orderId + "', NULL, NOW(), NOW() + INTERVAL '10 minutes', TRUE, 'QUYET_DINH_KIEM_DUYET')"
+                    "INSERT INTO ma_xac_nhan_otp(ma_giao_dich, ma_otp, so_lan_thu_toi_da, thoi_diem_phat, thoi_diem_het_han, bi_vo_hieu, ly_do_vo_hieu) "
+                            + "VALUES ('" + orderId + "', NULL, 7, NOW(), NOW() + INTERVAL '10 minutes', TRUE, 'QUYET_DINH_KIEM_DUYET')"
             );
+            assertThatThrownBy(() -> stmt.execute(
+                    "INSERT INTO ma_xac_nhan_otp(ma_giao_dich, ma_otp, so_lan_thu_toi_da, thoi_diem_phat, thoi_diem_het_han, bi_vo_hieu, ly_do_vo_hieu) "
+                            + "VALUES ('" + orderId + "', NULL, 0, NOW(), NOW() + INTERVAL '10 minutes', TRUE, 'QUYET_DINH_KIEM_DUYET')"))
+                    .isInstanceOf(SQLException.class);
 
             // Verify DA_DONG_DO_HUY is allowed on yeu_cau_huy_giao_dichs after upgrade (and invalid status rejected)
             stmt.execute(
@@ -281,10 +273,12 @@ class V14MigrationIntegrationTest extends BaseIntegrationTest {
                             + "VALUES ('" + respId + "', '" + orderId + "', '" + buyerId + "', 'k/2.png', 'image/png', 5242881, repeat('b', 64))"))
                     .isInstanceOf(SQLException.class);
 
-            // Verify nhat_ky_kiem_duyet allows DISPUTE_DECIDED_COMPLETE
+            // Verify nhat_ky_kiem_duyet allows both V17 deletion actions and P3-03 dispute actions
             stmt.execute(
-                    "INSERT INTO nhat_ky_kiem_duyet(target_user_id, actor_user_id, action_type, reason) "
-                            + "VALUES ('" + sellerId + "', '" + modId + "', 'DISPUTE_DECIDED_COMPLETE', 'Kiem duyet tranh chap')"
+                    "INSERT INTO nhat_ky_kiem_duyet(target_user_id, actor_user_id, action_type, reason) VALUES "
+                            + "('" + sellerId + "', '" + modId + "', 'DELETE_ACCOUNT_SELF', 'Xoa tai khoan ca nhan'), "
+                            + "('" + sellerId + "', '" + modId + "', 'DELETE_ACCOUNT_MODERATOR', 'Kiem duyet vien xoa tai khoan'), "
+                            + "('" + sellerId + "', '" + modId + "', 'DISPUTE_DECIDED_COMPLETE', 'Kiem duyet tranh chap')"
             );
         }
     }
