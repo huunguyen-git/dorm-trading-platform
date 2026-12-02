@@ -822,7 +822,6 @@ test('refreshes then retries a protected attachment download, clears the session
   expect(store.clear).toHaveBeenCalled();
 });
 
-<<<<<<< HEAD
 test('multipart helper produces WinterCG-compatible FormData parts accepted by Expo SDK 58 convertFormDataAsync for file://, content://, and data: URIs', async () => {
   const RNFormData = (
     jest.requireActual('react-native/Libraries/Network/FormData') as { default: new () => FormData }

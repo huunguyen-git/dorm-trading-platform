@@ -63,11 +63,7 @@ jest.mock('../media/imagePicker', () => {
 
 const mockedApi = api as unknown as jest.Mock<(path: string, init?: RequestInit) => Promise<unknown>>;
 const mockedApiMultipart = apiMultipart as unknown as jest.Mock<
-  (
-    path: string,
-    buildFormData: () => FormData,
-    init?: { method?: 'POST' | 'PUT' | 'PATCH'; headers?: Record<string, string> },
-  ) => Promise<unknown>
+  (path: string, buildFormData: () => FormData | Promise<FormData>) => Promise<unknown>
 >;
 const mockedAttachment = attachment as unknown as jest.Mock<
   (path: string) => Promise<{ type: string; bytes: ArrayBuffer } | null>
@@ -334,7 +330,7 @@ describe('P3-03 (UC-29) Mobile Dispute Section, Evidence Upload & Moderator Deci
     const onDisputeUpdated = jest.fn();
     mockedApi.mockResolvedValueOnce(initialDispute);
     mockedApiMultipart.mockImplementationOnce(async (_path, buildFormData) => {
-      const form = buildFormData();
+      const form = await buildFormData();
       expect(form).toBeInstanceOf(FormData);
       return submittedDispute;
     });
@@ -397,7 +393,6 @@ describe('P3-03 (UC-29) Mobile Dispute Section, Evidence Upload & Moderator Deci
       expect(mockedApiMultipart).toHaveBeenCalledWith(
         '/orders/order-1/dispute/evidence-requests/req-1/responses',
         expect.any(Function),
-        { method: 'POST' },
       );
       expect(onDisputeUpdated).toHaveBeenCalledWith(submittedDispute);
       expect(screen.getByTestId('dispute-submit-success-notice')).toBeTruthy();
@@ -1070,6 +1065,60 @@ describe('P3-03 (UC-29) Mobile Dispute Section, Evidence Upload & Moderator Deci
     rerender(<OrderDisputeSection order={order} isRestricted={false} refreshNonce={1} />);
     expect(await screen.findByText('Cập nhật mới.')).toBeTruthy();
     expect(mockedApi).toHaveBeenCalledTimes(3);
+  });
+
+  test('shows retryable load error when initial /dispute fetch fails on resolved HOAN_TAT or HUY orders', async () => {
+    const resolvedDispute = makeDispute({
+      status: 'HOAN_TAT',
+      reviewDeadlineAt: '2026-12-12T10:00:00Z',
+      decision: {
+        id: 'dec-retry',
+        conclusion: 'HOAN_TAT',
+        basis: 'Ảnh bàn giao xác nhận giao đủ đồ vật tại cổng A.',
+        decidedAt: '2026-11-27T10:00:00Z',
+        listingStatusAfter: 'KET_THUC',
+        listingHiddenReason: null,
+      },
+    });
+
+    const resolvedHuyDispute = makeDispute({
+      orderId: 'order-huy-retry',
+      status: 'HUY',
+      decision: {
+        id: 'dec-retry-huy',
+        conclusion: 'HUY',
+        basis: 'Hai bên không đồng thuận hủy và hàng chưa giao.',
+        decidedAt: '2026-11-27T12:00:00Z',
+        listingStatusAfter: 'CONG_KHAI',
+        listingHiddenReason: null,
+      },
+    });
+
+    mockedApi
+      .mockRejectedValueOnce(new ApiError(503, 'Không thể kết nối máy chủ.', 'DISPUTE_UNAVAILABLE'))
+      .mockResolvedValueOnce(resolvedDispute)
+      .mockRejectedValueOnce(new Error('Network request failed'))
+      .mockResolvedValueOnce(resolvedHuyDispute);
+
+    const { unmount } = render(
+      <OrderDisputeSection order={makeOrder({ status: 'HOAN_TAT', version: 4 })} isRestricted={false} />,
+    );
+
+    expect(await screen.findByTestId('dispute-load-error')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('dispute-retry-button'));
+    expect(await screen.findByTestId('dispute-decision-card')).toBeTruthy();
+    expect(screen.getByTestId('dispute-buyer-review-window')).toBeTruthy();
+    unmount();
+
+    render(
+      <OrderDisputeSection
+        order={makeOrder({ id: 'order-huy-retry', status: 'HUY', version: 4 })}
+        isRestricted={false}
+      />,
+    );
+    expect(await screen.findByTestId('dispute-load-error')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('dispute-retry-button'));
+    expect(await screen.findByTestId('dispute-decision-card')).toBeTruthy();
   });
 
   test('OrderDetailScreen renders read-only OrderDisputeSection fallback when GET /orders/{id} returns 403 ACCOUNT_RESTRICTED for BI_KHOA', async () => {

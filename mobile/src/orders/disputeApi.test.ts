@@ -17,7 +17,6 @@ jest.mock('../auth/tokenStore', () => ({
 const store = tokenStore as jest.Mocked<typeof tokenStore>;
 const fetchMock = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const originalPlatformOS = Platform.OS;
-const originalXmlHttpRequest = globalThis.XMLHttpRequest;
 
 const activeUser: User = {
   id: 'buyer-1',
@@ -48,7 +47,7 @@ function makeServerDisputePayload(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe('P3-03 disputeApi real client.ts apiMultipart integration', () => {
+describe('P3-03 disputeApi real client.ts apiMultipart + appendMultipartFile integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     fetchMock.mockReset();
@@ -70,11 +69,10 @@ describe('P3-03 disputeApi real client.ts apiMultipart integration', () => {
 
   afterEach(() => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
-    globalThis.XMLHttpRequest = originalXmlHttpRequest;
     jest.restoreAllMocks();
   });
 
-  test('submitDisputeEvidenceResponse sends native Android content:// photo via XMLHttpRequest and rebuilds FormData on 401 refresh', async () => {
+  test('submitDisputeEvidenceResponse appends WinterCG file parts via unified apiMultipart and rebuilds FormData on 401 refresh', async () => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
 
     let token: string | null = 'expired-jwt';
@@ -84,62 +82,28 @@ describe('P3-03 disputeApi real client.ts apiMultipart integration', () => {
       token = next;
     });
 
-    const sentAttempts: Array<{ url: string; method: string; headers: Record<string, string>; body: unknown }> = [];
-    let attemptIndex = 0;
-
-    class MockXhr {
-      status = 0;
-      responseText = '';
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      private method = '';
-      private url = '';
-      private headers: Record<string, string> = {};
-      private resHeaders: Record<string, string> = {};
-
-      open(method: string, url: string) {
-        this.method = method;
-        this.url = url;
-      }
-
-      setRequestHeader(k: string, v: string) {
-        this.headers[k] = v;
-      }
-
-      getResponseHeader(name: string) {
-        return this.resHeaders[name.toLowerCase()] ?? null;
-      }
-
-      send(body?: unknown) {
-        sentAttempts.push({
-          url: this.url,
-          method: this.method,
-          headers: { ...this.headers },
-          body,
-        });
-        if (attemptIndex++ === 0) {
-          this.status = 401;
-          this.resHeaders = { 'www-authenticate': 'Bearer error="invalid_token"' };
-          this.responseText = JSON.stringify({ code: 'UNAUTHORIZED', message: 'Expired' });
-        } else {
-          this.status = 200;
-          this.resHeaders = {};
-          this.responseText = JSON.stringify(makeServerDisputePayload());
-        }
-        this.onload?.();
-      }
-    }
-
-    globalThis.XMLHttpRequest = MockXhr as unknown as typeof XMLHttpRequest;
-    fetchMock.mockResolvedValueOnce({
-      status: 200,
-      ok: true,
-      json: async () => ({
-        token: 'refreshed-jwt',
-        refreshToken: 'refresh-tok-2',
-        user: activeUser,
-      }),
-    });
+    fetchMock
+      .mockResolvedValueOnce({
+        status: 401,
+        ok: false,
+        headers: { get: (name: string) => (name.toLowerCase() === 'www-authenticate' ? 'Bearer error="invalid_token"' : null) },
+        text: async () => JSON.stringify({ code: 'UNAUTHORIZED', message: 'Expired' }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({
+          token: 'refreshed-jwt',
+          refreshToken: 'refresh-tok-2',
+          user: activeUser,
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        headers: { get: () => null },
+        json: async () => makeServerDisputePayload(),
+      });
 
     const appendSpy = jest.spyOn(FormData.prototype, 'append');
 
@@ -159,18 +123,23 @@ describe('P3-03 disputeApi real client.ts apiMultipart integration', () => {
 
     expect(result.orderId).toBe('order-1');
     expect(result.version).toBe(4);
-    expect(sentAttempts).toHaveLength(2);
-    expect(sentAttempts[0].url).toBe(
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    const [firstUrl, firstInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const [refreshUrl] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    const [retryUrl, retryInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+
+    expect(firstUrl).toBe(
       'http://10.0.2.2:8082/api/v1/orders/order-1/dispute/evidence-requests/req-1/responses',
     );
-    expect(sentAttempts[0].headers.Authorization).toBe('Bearer expired-jwt');
-    expect(sentAttempts[0].headers['Content-Type']).toBeUndefined();
-    expect(sentAttempts[1].headers.Authorization).toBe('Bearer refreshed-jwt');
-    expect(sentAttempts[0].body).toBeInstanceOf(FormData);
-    expect(sentAttempts[1].body).toBeInstanceOf(FormData);
-    expect(sentAttempts[0].body).not.toBe(sentAttempts[1].body);
+    expect(refreshUrl).toBe('http://10.0.2.2:8082/api/v1/auth/refresh');
+    expect(retryUrl).toBe(firstUrl);
+    expect((firstInit.headers as Record<string, string>).Authorization).toBe('Bearer expired-jwt');
+    expect((retryInit.headers as Record<string, string>).Authorization).toBe('Bearer refreshed-jwt');
+    expect(firstInit.body).toBeInstanceOf(FormData);
+    expect(retryInit.body).toBeInstanceOf(FormData);
+    expect(firstInit.body).not.toBe(retryInit.body);
 
-    // FormData rebuilt twice with note + RN { uri, name, type } part
     const fileAppends = appendSpy.mock.calls.filter((call) => call[0] === 'files');
     expect(fileAppends).toHaveLength(2);
     expect(fileAppends[0][1]).toEqual({
@@ -178,24 +147,16 @@ describe('P3-03 disputeApi real client.ts apiMultipart integration', () => {
       name: 'ban-giao.jpg',
       type: 'image/jpeg',
     });
-    expect(fileAppends[1][1]).toEqual({
-      uri: 'content://media/external/images/media/99',
-      name: 'ban-giao.jpg',
-      type: 'image/jpeg',
-    });
-
-    // Only /auth/refresh hit fetch; multipart upload never hit Expo's fetch on Android
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('http://10.0.2.2:8082/api/v1/auth/refresh');
+    expect(typeof (fileAppends[0][1] as { bytes?: unknown }).bytes).toBe('function');
   });
 
-  test('submitDisputeEvidenceResponse sends note-only multipart via fetch on web without Content-Type header', async () => {
+  test('submitDisputeEvidenceResponse sends note-only multipart via unified apiMultipart on web without Content-Type header', async () => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
     fetchMock.mockResolvedValueOnce({
       status: 200,
       ok: true,
       headers: { get: () => null },
-      text: async () => JSON.stringify(makeServerDisputePayload({ version: 5 })),
+      json: async () => makeServerDisputePayload({ version: 5 }),
     });
 
     const result = await submitDisputeEvidenceResponse(

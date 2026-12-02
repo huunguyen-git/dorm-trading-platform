@@ -1,4 +1,5 @@
 import { api, apiMultipart, attachment } from '../api/client';
+import { appendMultipartFile } from '../api/multipart';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import {
   validateImageAsset,
@@ -289,27 +290,21 @@ export async function submitDisputeEvidenceResponse(
 
   const raw = await apiMultipart<unknown>(
     `/orders/${encodeURIComponent(cleanedOrderId)}/dispute/evidence-requests/${encodeURIComponent(cleanedRequestId)}/responses`,
-    () => {
+    async () => {
       const formData = new FormData();
       formData.append('note', trimmedNote);
-      validated.forEach(({ asset, mimeType }, index) => {
+      for (let index = 0; index < validated.length; index += 1) {
+        const { asset, mimeType } = validated[index];
         const fileName = resolveEvidenceFileName(asset, mimeType, index);
-        if (asset.file) {
-          formData.append('files', asset.file, fileName);
-        } else {
-          formData.append(
-            'files',
-            {
-              uri: asset.uri,
-              name: fileName,
-              type: mimeType,
-            } as unknown as Blob,
-          );
-        }
-      });
+        await appendMultipartFile(formData, 'files', {
+          uri: asset.uri,
+          name: fileName,
+          type: mimeType,
+          file: asset.file,
+        });
+      }
       return formData;
     },
-    { method: 'POST' },
   );
 
   const normalized = normalizeMemberDispute(raw);

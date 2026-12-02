@@ -193,14 +193,12 @@ export function OrderDisputeSection({
         if (isRestrictedError(err)) {
           return;
         }
-        if (effectiveStatus === 'CHO_XU_LY' || disputeRef.current !== null) {
-          setLoadError(
-            extractDisputeError(
-              err,
-              'Không thể tải hồ sơ xử lý tranh chấp. Vui lòng thử lại.',
-            ),
-          );
-        }
+        setLoadError(
+          extractDisputeError(
+            err,
+            'Không thể tải hồ sơ xử lý tranh chấp. Vui lòng thử lại.',
+          ),
+        );
       }
     },
     [activeOrderId, effectiveStatus, eligible],
