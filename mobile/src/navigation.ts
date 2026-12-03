@@ -40,6 +40,12 @@ export type RootStack = {
   OrderDetail: { id: string; justCreated?: boolean };
   Conversations: undefined;
   Chat: { conversationId: string; autoOpenOffer?: boolean };
+  SellerReviews: {
+    sellerId: string;
+    sellerName?: string;
+    reputationScore?: number;
+    isOwnProfile?: boolean;
+  };
 };
 
 export type Nav = NativeStackNavigationProp<RootStack>;

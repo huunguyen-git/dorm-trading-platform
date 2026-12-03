@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -506,10 +505,9 @@ export default function TransactionDetailScreen() {
   };
 
   const handleReviewCta = () => {
-    Alert.alert(
-      'Đánh giá người bán',
-      'Tính năng đánh giá sau giao dịch sẽ sớm có mặt.',
-    );
+    const targetOrderId = detail?.id ?? transactionId;
+    if (!targetOrderId) return;
+    navigation.navigate('OrderDetail', { id: targetOrderId });
   };
 
   const toggleCheckedItem = (itemId: string) => {

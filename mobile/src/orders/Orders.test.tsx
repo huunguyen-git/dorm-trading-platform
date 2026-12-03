@@ -8,6 +8,7 @@ import { useDiscovery } from '../listings/discoveryStore';
 import { useSellerListings } from '../listings/sellerStore';
 import { useOrders } from './store';
 import {
+  buildPresetMeetingTime,
   getOrderStepperState,
   parseMeetingTimeInput,
   type AppNotification,
@@ -925,7 +926,7 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     fireEvent.press(screen.getByTestId('submit-schedule-proposal-button'));
     expect(screen.getByText('Thời gian hẹn giao nhận phải ở tương lai.')).toBeTruthy();
 
-    fireEvent.changeText(screen.getByTestId('schedule-time-input'), '2026-12-03 18:00');
+    fireEvent.changeText(screen.getByTestId('schedule-time-input'), buildPresetMeetingTime(1, 18));
     fireEvent.changeText(screen.getByTestId('schedule-location-input'), '   ');
     fireEvent.press(screen.getByTestId('submit-schedule-proposal-button'));
     expect(screen.getByText('Vui lòng nhập địa điểm giao nhận.')).toBeTruthy();

@@ -3,6 +3,8 @@ import type { AccountRestriction } from '../auth/sessionTypes';
 import { tokenStore } from '../auth/tokenStore';
 import { appendMultipartFile, type MultipartFileInput } from './multipart';
 
+export { appendMultipartFile, type MultipartFileInput } from './multipart';
+
 export class RestrictedAccountError extends Error {
   readonly restriction: AccountRestriction;
 
@@ -100,6 +102,9 @@ function isLocalOrPrivateHost(hostname: string): boolean {
 
 const CANONICAL_MEDIA_PATH_RE =
   /^\/api\/v1\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const CANONICAL_REVIEW_EVIDENCE_PATH_RE =
+  /^\/api\/v1\/reviews\/evidence\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function getConfiguredApiOrigin(): string {
   return process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '') ?? '';
@@ -238,6 +243,86 @@ export function buildMediaImageSource(
   return { uri };
 }
 
+/**
+ * Chuẩn hóa URL bằng chứng đánh giá riêng tư `/api/v1/reviews/evidence/{uuid}` sang gốc `EXPO_PUBLIC_API_URL`.
+ * Không chấp nhận path traversal hay đường dẫn ngoài quy chuẩn (NFR-01).
+ */
+export function resolveReviewEvidenceUrl(rawUrl: string): string {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+
+  const configuredOrigin = getConfiguredApiOrigin();
+  if (!configuredOrigin) return trimmed;
+
+  if (CANONICAL_REVIEW_EVIDENCE_PATH_RE.test(trimmed)) {
+    return joinApiMediaPath(configuredOrigin, trimmed);
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      CANONICAL_REVIEW_EVIDENCE_PATH_RE.test(parsed.pathname) &&
+      isLocalOrPrivateHost(parsed.hostname)
+    ) {
+      return joinApiMediaPath(configuredOrigin, parsed.pathname, parsed.search);
+    }
+  } catch {
+    return trimmed;
+  }
+
+  return trimmed;
+}
+
+/**
+ * Kiểm tra URL bằng chứng đánh giá có khớp chính xác `/api/v1/reviews/evidence/{uuid}` và cùng origin backend hay không.
+ */
+export function isAppReviewEvidenceUrl(rawUrl: string): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  if (CANONICAL_REVIEW_EVIDENCE_PATH_RE.test(trimmed)) return true;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      !CANONICAL_REVIEW_EVIDENCE_PATH_RE.test(parsed.pathname)
+    ) {
+      return false;
+    }
+    const configuredUrl = getConfiguredApiOriginUrl();
+    if (!configuredUrl) {
+      return false;
+    }
+    return parsed.origin === configuredUrl.origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Tạo `source` cho `<Image>` khi tải ảnh bằng chứng đánh giá riêng tư (NFR-01).
+ * Chỉ đính kèm `Authorization: Bearer <token>` khi URL đích khớp chính xác origin và đường dẫn bằng chứng của backend.
+ */
+export function buildReviewEvidenceImageSource(
+  rawUrl: string,
+  token?: string | null,
+): { uri: string; headers?: Record<string, string> } {
+  const uri = resolveReviewEvidenceUrl(rawUrl);
+  if (!uri) return { uri: '' };
+  const resolvedToken = token === undefined ? useSessionStore.getState().token : token;
+  const authToken = typeof resolvedToken === 'string' ? resolvedToken.trim() : '';
+  if (authToken && isAppReviewEvidenceUrl(uri)) {
+    return {
+      uri,
+      headers: { Authorization: `Bearer ${authToken}` },
+    };
+  }
+  return { uri };
+}
+
 async function readResponseText(response: Response): Promise<string> {
   if (typeof response.text === 'function') {
     return response.text();
@@ -368,9 +453,11 @@ export async function upload(path: string, file: MultipartFileInput) {
 export async function apiMultipart<T>(
   path: string,
   buildFormData: () => FormData | Promise<FormData>,
+  init: Omit<RequestInit, 'body'> = {},
 ): Promise<T> {
   const response = await authorizedSend(path, async () => ({
-    method: 'POST',
+    ...init,
+    method: init.method ?? 'POST',
     body: await buildFormData(),
   }));
   if (!response.ok) throw await errorOf(response);
@@ -444,9 +531,21 @@ async function authorizedSend(
   const send = async () => {
     const token = await tokenStore.get();
     const requestInit = await build();
+    const extraHeaders = normalizeHeaders(requestInit.headers);
+    const mergedHeaders: Record<string, string> = {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...extraHeaders,
+    };
+    if (typeof FormData !== 'undefined' && requestInit.body instanceof FormData) {
+      for (const key of Object.keys(mergedHeaders)) {
+        if (key.toLowerCase() === 'content-type') {
+          delete mergedHeaders[key];
+        }
+      }
+    }
     return fetch(apiUrl(path), {
       ...requestInit,
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: mergedHeaders,
     });
   };
   const sentToken = await tokenStore.get();
