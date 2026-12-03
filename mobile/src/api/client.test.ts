@@ -5,12 +5,16 @@ import {
   apiUrl,
   attachment,
   buildMediaImageSource,
+  buildReviewEvidenceImageSource,
   resolveMediaUrl,
+  resolveReviewEvidenceUrl,
   RestrictedAccountError,
   toPersistableMediaUrl,
   upload,
 } from './client';
 import { reportDelivered } from '../transactions/api';
+import { uploadReviewEvidence } from '../reviews/api';
+import * as multipart from './multipart';
 import {
   appendMultipartFile,
   createWinterCGFilePart,
@@ -1095,4 +1099,257 @@ test('apiMultipart supports async FormData builders, preserves ApiError.details,
   });
 
   await expect(apiMultipart('/orders/order-dispute/dispute/evidence-requests/req-1/responses', async () => new FormData())).resolves.toBeUndefined();
+});
+
+test('resolveReviewEvidenceUrl and buildReviewEvidenceImageSource attach Bearer auth only to same-origin canonical review evidence URLs (NFR-01)', () => {
+  const evId = 'a8d451c2-9f4e-4b3a-8b11-62e78b9104df';
+  process.env.EXPO_PUBLIC_API_URL = 'https://api.dormtrading.vn/api/v1';
+
+  expect(resolveReviewEvidenceUrl(`/api/v1/reviews/evidence/${evId}`)).toBe(
+    `https://api.dormtrading.vn/api/v1/reviews/evidence/${evId}`,
+  );
+  expect(resolveReviewEvidenceUrl(`http://10.0.2.2:8082/api/v1/reviews/evidence/${evId}`)).toBe(
+    `https://api.dormtrading.vn/api/v1/reviews/evidence/${evId}`,
+  );
+
+  expect(buildReviewEvidenceImageSource(`/api/v1/reviews/evidence/${evId}`, 'buyer-jwt')).toEqual({
+    uri: `https://api.dormtrading.vn/api/v1/reviews/evidence/${evId}`,
+    headers: { Authorization: 'Bearer buyer-jwt' },
+  });
+  expect(buildReviewEvidenceImageSource(`/api/v1/reviews/evidence/${evId}`, null)).toEqual({
+    uri: `https://api.dormtrading.vn/api/v1/reviews/evidence/${evId}`,
+  });
+
+  // Must NEVER attach Bearer token to external host, downgraded protocol, wrong port, or path traversal
+  expect(
+    buildReviewEvidenceImageSource('https://evil.example.com/api/v1/reviews/evidence/' + evId, 'buyer-jwt'),
+  ).toEqual({
+    uri: 'https://evil.example.com/api/v1/reviews/evidence/' + evId,
+  });
+  expect(
+    buildReviewEvidenceImageSource(`http://api.dormtrading.vn/api/v1/reviews/evidence/${evId}`, 'buyer-jwt'),
+  ).toEqual({
+    uri: `http://api.dormtrading.vn/api/v1/reviews/evidence/${evId}`,
+  });
+  expect(
+    buildReviewEvidenceImageSource(`https://api.dormtrading.vn:9443/api/v1/reviews/evidence/${evId}`, 'buyer-jwt'),
+  ).toEqual({
+    uri: `https://api.dormtrading.vn:9443/api/v1/reviews/evidence/${evId}`,
+  });
+  expect(
+    buildReviewEvidenceImageSource('/api/v1/reviews/evidence/../../admin/secret', 'buyer-jwt'),
+  ).toEqual({
+    uri: '/api/v1/reviews/evidence/../../admin/secret',
+  });
+});
+
+test('apiMultipart and uploadReviewEvidence build a fresh FormData instance on 401 Bearer refresh retry and succeed', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://api.dormtrading.vn/api/v1';
+  let access: string | null = 'expired-access';
+  store.get.mockImplementation(async () => access);
+  store.getRefresh.mockResolvedValue('valid-refresh');
+  store.save.mockImplementation(async (value) => {
+    access = value;
+  });
+
+  const evId = '33333333-3333-4333-8333-333333333333';
+  fetchMock
+    .mockResolvedValueOnce({
+      status: 401,
+      ok: false,
+      headers: { get: (name: string) => (name.toLowerCase() === 'www-authenticate' ? 'Bearer error="invalid_token"' : null) },
+      text: async () => '',
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        token: 'refreshed-access',
+        refreshToken: 'next-refresh',
+        user: activeUser,
+      }),
+    })
+    .mockResolvedValueOnce({
+      status: 201,
+      ok: true,
+      json: async () => ({
+        items: [
+          {
+            id: evId,
+            url: `/api/v1/reviews/evidence/${evId}`,
+            contentType: 'image/jpeg',
+            sizeBytes: 4096,
+            originalFilename: 'proof.jpg',
+            createdAt: '2026-11-28T10:00:00Z',
+          },
+        ],
+      }),
+    });
+
+  const uploaded = await uploadReviewEvidence('order-401-retry', [
+    {
+      uri: 'file:///proof.jpg',
+      fileName: 'proof.jpg',
+      mimeType: 'image/jpeg',
+      fileSize: 4096,
+    },
+  ]);
+
+  expect(uploaded).toHaveLength(1);
+  expect(uploaded[0].id).toBe(evId);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+
+  const [firstUrl, firstInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+  const [refreshUrl] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+  const [retryUrl, retryInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+
+  expect(firstUrl).toBe('https://api.dormtrading.vn/api/v1/orders/order-401-retry/review/evidence');
+  expect(refreshUrl).toContain('/auth/refresh');
+  expect(retryUrl).toBe('https://api.dormtrading.vn/api/v1/orders/order-401-retry/review/evidence');
+  expect(firstInit.body).toBeInstanceOf(FormData);
+  expect(retryInit.body).toBeInstanceOf(FormData);
+  // Critical: retry MUST use a freshly constructed FormData instance, never reusing the consumed one!
+  expect(retryInit.body).not.toBe(firstInit.body);
+  expect((retryInit.headers as Record<string, string>).Authorization).toBe('Bearer refreshed-access');
+  expect((retryInit.headers as Record<string, string>)['Content-Type']).toBeUndefined();
+
+  // Also verify appendMultipartFile supports File/Blob & data URI cleanly without throwing
+  const webForm = new FormData();
+  const blob = new Blob(['abc'], { type: 'image/png' });
+  await appendMultipartFile(webForm, 'files', {
+    uri: 'blob:http://localhost/1',
+    name: 'web.png',
+    type: 'image/png',
+    file: blob,
+  });
+  await appendMultipartFile(webForm, 'files', {
+    uri: 'data:image/png;base64,iVBORw0KGgo=',
+    name: 'data.png',
+    type: 'image/png',
+  });
+  expect(webForm).toBeInstanceOf(FormData);
+
+  // Verify apiMultipart strips manual Content-Type headers (case-insensitively) while preserving custom headers
+  fetchMock.mockResolvedValueOnce({
+    status: 200,
+    ok: true,
+    json: async () => ({ ok: true }),
+  });
+  await expect(
+    apiMultipart('/orders/o-1/review/evidence', () => new FormData(), {
+      headers: {
+        'CONTENT-TYPE': 'application/json',
+        'X-Client-Trace': 'trace-p3-04',
+      },
+    }),
+  ).resolves.toEqual({ ok: true });
+  const [, cleanInit] = fetchMock.mock.calls[3] as unknown as [string, RequestInit];
+  const cleanHeaders = cleanInit.headers as Record<string, string>;
+  expect(cleanHeaders['Content-Type']).toBeUndefined();
+  expect(cleanHeaders['CONTENT-TYPE']).toBeUndefined();
+  expect(cleanHeaders['X-Client-Trace']).toBe('trace-p3-04');
+});
+
+test('uploadReviewEvidence awaits async appendMultipartFile sequentially so FormData is populated before fetch (including 401 retry)', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://api.dormtrading.vn/api/v1';
+  let access: string | null = 'expired-access';
+  store.get.mockImplementation(async () => access);
+  store.getRefresh.mockResolvedValue('valid-refresh');
+  store.save.mockImplementation(async (value) => {
+    access = value;
+  });
+
+  const appendOrder: string[] = [];
+  const realAppend = multipart.appendMultipartFile;
+  const appendSpy = jest
+    .spyOn(multipart, 'appendMultipartFile')
+    .mockImplementation(async (formData, fieldName, input) => {
+      // Simulate async Expo Web blob:/file: read before formData.append()
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      appendOrder.push(input.name);
+      await realAppend(formData, fieldName, input);
+    });
+
+  const evId1 = '44444444-4444-4444-8444-444444444441';
+  const evId2 = '44444444-4444-4444-8444-444444444442';
+  const countFormParts = (body: unknown): number => {
+    const fd = body as FormData & { getParts?: () => unknown[]; getAll?: (name: string) => unknown[] };
+    if (typeof fd.getParts === 'function') return fd.getParts().length;
+    if (typeof fd.getAll === 'function') return fd.getAll('files').length;
+    return Array.from(fd.entries()).length;
+  };
+
+  fetchMock
+    .mockResolvedValueOnce({
+      status: 401,
+      ok: false,
+      headers: {
+        get: (name: string) =>
+          name.toLowerCase() === 'www-authenticate' ? 'Bearer error="invalid_token"' : null,
+      },
+      text: async () => '',
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        token: 'fresh-access',
+        refreshToken: 'next-refresh',
+        user: activeUser,
+      }),
+    })
+    .mockResolvedValueOnce({
+      status: 201,
+      ok: true,
+      json: async () => ({
+        items: [
+          {
+            id: evId1,
+            url: `/api/v1/reviews/evidence/${evId1}`,
+            contentType: 'image/jpeg',
+            sizeBytes: 2048,
+            originalFilename: 'ev-1.jpg',
+            createdAt: '2026-11-28T10:00:00Z',
+          },
+          {
+            id: evId2,
+            url: `/api/v1/reviews/evidence/${evId2}`,
+            contentType: 'image/png',
+            sizeBytes: 4096,
+            originalFilename: 'ev-2.png',
+            createdAt: '2026-11-28T10:00:01Z',
+          },
+        ],
+      }),
+    });
+
+  try {
+    const uploaded = await uploadReviewEvidence('order-async-multipart', [
+      {
+        uri: 'data:image/jpeg;base64,/9j/4AAQ',
+        fileName: 'ev-1.jpg',
+        mimeType: 'image/jpeg',
+        fileSize: 2048,
+      },
+      {
+        uri: 'data:image/png;base64,iVBORw0KGgo=',
+        fileName: 'ev-2.png',
+        mimeType: 'image/png',
+        fileSize: 4096,
+      },
+    ]);
+
+    expect(uploaded.map((item) => item.id)).toEqual([evId1, evId2]);
+    // Both files awaited sequentially on attempt 1 AND rebuilt sequentially on 401 retry
+    expect(appendOrder).toEqual(['ev-1.jpg', 'ev-2.png', 'ev-1.jpg', 'ev-2.png']);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    const [, firstInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const [, retryInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    expect(countFormParts(firstInit.body)).toBe(2);
+    expect(countFormParts(retryInit.body)).toBe(2);
+    expect(retryInit.body).not.toBe(firstInit.body);
+  } finally {
+    appendSpy.mockRestore();
+  }
 });

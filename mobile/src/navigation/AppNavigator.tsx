@@ -22,6 +22,7 @@ import OrdersScreen from '../screens/OrdersScreen';
 import OrderDetailScreen from '../screens/OrderDetailScreen';
 import ConversationsScreen from '../screens/ConversationsScreen';
 import ChatScreen from '../screens/ChatScreen';
+import SellerReviewsScreen from '../screens/SellerReviewsScreen';
 import { semantic } from '../theme';
 
 const Stack = createNativeStackNavigator<RootStack>();
@@ -147,6 +148,13 @@ export default function AppNavigator() {
           name="Chat"
           component={ChatScreen}
           options={{ title: 'Trò chuyện & Thương lượng' }}
+        />
+        <Stack.Screen
+          name="SellerReviews"
+          component={SellerReviewsScreen}
+          options={({ route }) => ({
+            title: route.params?.isOwnProfile ? 'Đánh giá nhận được' : 'Đánh giá người bán',
+          })}
         />
       </Stack.Navigator>
     </NavigationContainer>
