@@ -126,13 +126,17 @@ class SecurityConfig {
                                 "/api/v1/locations",
                                 "/api/v1/media/{id}",
                                 "/api/v1/listings",
-                                "/api/v1/listings/{id:[0-9a-fA-F-]{36}}")
+                                "/api/v1/listings/{id:[0-9a-fA-F-]{36}}",
+                                "/api/v1/sellers/{sellerId}/reviews")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/transactions",
                                 "/api/v1/transactions/{id}",
                                 "/api/v1/transactions/{id}/handover-photo",
-                                "/api/v1/transactions/{id}/handover-photos/{photoId}")
+                                "/api/v1/transactions/{id}/handover-photos/{photoId}",
+                                "/api/v1/orders/{id:[0-9a-fA-F-]{36}}",
+                                "/api/v1/reviews/evidence/{evidenceId}",
+                                "/api/v1/orders/{orderId}/review")
                         .authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/transactions/**").hasRole("MEMBER")
                         .requestMatchers("/api/v1/**").hasRole("MEMBER")
@@ -161,7 +165,7 @@ class SecurityConfig {
         cors.setAllowedOrigins(origins);
         cors.setAllowCredentials(true);
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
         cors.setExposedHeaders(List.of("WWW-Authenticate", "Retry-After"));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cors);
