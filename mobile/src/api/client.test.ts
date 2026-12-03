@@ -2,6 +2,7 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 import {
   api,
   apiMultipart,
+  apiUrl,
   attachment,
   buildMediaImageSource,
   resolveMediaUrl,
@@ -1005,4 +1006,93 @@ test('leaves caller session intact on 403 COUNTERPARTY_RESTRICTED from chat endp
   expect(useSession.getState().token).toBe('valid-jwt');
   expect(useSession.getState().user).toEqual(activeUser);
   expect(useSession.getState().restriction).toBeNull();
+});
+
+test('baseUrl strips trailing slashes so api() and apiUrl() never emit double slashes', async () => {
+  process.env.EXPO_PUBLIC_API_URL = '  http://localhost:8082/api/v1///  ';
+  store.get.mockResolvedValue('abc');
+  fetchMock.mockResolvedValueOnce({ status: 200, ok: true, json: async () => ({ ok: true }) });
+
+  expect(apiUrl('/orders/order-1/dispute')).toBe('http://localhost:8082/api/v1/orders/order-1/dispute');
+  await expect(api('/orders/order-1/dispute')).resolves.toEqual({ ok: true });
+  expect(fetchMock).toHaveBeenCalledWith(
+    'http://localhost:8082/api/v1/orders/order-1/dispute',
+    expect.any(Object),
+  );
+});
+
+test('apiMultipart supports async FormData builders, preserves ApiError.details, handles 204 and rebuilds on 401 refresh', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'http://localhost:8082/api/v1///';
+  let currentToken: string | null = 'expired-jwt';
+  store.get.mockImplementation(async () => currentToken);
+  store.getRefresh.mockResolvedValue('refresh-token-ok');
+  store.save.mockImplementation(async (nextToken) => {
+    currentToken = nextToken;
+  });
+
+  fetchMock
+    .mockResolvedValueOnce({
+      status: 401,
+      ok: false,
+      headers: { get: (name: string) => (name.toLowerCase() === 'www-authenticate' ? 'Bearer' : null) },
+      text: async () => '',
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        token: 'fresh-jwt',
+        refreshToken: 'next-refresh-token',
+        user: activeUser,
+      }),
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      headers: { get: () => null },
+      json: async () => ({ orderId: 'order-dispute', version: 3 }),
+    })
+    .mockResolvedValueOnce({
+      status: 413,
+      ok: false,
+      headers: { get: () => null },
+      text: async () =>
+        JSON.stringify({
+          code: 'FILE_TOO_LARGE',
+          message: 'Ảnh vượt quá giới hạn 5MB.',
+          maxFileSizeBytes: 5242880,
+        }),
+    })
+    .mockResolvedValueOnce({
+      status: 204,
+      ok: true,
+      headers: { get: () => null },
+    });
+
+  const builtForms: FormData[] = [];
+  const res = await apiMultipart<{ orderId: string; version: number }>(
+    '/orders/order-dispute/dispute/evidence-requests/req-1/responses',
+    async () => {
+      const form = new FormData();
+      form.append('note', 'Bổ sung ảnh giao dịch.');
+      builtForms.push(form);
+      return form;
+    },
+  );
+
+  expect(res).toEqual({ orderId: 'order-dispute', version: 3 });
+  expect(builtForms).toHaveLength(2);
+  expect(builtForms[0]).not.toBe(builtForms[1]);
+  expect((fetchMock.mock.calls[2][1] as RequestInit).headers).toMatchObject({
+    Authorization: 'Bearer fresh-jwt',
+  });
+
+  await expect(apiMultipart('/orders/order-dispute/dispute/evidence-requests/req-1/responses', async () => new FormData())).rejects.toMatchObject({
+    status: 413,
+    code: 'FILE_TOO_LARGE',
+    message: 'Ảnh vượt quá giới hạn 5MB.',
+    details: { maxFileSizeBytes: 5242880 },
+  });
+
+  await expect(apiMultipart('/orders/order-dispute/dispute/evidence-requests/req-1/responses', async () => new FormData())).resolves.toBeUndefined();
 });
