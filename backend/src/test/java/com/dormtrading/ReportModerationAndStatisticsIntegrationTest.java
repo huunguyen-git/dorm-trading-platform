@@ -339,6 +339,12 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
                 .isGreaterThanOrEqualTo(1L);
         assertThat(rows).doesNotContainKey(pendingId.toString());
         assertThat(rows.values()).allMatch(row -> !"CHO_KICH_HOAT".equals(row.get("accountStatus")));
+
+        // UC-15/UC-16: tài khoản đã xoá mềm (VO_HIEU_HOA) không còn là đối tượng theo dõi uy tín.
+        // Điểm 0 để nếu bị tính, tài khoản này sẽ đứng đầu bảng (ORDER BY diem_uy_tin ASC) và test bắt được.
+        UUID deletedId = createUser("deleted.p306." + suffix + "@gm.uit.edu.vn", "2358" + suffix.substring(0, 4),
+                "Tai khoan da xoa P306", 0, encoder.encode(PASSWORD), "VO_HIEU_HOA");
+        assertThat(lowReputationRows(100, 0)).doesNotContainKey(deletedId.toString());
     }
 
     @Test

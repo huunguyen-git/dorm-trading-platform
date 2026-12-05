@@ -135,8 +135,10 @@ public class StatisticsService {
         }
 
         // UC-29: giao dịch tranh chấp / chờ quản trị xử lý có trạng thái 'CHO_XU_LY' (schema không có 'TRANH_CHAP').
-        // FR-16: đếm vi phạm theo quyết định DISTINCT (một quyết định gộp nhiều báo cáo = 1 vi phạm) và loại
-        // tài khoản CHO_KICH_HOAT (chưa kích hoạt, điểm mặc định) để không kéo user mới lên đầu bảng.
+        // FR-16: đếm vi phạm theo quyết định DISTINCT (một quyết định gộp nhiều báo cáo = 1 vi phạm).
+        // Loại tài khoản CHO_KICH_HOAT (chưa kích hoạt, điểm mặc định) để không kéo user mới lên đầu bảng,
+        // và loại VO_HIEU_HOA (UC-15/UC-16 đã xoá mềm) — tài khoản đã rời hệ thống không còn là đối tượng
+        // theo dõi uy tín; điểm và tranh chấp của họ chỉ còn giá trị lịch sử.
         String cte = "WITH user_stats AS (" +
                 "  SELECT u.user_id, u.ho_ten, u.mssv, u.diem_uy_tin, u.trang_thai_tai_khoan, " +
                 "    (SELECT count(*) FROM giao_dichs gd " +
@@ -150,7 +152,7 @@ public class StatisticsService {
                 "       AND ((b.loai_doi_tuong = 'NGUOI_DUNG' AND b.doi_tuong_id = u.user_id) " +
                 "         OR (b.loai_doi_tuong = 'TIN_DANG' AND t.nguoi_dang_id = u.user_id))) AS violation_count " +
                 "  FROM thanh_viens u " +
-                "  WHERE u.trang_thai_tai_khoan <> 'CHO_KICH_HOAT'" +
+                "  WHERE u.trang_thai_tai_khoan NOT IN ('CHO_KICH_HOAT', 'VO_HIEU_HOA')" +
                 ") ";
 
         // minDisputes = 0 nghĩa là không lọc theo tranh chấp; chỉ OR dispute_count khi ngưỡng > 0.
