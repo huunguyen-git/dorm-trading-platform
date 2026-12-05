@@ -27,6 +27,7 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
     private final List<UUID> reports = new ArrayList<>();
     private final List<UUID> decisions = new ArrayList<>();
     private final List<String> penalties = new ArrayList<>();
+    private final List<String> searchCodes = new ArrayList<>();
 
     private String modToken;
     private String seniorToken;
@@ -67,6 +68,9 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
         }
         for (UUID lst : listings) db.update("DELETE FROM tin_dangs WHERE ma_tin = ?", lst);
         for (String p : penalties) db.update("DELETE FROM thang_phats WHERE ma_thang_phat = ?", p);
+        for (String code : searchCodes) {
+            db.update("DELETE FROM lich_su_tim_kiem WHERE lower(ma_mon_hoc) = ?", code);
+        }
         for (UUID u : users) {
             db.update("DELETE FROM lich_su_diem_uy_tin WHERE user_id = ?", u);
             db.update("DELETE FROM auth_refresh WHERE session_id IN (SELECT id FROM auth_session WHERE user_id = ?)", u);
@@ -335,6 +339,50 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
                 .isGreaterThanOrEqualTo(1L);
         assertThat(rows).doesNotContainKey(pendingId.toString());
         assertThat(rows.values()).allMatch(row -> !"CHO_KICH_HOAT".equals(row.get("accountStatus")));
+
+        // UC-15/UC-16: tài khoản đã xoá mềm (VO_HIEU_HOA) không còn là đối tượng theo dõi uy tín.
+        // Điểm 0 để nếu bị tính, tài khoản này sẽ đứng đầu bảng (ORDER BY diem_uy_tin ASC) và test bắt được.
+        UUID deletedId = createUser("deleted.p306." + suffix + "@gm.uit.edu.vn", "2358" + suffix.substring(0, 4),
+                "Tai khoan da xoa P306", 0, encoder.encode(PASSWORD), "VO_HIEU_HOA");
+        assertThat(lowReputationRows(100, 0)).doesNotContainKey(deletedId.toString());
+    }
+
+    @Test
+    void topSubjectsCountsCourseCodeSearchesFromPublicDiscovery() {
+        // FR-15: lượt tìm kiếm lấy từ log của GET /api/v1/listings khi có lọc mã môn.
+        String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+        String searchedCode = "SRCH" + suffix;
+        searchCodes.add(searchedCode.toLowerCase(Locale.ROOT));
+
+        createListing(sellerId, "Tin duoc tim " + searchedCode, searchedCode, "Mon duoc tim " + searchedCode,
+                8000, "BAN_LE");
+
+        // Ba lượt lọc theo mã môn (mã gửi lên khác hoa/thường để kiểm tra chuẩn hóa) + một lượt không lọc.
+        for (int i = 0; i < 3; i++) {
+            given().queryParam("courseCode", i == 0 ? searchedCode : searchedCode.toLowerCase(Locale.ROOT))
+                    .when().get("/api/v1/listings")
+                    .then().statusCode(200);
+        }
+        given().when().get("/api/v1/listings").then().statusCode(200);
+
+        Map<String, Object> row = given().auth().oauth2(seniorToken)
+                .queryParam("limit", 50)
+                .when().get("/api/v1/admin/senior/statistics/top-subjects")
+                .then().statusCode(200)
+                .body("searchTrackingActive", equalTo(true))
+                .extract().jsonPath().getList("items", Map.class).stream()
+                .filter(it -> searchedCode.equalsIgnoreCase(String.valueOf(it.get("subjectCode"))))
+                .findFirst().orElseThrow();
+        assertThat(((Number) row.get("searchCount")).longValue()).isEqualTo(3L);
+        // Lượt tìm kiếm phải gắn vào đúng dòng của môn đang bán, không sinh dòng trùng chỉ có searchCount.
+        assertThat(((Number) row.get("activeListingCount")).longValue()).isEqualTo(1L);
+        assertThat(given().auth().oauth2(seniorToken)
+                .queryParam("limit", 50)
+                .when().get("/api/v1/admin/senior/statistics/top-subjects")
+                .then().statusCode(200)
+                .extract().jsonPath().getList("items.subjectCode", String.class).stream()
+                .filter(code -> searchedCode.equalsIgnoreCase(code))
+                .count()).isEqualTo(1L);
     }
 
     @Test
