@@ -67,20 +67,22 @@ public class StatisticsService {
         }
         SemesterOption period = resolvePeriod(semester, from, to);
 
-        // ponytail: search_logs chưa có trong DiscoveryService; trả searchCount = 0 cho đến khi P2-02 bổ sung log tìm kiếm.
+        // FR-15: môn được xếp hạng theo giao dịch hoàn tất, rồi tin còn đang bán, rồi lượt tìm kiếm.
+        // Lượt tìm kiếm (lich_su_tim_kiem, ghi từ GET /api/v1/listings khi có lọc mã môn) là chỉ số phụ:
+        // dữ liệu chỉ bắt đầu có từ V20 nên không thể là khóa sắp xếp chính mà làm lệch bảng xếp hạng.
         String sql = "WITH exchanged AS (" +
                 "  SELECT COALESCE(NULLIF(trim(t.ma_mon_hoc), ''), 'KHONG_MA') AS code, " +
-                "         COALESCE(NULLIF(trim(t.ten_mon_hoc), ''), trim(t.ma_mon_hoc)) AS name, " +
+                "         max(COALESCE(NULLIF(trim(t.ten_mon_hoc), ''), trim(t.ma_mon_hoc))) AS name, " +
                 "         count(DISTINCT gd.ma_giao_dich) AS exchanged_cnt " +
                 "  FROM giao_dichs gd " +
                 "  JOIN tin_dangs t ON t.ma_tin = gd.ma_tin " +
                 "  WHERE gd.trang_thai = 'HOAN_TAT' " +
                 "    AND gd.thoi_diem_hoan_tat >= ? AND gd.thoi_diem_hoan_tat < ? " +
                 "    AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL) " +
-                "  GROUP BY 1, 2" +
+                "  GROUP BY 1" +
                 "), listed AS (" +
                 "  SELECT COALESCE(NULLIF(trim(t.ma_mon_hoc), ''), 'KHONG_MA') AS code, " +
-                "         COALESCE(NULLIF(trim(t.ten_mon_hoc), ''), trim(t.ma_mon_hoc)) AS name, " +
+                "         max(COALESCE(NULLIF(trim(t.ten_mon_hoc), ''), trim(t.ma_mon_hoc))) AS name, " +
                 "         count(*) AS listing_cnt " +
                 "  FROM tin_dangs t " +
                 "  WHERE t.trang_thai = 'CONG_KHAI' " +
@@ -90,15 +92,23 @@ public class StatisticsService {
                 // period.to() (hoc ky 3-5 thang) loai gan nhu moi tin dang hoat dong.
                 "    AND (t.expires_at IS NULL OR t.expires_at > ?) " +
                 "    AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL) " +
-                "  GROUP BY 1, 2" +
+                "  GROUP BY 1" +
+                "), searched AS (" +
+                "  SELECT lower(trim(ma_mon_hoc)) AS code, count(*) AS search_cnt " +
+                "  FROM lich_su_tim_kiem " +
+                "  WHERE thoi_diem >= ? AND thoi_diem < ? " +
+                "  GROUP BY 1" +
                 ") " +
-                "SELECT COALESCE(e.code, l.code) AS subject_code, " +
-                "       COALESCE(e.name, l.name) AS subject_name, " +
+                "SELECT COALESCE(e.code, l.code, s.code) AS subject_code, " +
+                "       COALESCE(e.name, l.name, COALESCE(e.code, l.code, s.code)) AS subject_name, " +
                 "       COALESCE(e.exchanged_cnt, 0) AS exchanged_count, " +
-                "       COALESCE(l.listing_cnt, 0) AS active_listing_count " +
+                "       COALESCE(l.listing_cnt, 0) AS active_listing_count, " +
+                "       COALESCE(s.search_cnt, 0) AS search_count " +
                 "FROM exchanged e " +
-                "FULL OUTER JOIN listed l ON l.code = e.code AND l.name = e.name " +
-                "ORDER BY exchanged_count DESC, active_listing_count DESC, lower(COALESCE(e.name, l.name)) ASC " +
+                "FULL OUTER JOIN listed l ON l.code = e.code " +
+                "FULL OUTER JOIN searched s ON s.code = lower(COALESCE(e.code, l.code)) " +
+                "ORDER BY exchanged_count DESC, active_listing_count DESC, search_count DESC, " +
+                "         lower(COALESCE(e.name, l.name, COALESCE(e.code, l.code, s.code))) ASC " +
                 "LIMIT ?";
 
         List<TopSubjectStat> items = db.query(sql, (rs, n) -> new TopSubjectStat(
@@ -106,12 +116,13 @@ public class StatisticsService {
                 rs.getString("subject_name"),
                 rs.getLong("exchanged_count"),
                 rs.getLong("active_listing_count"),
-                0L),
+                rs.getLong("search_count")),
                 Timestamp.from(period.from()), Timestamp.from(period.to()),
                 Timestamp.from(period.from()), Timestamp.from(period.to()), Timestamp.from(clock.instant()),
+                Timestamp.from(period.from()), Timestamp.from(period.to()),
                 limit);
 
-        return new TopSubjectsResponse(period, items, false);
+        return new TopSubjectsResponse(period, items, true);
     }
 
     public GovernanceService.Page<LowReputationUser> lowReputationDisputes(int maxScore, int minDisputes,
