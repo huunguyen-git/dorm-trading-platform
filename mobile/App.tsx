@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Text } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import {
   initialWindowMetrics,
   SafeAreaProvider,
@@ -8,6 +8,9 @@ import {
 } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 import { useSession } from './src/auth/session';
+import { usePreferences } from './src/preferences/store';
+import { Icon } from './src/components/ui';
+import { primitive, semantic } from './src/theme';
 
 const FALLBACK_SAFE_AREA_METRICS: Metrics = {
   frame: { x: 0, y: 0, width: 0, height: 0 },
@@ -17,12 +20,22 @@ const FALLBACK_SAFE_AREA_METRICS: Metrics = {
 export default function App() {
   const restore = useSession((state) => state.restore);
   const loading = useSession((state) => state.loading);
-  useEffect(() => { void restore(); }, [restore]);
+  useEffect(() => {
+    void usePreferences.getState().hydrate();
+    void restore();
+  }, [restore]);
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics ?? FALLBACK_SAFE_AREA_METRICS}>
       {loading ? (
-        <SafeAreaView>
-          <Text>Đang khôi phục phiên…</Text>
+        <SafeAreaView style={styles.splash}>
+          <View style={styles.brandBadge}>
+            <Icon name="shopping-bag" size={26} color={semantic.color.textInverse} />
+          </View>
+          <Text style={styles.brandName}>Chợ KTX · ĐHQG-HCM</Text>
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color={semantic.color.accent} />
+            <Text style={styles.loadingText}>Đang khôi phục phiên…</Text>
+          </View>
         </SafeAreaView>
       ) : (
         <AppNavigator />
@@ -30,3 +43,36 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  splash: {
+    flex: 1,
+    backgroundColor: semantic.color.bgPage,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: semantic.spacing.pageX,
+    gap: primitive.space[3],
+  },
+  brandBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: primitive.radius.xl,
+    backgroundColor: semantic.color.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...primitive.elevation.floating,
+  },
+  brandName: {
+    ...semantic.type.sectionTitle,
+    color: semantic.color.textPrimary,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
+    marginTop: primitive.space[1],
+  },
+  loadingText: {
+    ...semantic.type.caption,
+  },
+});
