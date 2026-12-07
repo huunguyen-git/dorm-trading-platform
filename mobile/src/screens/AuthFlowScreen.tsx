@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
 import { api } from '../api/client';
 import { useSession } from '../auth/session';
 import { tokenStore } from '../auth/tokenStore';
 import { Action, AuthScreen, Field, Notice, PasswordField, Steps, ui } from '../components/AuthUI';
-import { primitive } from '../theme';
+import { Icon, OtpCodeInput } from '../components/ui';
+import { primitive, semantic } from '../theme';
 
 type Challenge = {
   challengeId: string;
@@ -29,6 +30,11 @@ export default function AuthFlowScreen() {
   const { mode } = useRoute<RouteProp<RootStack, 'AuthFlow'>>().params;
   const user = useSession((s) => s.user);
 
+  const nameRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const studentIdRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const confirmRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+
   const [email, setEmail] = useState(user?.email ?? '');
   const [name, setName] = useState('');
   const [studentId, setStudentId] = useState('');
@@ -46,6 +52,7 @@ export default function AuthFlowScreen() {
   const [done, setDone] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [otpShakeKey, setOtpShakeKey] = useState(0);
 
   const purpose = mode === 'reset' ? 'RESET' : 'REGISTER';
 
@@ -56,13 +63,15 @@ export default function AuthFlowScreen() {
 
   const wait = Math.max(0, Math.ceil((resendAt - tick) / 1000));
   const remaining = Math.max(0, Math.ceil((expiresAt - tick) / 1000));
+  const passwordLen = [...password.normalize('NFC')].length;
+  const lengthValid = passwordLen >= 8 && passwordLen <= 128;
+  const matchValid = Boolean(password) && password === confirmation;
 
   const post = <T,>(path: string, body: object) =>
     api<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
   function validatePassword() {
-    const length = [...password.normalize('NFC')].length;
-    if (length < 8 || length > 128) {
+    if (passwordLen < 8 || passwordLen > 128) {
       throw new Error('Mật khẩu mới cần từ 8 đến 128 ký tự.');
     }
     if (password !== confirmation) {
@@ -77,6 +86,9 @@ export default function AuthFlowScreen() {
       await action();
     } catch (e) {
       setError(sanitizeAuthError(e));
+      if (challenge && !grant) {
+        setOtpShakeKey((prev) => prev + 1);
+      }
     } finally {
       setBusy(false);
     }
@@ -184,10 +196,16 @@ export default function AuthFlowScreen() {
     mode === 'register'
       ? 'Tạo tài khoản'
       : mode === 'change'
-        ? 'Đổi mật khẩu'
+        ? 'Cập nhật mật khẩu'
         : mode === 'verify'
           ? 'Xác minh email'
           : 'Khôi phục tài khoản';
+
+  const subtitle = done
+    ? 'Thông tin tài khoản của bạn đã được cập nhật.'
+    : mode === 'change'
+      ? 'Đổi mật khẩu sẽ đăng xuất các phiên khác để bảo vệ tài khoản.'
+      : 'Bảo vệ tài khoản để an tâm trao đổi cùng cộng đồng.';
 
   const returnToProfile = ((mode === 'change' && !done) || mode === 'verify') && Boolean(user);
 
@@ -205,18 +223,18 @@ export default function AuthFlowScreen() {
 
   const labels = mode === 'reset' ? ['Email', 'Xác minh', 'Mật khẩu mới'] : ['Thông tin', 'Xác minh'];
   const stage = grant ? 2 : challenge ? 1 : 0;
+  const showPasswordInputs = (mode === 'register' && !challenge) || mode === 'change' || Boolean(grant);
 
   return (
     <AuthScreen
       title={done ? 'Hoàn tất' : title}
-      subtitle={
-        done
-          ? 'Thông tin tài khoản của bạn đã được cập nhật.'
-          : 'Bảo vệ tài khoản để an tâm trao đổi cùng cộng đồng.'
-      }
+      subtitle={subtitle}
     >
       {done ? (
         <View style={styles.doneGroup}>
+          <View style={styles.doneBadge}>
+            <Icon name="check-circle" size={28} color={semantic.color.success} />
+          </View>
           <Notice message={message} tone="success" />
           <Action
             title={mode === 'verify' && user ? 'Về hồ sơ' : 'Đăng nhập'}
@@ -232,12 +250,20 @@ export default function AuthFlowScreen() {
             <Field
               label="Email"
               testID="auth-email"
-              placeholder="ban@truong.edu.vn"
+              placeholder=""
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="email-address"
+              returnKeyType={mode === 'register' && !challenge ? 'next' : 'done'}
               value={email}
               onChangeText={setEmail}
+              onSubmitEditing={() => {
+                if (mode === 'register' && !challenge) {
+                  nameRef.current?.focus();
+                } else if (!challenge && !busy) {
+                  void run(submit);
+                }
+              }}
               editable={!challenge && !grant && !registered && !busy}
             />
           ) : null}
@@ -246,16 +272,24 @@ export default function AuthFlowScreen() {
             <>
               <Field
                 label="Họ tên"
+                inputRef={nameRef}
+                placeholder="VD: Nguyễn Minh An"
                 maxLength={150}
+                returnKeyType="next"
                 value={name}
                 onChangeText={setName}
+                onSubmitEditing={() => studentIdRef.current?.focus()}
                 editable={!busy}
               />
               <Field
                 label="MSSV"
+                inputRef={studentIdRef}
+                placeholder="VD: 22520001"
                 maxLength={20}
+                returnKeyType="next"
                 value={studentId}
                 onChangeText={setStudentId}
+                onSubmitEditing={() => passwordRef.current?.focus()}
                 editable={!busy}
               />
             </>
@@ -264,73 +298,124 @@ export default function AuthFlowScreen() {
           {mode === 'change' ? (
             <PasswordField
               label="Mật khẩu hiện tại"
+              placeholder="Nhập mật khẩu hiện tại"
               value={currentPassword}
               onChangeText={setCurrent}
               editable={!busy}
               autoComplete="current-password"
+              returnKeyType="next"
+              onSubmitEditing={() => passwordRef.current?.focus()}
             />
           ) : null}
 
-          {(mode === 'register' && !challenge) || mode === 'change' || Boolean(grant) ? (
+          {showPasswordInputs ? (
             <>
               <PasswordField
                 label="Mật khẩu mới"
+                inputRef={passwordRef}
+                placeholder="Tối thiểu 8 ký tự"
                 value={password}
                 onChangeText={setPassword}
                 editable={!busy}
                 textContentType="newPassword"
+                returnKeyType="next"
+                onSubmitEditing={() => confirmRef.current?.focus()}
               />
               <PasswordField
                 label="Xác nhận mật khẩu mới"
+                inputRef={confirmRef}
+                placeholder="Nhập lại mật khẩu mới"
                 value={confirmation}
                 onChangeText={setConfirmation}
                 editable={!busy}
                 textContentType="newPassword"
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  if (!busy) void run(submit);
+                }}
               />
-              <Text style={ui.caption}>
-                8–128 ký tự. Có thể dùng cụm từ có khoảng trắng; tránh mật khẩu phổ biến.
-              </Text>
+              <View style={styles.ruleList}>
+                <View style={styles.ruleRow}>
+                  <Icon
+                    name={lengthValid ? 'check-circle' : 'info'}
+                    size={13}
+                    color={lengthValid ? semantic.color.success : semantic.color.textSecondary}
+                  />
+                  <Text style={[styles.ruleText, lengthValid && styles.ruleTextValid]}>
+                    8–128 ký tự (có thể dùng cụm từ có khoảng trắng)
+                  </Text>
+                </View>
+                <View style={styles.ruleRow}>
+                  <Icon
+                    name={matchValid ? 'check-circle' : 'info'}
+                    size={13}
+                    color={matchValid ? semantic.color.success : semantic.color.textSecondary}
+                  />
+                  <Text style={[styles.ruleText, matchValid && styles.ruleTextValid]}>
+                    Mật khẩu xác nhận khớp
+                  </Text>
+                </View>
+              </View>
             </>
           ) : null}
 
           {challenge && !grant ? (
             <View style={styles.otpGroup}>
-              <Field
-                label="Mã xác minh"
-                testID="auth-otp"
-                placeholder="000000"
-                keyboardType="number-pad"
-                textContentType="oneTimeCode"
-                maxLength={6}
-                value={code}
-                onChangeText={(v) => setCode(v.replace(/[^0-9]/g, ''))}
-                editable={!busy}
-              />
-              <Text style={ui.caption}>
-                {remaining
-                  ? `Mã còn hiệu lực ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
-                  : 'Mã đã hết hạn. Vui lòng gửi lại mã.'}
+              <Text style={styles.otpPrompt}>
+                Nhập mã 6 chữ số đã gửi tới <Text style={styles.otpEmail}>{email.trim()}</Text>
               </Text>
-              <Action
-                title={wait ? `Gửi lại sau ${wait}s` : 'Gửi lại mã'}
-                variant="secondary"
-                compact
-                disabled={busy || wait > 0}
-                onPress={() => void run(send)}
+              <OtpCodeInput
+                testID="auth-otp"
+                accessibilityLabel="Mã xác minh"
+                value={code}
+                onChange={(next) => {
+                  setCode(next);
+                  if (error) setError('');
+                }}
+                status={error ? 'error' : 'idle'}
+                errorShakeKey={otpShakeKey}
+                disabled={busy}
               />
+              <View style={styles.otpMetaRow}>
+                <View style={styles.timerPill}>
+                  <Icon
+                    name="clock"
+                    size={12}
+                    color={remaining ? semantic.color.accent : semantic.color.danger}
+                  />
+                  <Text style={[styles.timerText, !remaining && styles.timerTextExpired]}>
+                    {remaining
+                      ? `Hiệu lực ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
+                      : 'Mã đã hết hạn'}
+                  </Text>
+                </View>
+                <Action
+                  title={wait ? `Gửi lại sau ${wait}s` : 'Gửi lại mã'}
+                  variant="secondary"
+                  compact
+                  disabled={busy || wait > 0}
+                  onPress={() => void run(send)}
+                />
+              </View>
             </View>
           ) : null}
 
           {Boolean(grant) ? (
-            <Text style={ui.caption}>
-              {remaining
-                ? `Đặt mật khẩu trong ${Math.ceil(remaining / 60)} phút còn lại.`
-                : 'Quyền đặt lại mật khẩu đã hết hạn.'}
-            </Text>
+            <View style={styles.timerPill}>
+              <Icon
+                name="clock"
+                size={12}
+                color={remaining ? semantic.color.accent : semantic.color.danger}
+              />
+              <Text style={[styles.timerText, !remaining && styles.timerTextExpired]}>
+                {remaining
+                  ? `Đặt mật khẩu trong ${Math.ceil(remaining / 60)} phút còn lại.`
+                  : 'Quyền đặt lại mật khẩu đã hết hạn.'}
+              </Text>
+            </View>
           ) : null}
 
-          <Notice message={message} />
-          <Notice message={error} error />
+          {error ? <Notice message={error} error /> : <Notice message={message} />}
 
           <View style={styles.actionsGroup}>
             <Action
@@ -378,9 +463,73 @@ export default function AuthFlowScreen() {
 const styles = StyleSheet.create({
   doneGroup: {
     gap: primitive.space[4],
+    alignItems: 'stretch',
+  },
+  doneBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.successSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  ruleList: {
+    gap: primitive.space[1.5],
+    backgroundColor: semantic.color.bgSubtle,
+    paddingHorizontal: primitive.space[3],
+    paddingVertical: primitive.space[2.5],
+    borderRadius: primitive.radius.md,
+  },
+  ruleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+  },
+  ruleText: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    flex: 1,
+  },
+  ruleTextValid: {
+    color: semantic.color.success,
+    fontWeight: primitive.fontWeight.semibold,
   },
   otpGroup: {
-    gap: primitive.space[2.5],
+    gap: primitive.space[3],
+  },
+  otpPrompt: {
+    ...semantic.type.caption,
+    color: semantic.color.textSecondary,
+  },
+  otpEmail: {
+    color: semantic.color.textPrimary,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  otpMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
+    flexWrap: 'wrap',
+  },
+  timerPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+    backgroundColor: semantic.color.bgSubtle,
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1.5],
+    borderRadius: primitive.radius.full,
+  },
+  timerText: {
+    ...semantic.type.micro,
+    color: semantic.color.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  timerTextExpired: {
+    color: semantic.color.danger,
   },
   actionsGroup: {
     gap: primitive.space[2],

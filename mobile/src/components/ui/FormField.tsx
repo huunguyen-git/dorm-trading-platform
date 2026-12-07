@@ -315,13 +315,20 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    height: component.input.minHeight - 4,
     fontSize: primitive.fontSize.base,
-    lineHeight: primitive.lineHeight.base,
     color: semantic.color.textPrimary,
-    paddingVertical: primitive.space[2],
+    paddingVertical: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
   },
   inputMultiline: {
+    height: undefined,
     minHeight: 84,
+    lineHeight: primitive.lineHeight.base,
+    paddingVertical: primitive.space[1.5],
     textAlignVertical: 'top',
   },
   inputDisabled: {
