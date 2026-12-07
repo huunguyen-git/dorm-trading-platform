@@ -24,6 +24,7 @@ export interface ReviewPartySummary {
   id: string;
   displayName: string;
   reputationScore: number;
+  avatarUrl?: string | null;
 }
 
 export interface ReviewEvidenceItem {
@@ -127,6 +128,7 @@ export interface PublicReviewItem {
   listingId: string | null;
   listingTitle: string | null;
   buyerDisplayName: string;
+  buyerAvatarUrl?: string | null;
   rating: number;
   comment: string | null;
   edited: boolean;
@@ -496,6 +498,7 @@ function normalizePartySummary(raw: unknown): ReviewPartySummary {
     id: asString(rec.id),
     displayName: asString(rec.displayName ?? rec.name, 'Thành viên').trim() || 'Thành viên',
     reputationScore: asNumber(rec.reputationScore, 100),
+    avatarUrl: asNullableString(rec.avatarUrl ?? rec.avatar_url),
   };
 }
 
@@ -611,6 +614,7 @@ export function normalizePublicReviewItem(raw: unknown): PublicReviewItem {
     listingId: asNullableString(rec.listingId),
     listingTitle: asNullableString(rec.listingTitle),
     buyerDisplayName: asString(rec.buyerDisplayName, 'Thành viên').trim() || 'Thành viên',
+    buyerAvatarUrl: asNullableString(rec.buyerAvatarUrl ?? rec.buyer_avatar_url),
     rating: Math.max(1, Math.min(5, asNumber(rec.rating, 5))),
     comment: asNullableString(rec.comment),
     edited: asBoolean(rec.edited, false),
@@ -648,6 +652,7 @@ export function normalizeSellerReviewsResponse(raw: unknown): SellerReviewsRespo
       reputationScore: asNumber(rawSeller.reputationScore, 100),
       averageRating: asNullableNumber(rawSeller.averageRating),
       reviewCount: Math.max(0, asNumber(rawSeller.reviewCount, totalElements)),
+      avatarUrl: asNullableString(rawSeller.avatarUrl ?? rawSeller.avatar_url),
     },
     starDistribution: {
       '1': Math.max(0, asNumber(rawDist['1'], 0)),

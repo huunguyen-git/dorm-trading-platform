@@ -15,6 +15,7 @@ import { useConversationRefresh } from '../chat/useConversationRefresh';
 import type { ConversationSummary } from '../chat/types';
 import { Action, Notice, ui } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
+import { UserAvatar } from '../components/ui/UserAvatar';
 import { colors, radius, space, text } from '../theme';
 
 function formatConversationTime(iso?: string | null): string | null {
@@ -69,6 +70,7 @@ export default function ConversationsScreen() {
           ? 'Vai trò: Bán'
           : null;
     const isBuyerRole = Boolean(user?.id && item.buyerId === user.id);
+    const counterpartyAvatar = isBuyerRole ? item.seller?.avatarUrl : item.buyer?.avatarUrl;
     const updatedTime = formatConversationTime(item.lastMessage?.createdAt ?? item.updatedAt);
 
     return (
@@ -80,6 +82,11 @@ export default function ConversationsScreen() {
         style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}
       >
         <View style={styles.cardHeader}>
+          <UserAvatar
+            size={36}
+            uri={counterpartyAvatar}
+            name={item.counterpartyName}
+          />
           <Text style={styles.counterpartyName} numberOfLines={1}>
             {item.counterpartyName}
           </Text>

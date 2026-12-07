@@ -51,6 +51,7 @@ import {
   InlineBanner,
   SectionHeading,
   StatusIndicator,
+  UserAvatar,
   type ActionSheetOption,
   type StatusTone,
 } from '../components/ui';
@@ -538,7 +539,10 @@ export default function ListingScreen() {
     showUpcomingFeatureNotice('Báo cáo tin');
   };
 
-  const sellerInitial = (display.seller.displayName.trim()[0] ?? 'T').toUpperCase();
+  const sellerAvatarUri =
+    user?.id && display.seller.id === user.id
+      ? (user.avatarUrl ?? display.seller.avatarUrl)
+      : display.seller.avatarUrl;
   const reputationSummary = formatReputationSummary(display.seller.reputationScore);
   const isHighTrustSeller = display.seller.reputationScore >= HIGH_TRUST_THRESHOLD;
   const ratingText =
@@ -1099,9 +1103,11 @@ export default function ListingScreen() {
           accessibilityLabel={`Xem thông tin uy tín của ${display.seller.displayName}`}
           style={({ pressed }) => [styles.sellerStrip, pressed && styles.rowPressed]}
         >
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{sellerInitial}</Text>
-          </View>
+          <UserAvatar
+            size={44}
+            uri={sellerAvatarUri}
+            name={display.seller.displayName}
+          />
 
           <View style={styles.sellerIdentity}>
             <View style={styles.sellerNameRow}>

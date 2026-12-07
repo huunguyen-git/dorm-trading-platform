@@ -49,6 +49,7 @@ export interface TransactionCounterparty {
   id: string;
   displayName: string;
   reputationScore: number;
+  avatarUrl?: string | null;
 }
 
 export interface TransactionStatusCounts {
@@ -597,6 +598,7 @@ function normalizeCounterparty(raw: unknown): TransactionCounterparty {
     id: asString(rec.id),
     displayName: asString(rec.displayName ?? rec.display_name ?? rec.name, 'Thành viên').trim() || 'Thành viên',
     reputationScore: Math.max(0, asNumber(rec.reputationScore ?? rec.reputation_score, 100)),
+    avatarUrl: asNullableString(rec.avatarUrl ?? rec.avatar_url),
   };
 }
 
@@ -610,6 +612,7 @@ function normalizeNullableCounterparty(raw: unknown): TransactionCounterparty | 
     id: id ?? '',
     displayName: name ?? 'Thành viên',
     reputationScore: Math.max(0, asNumber(rec.reputationScore ?? rec.reputation_score, 100)),
+    avatarUrl: asNullableString(rec.avatarUrl ?? rec.avatar_url),
   };
 }
 
