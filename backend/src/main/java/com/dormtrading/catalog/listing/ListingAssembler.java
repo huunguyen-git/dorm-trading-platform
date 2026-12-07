@@ -2,6 +2,7 @@ package com.dormtrading.catalog.listing;
 
 import com.dormtrading.catalog.ListingDtos;
 import com.dormtrading.catalog.ListingLifecycleHelper;
+import com.dormtrading.iam.profile.AvatarUrlHelper;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -109,6 +110,7 @@ class ListingAssembler {
                 SELECT u.user_id,
                        u.ho_ten,
                        u.diem_uy_tin,
+                       u.avatar_updated_at,
                        COALESCE(r.review_count, 0) AS review_count,
                        r.avg_rating
                 FROM thanh_viens u
@@ -128,12 +130,14 @@ class ListingAssembler {
                     Double roundedAvg = (reviewCount > 0 && rawAvg != null)
                             ? Math.round(rawAvg * 100.0) / 100.0
                             : null;
+                    UUID resolvedId = rs.getObject("user_id", UUID.class);
                     return new ListingDtos.SellerPublicSummaryDto(
-                            rs.getObject("user_id", UUID.class),
+                            resolvedId,
                             rs.getString("ho_ten"),
                             rs.getInt("diem_uy_tin"),
                             roundedAvg,
-                            reviewCount
+                            reviewCount,
+                            AvatarUrlHelper.format(resolvedId, rs.getTimestamp("avatar_updated_at"))
                     );
                 },
                 sellerId

@@ -111,8 +111,12 @@ public final class OrderDtos {
     public record PartySummaryDto(
             UUID id,
             String displayName,
-            int reputationScore
+            int reputationScore,
+            String avatarUrl
     ) {
+        public PartySummaryDto(UUID id, String displayName, int reputationScore) {
+            this(id, displayName, reputationScore, null);
+        }
     }
 
     public record OrderListingSummaryDto(

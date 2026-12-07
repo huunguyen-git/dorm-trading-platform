@@ -4,6 +4,7 @@ import com.dormtrading.catalog.ListingDtos;
 import com.dormtrading.catalog.ListingLifecycleHelper;
 import com.dormtrading.catalog.ListingValidation;
 import com.dormtrading.iam.auth.AuthFailure;
+import com.dormtrading.iam.profile.AvatarUrlHelper;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -298,7 +299,8 @@ public class DiscoveryService {
                         t.updated_at,
                         t.version,
                         u.ho_ten AS seller_display_name,
-                        u.diem_uy_tin AS seller_reputation_score
+                        u.diem_uy_tin AS seller_reputation_score,
+                        u.avatar_updated_at AS seller_avatar_updated_at
                     FROM tin_dangs t
                     JOIN thanh_viens u ON u.user_id = t.nguoi_dang_id
                     LEFT JOIN danh_mucs dm ON dm.ma_danh_muc = t.ma_danh_muc
@@ -500,6 +502,7 @@ public class DiscoveryService {
                     t.version,
                     u.ho_ten AS seller_display_name,
                     u.diem_uy_tin AS seller_reputation_score,
+                    u.avatar_updated_at AS seller_avatar_updated_at,
                     u.trang_thai_tai_khoan AS seller_account_status,
                     seller_stats.avg_rating AS seller_avg_rating,
                     COALESCE(seller_stats.review_count, 0) AS seller_review_count
@@ -760,12 +763,14 @@ public class DiscoveryService {
                 ? roundTwoDecimals(rawAvgRating)
                 : null;
 
+        UUID sellerId = rs.getObject("nguoi_dang_id", UUID.class);
         ListingDtos.SellerPublicSummaryDto seller = new ListingDtos.SellerPublicSummaryDto(
-                rs.getObject("nguoi_dang_id", UUID.class),
+                sellerId,
                 rs.getString("seller_display_name"),
                 rs.getInt("seller_reputation_score"),
                 roundedAvgRating,
-                reviewCount
+                reviewCount,
+                AvatarUrlHelper.format(sellerId, rs.getTimestamp("seller_avatar_updated_at"))
         );
 
         return new ListingDtos.ListingSummaryDto(
@@ -817,7 +822,8 @@ public class DiscoveryService {
                 rs.getString("seller_display_name"),
                 rs.getInt("seller_reputation_score"),
                 roundedAvgRating,
-                reviewCount
+                reviewCount,
+                AvatarUrlHelper.format(sellerId, rs.getTimestamp("seller_avatar_updated_at"))
         );
 
         return new DetailRow(

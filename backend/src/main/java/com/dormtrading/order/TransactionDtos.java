@@ -121,8 +121,12 @@ public final class TransactionDtos {
     public record CounterpartySummaryDto(
             UUID id,
             String displayName,
-            int reputationScore
+            int reputationScore,
+            String avatarUrl
     ) {
+        public CounterpartySummaryDto(UUID id, String displayName, int reputationScore) {
+            this(id, displayName, reputationScore, null);
+        }
     }
 
     public record TransactionListingDto(
