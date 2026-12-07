@@ -8,6 +8,7 @@ import type {
 } from './transactions/types';
 
 import type { OrderRoleFilter, OrderStatus } from './orders/types';
+import type { HelpCategoryId } from './help/helpContent';
 
 export type RootStack = {
   Listings: undefined;
@@ -19,6 +20,7 @@ export type RootStack = {
   EditListing: { id: string };
   Profile: undefined;
   Settings: undefined;
+  HelpCenter: { initialTab?: 'faq' | 'support'; initialCategory?: HelpCategoryId } | undefined;
   InventoryList: undefined;
   InventoryDetail: { id: string };
   InventoryForm: { mode: 'create' | 'edit'; id?: string; item?: InventoryItem };
