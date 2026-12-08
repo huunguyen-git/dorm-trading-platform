@@ -1,6 +1,7 @@
 package com.dormtrading.catalog.discovery;
 
 import com.dormtrading.catalog.ListingValidation;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,8 +39,8 @@ public class SearchLogService {
             return;
         }
         try {
-            // Mã môn so khớp ILIKE ở DiscoveryService; chuẩn hóa về chữ thường để gom nhóm thống nhất.
-            db.update("INSERT INTO lich_su_tim_kiem(ma_mon_hoc) VALUES (?)", code.toLowerCase());
+            // Chuẩn hóa chữ thường để gom nhóm thống nhất; Locale.ROOT tránh 'I' thành 'ı' ở locale Thổ Nhĩ Kỳ.
+            db.update("INSERT INTO lich_su_tim_kiem(ma_mon_hoc) VALUES (?)", code.toLowerCase(Locale.ROOT));
         } catch (RuntimeException ex) {
             log.warn("Không ghi được lượt tìm kiếm cho mã môn {}", code, ex);
         }

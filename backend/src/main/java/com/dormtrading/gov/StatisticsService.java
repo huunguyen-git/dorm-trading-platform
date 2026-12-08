@@ -67,11 +67,16 @@ public class StatisticsService {
         }
         SemesterOption period = resolvePeriod(semester, from, to);
 
-        // FR-15: môn được xếp hạng theo giao dịch hoàn tất, rồi tin còn đang bán, rồi lượt tìm kiếm.
-        // Lượt tìm kiếm (lich_su_tim_kiem, ghi từ GET /api/v1/listings khi có lọc mã môn) là chỉ số phụ:
-        // dữ liệu chỉ bắt đầu có từ V20 nên không thể là khóa sắp xếp chính mà làm lệch bảng xếp hạng.
+        // FR-15: xếp hạng theo giao dịch hoàn tất, rồi tin đang bán, rồi lượt tìm kiếm (chỉ số phụ vì
+        // bảng log chỉ có dữ liệu từ khi migration tạo bảng).
+        // group_key gom theo mã môn nếu có, ngược lại theo tên môn, để tin không mã khác tên vẫn tách dòng;
+        // lower(trim(...)) để 'IT001' và 'it001' không thành hai dòng làm search_count bị nhân đôi.
         String sql = "WITH exchanged AS (" +
-                "  SELECT COALESCE(NULLIF(trim(t.ma_mon_hoc), ''), 'KHONG_MA') AS code, " +
+                "  SELECT CASE WHEN NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL" +
+                "              THEN 'c:' || lower(trim(t.ma_mon_hoc))" +
+                "              ELSE 'n:' || lower(trim(t.ten_mon_hoc)) END AS group_key, " +
+                "         NULLIF(lower(trim(t.ma_mon_hoc)), '') AS code, " +
+                "         max(trim(t.ma_mon_hoc)) AS display_code, " +
                 "         max(COALESCE(NULLIF(trim(t.ten_mon_hoc), ''), trim(t.ma_mon_hoc))) AS name, " +
                 "         count(DISTINCT gd.ma_giao_dich) AS exchanged_cnt " +
                 "  FROM giao_dichs gd " +
@@ -79,36 +84,42 @@ public class StatisticsService {
                 "  WHERE gd.trang_thai = 'HOAN_TAT' " +
                 "    AND gd.thoi_diem_hoan_tat >= ? AND gd.thoi_diem_hoan_tat < ? " +
                 "    AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL) " +
-                "  GROUP BY 1" +
+                "  GROUP BY 1, 2" +
                 "), listed AS (" +
-                "  SELECT COALESCE(NULLIF(trim(t.ma_mon_hoc), ''), 'KHONG_MA') AS code, " +
+                "  SELECT CASE WHEN NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL" +
+                "              THEN 'c:' || lower(trim(t.ma_mon_hoc))" +
+                "              ELSE 'n:' || lower(trim(t.ten_mon_hoc)) END AS group_key, " +
+                "         NULLIF(lower(trim(t.ma_mon_hoc)), '') AS code, " +
+                "         max(trim(t.ma_mon_hoc)) AS display_code, " +
                 "         max(COALESCE(NULLIF(trim(t.ten_mon_hoc), ''), trim(t.ma_mon_hoc))) AS name, " +
                 "         count(*) AS listing_cnt " +
                 "  FROM tin_dangs t " +
                 "  WHERE t.trang_thai = 'CONG_KHAI' " +
                 "    AND COALESCE(t.published_at, t.created_at) >= ? AND COALESCE(t.published_at, t.created_at) < ? " +
-                // FR-15 "tin dang ban" = con song o thoi diem hien tai (khop DiscoveryService), khong phai
-                // con ton tai den het hoc kỳ: tin P2-01 co expires_at = published_at + 30 ngay nen loc theo
-                // period.to() (hoc ky 3-5 thang) loai gan nhu moi tin dang hoat dong.
+                // "tin dang ban" = con song o thoi diem hien tai (khop DiscoveryService), khong phai con ton
+                // tai den het hoc ky: tin P2-01 het han sau 30 ngay nen loc theo period.to() loai gan het.
                 "    AND (t.expires_at IS NULL OR t.expires_at > ?) " +
                 "    AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL) " +
-                "  GROUP BY 1" +
+                "  GROUP BY 1, 2" +
                 "), searched AS (" +
                 "  SELECT lower(trim(ma_mon_hoc)) AS code, count(*) AS search_cnt " +
                 "  FROM lich_su_tim_kiem " +
                 "  WHERE thoi_diem >= ? AND thoi_diem < ? " +
                 "  GROUP BY 1" +
                 ") " +
-                "SELECT COALESCE(e.code, l.code, s.code) AS subject_code, " +
-                "       COALESCE(e.name, l.name, COALESCE(e.code, l.code, s.code)) AS subject_name, " +
+                // Cả hai cột join đều NOT NULL (group_key có tiền tố, searched.code đã lower): PostgreSQL
+                // không nhận IS NOT DISTINCT FROM trên cột nullable trong FULL JOIN, còn = NULL thì không khớp.
+                // display_code giữ cách viết gốc của mã môn để bảng vẫn hiện 'IT002'.
+                "SELECT COALESCE(e.display_code, l.display_code, s.code, 'KHONG_MA') AS subject_code, " +
+                "       COALESCE(e.name, l.name, e.code, l.code, s.code) AS subject_name, " +
                 "       COALESCE(e.exchanged_cnt, 0) AS exchanged_count, " +
                 "       COALESCE(l.listing_cnt, 0) AS active_listing_count, " +
                 "       COALESCE(s.search_cnt, 0) AS search_count " +
                 "FROM exchanged e " +
-                "FULL OUTER JOIN listed l ON l.code = e.code " +
-                "FULL OUTER JOIN searched s ON s.code = lower(COALESCE(e.code, l.code)) " +
+                "FULL OUTER JOIN listed l ON l.group_key = e.group_key " +
+                "FULL OUTER JOIN searched s ON s.code = COALESCE(e.code, l.code) " +
                 "ORDER BY exchanged_count DESC, active_listing_count DESC, search_count DESC, " +
-                "         lower(COALESCE(e.name, l.name, COALESCE(e.code, l.code, s.code))) ASC " +
+                "         lower(COALESCE(e.name, l.name, e.code, l.code, s.code)) ASC " +
                 "LIMIT ?";
 
         List<TopSubjectStat> items = db.query(sql, (rs, n) -> new TopSubjectStat(

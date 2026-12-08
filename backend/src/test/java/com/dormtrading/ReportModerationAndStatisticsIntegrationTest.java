@@ -386,6 +386,59 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void topSubjectsKeepsSubjectlessListingsSeparatePerName() {
+        // Tin không mã nhưng khác tên môn phải là hai dòng riêng, không gộp thành một dòng 'KHONG_MA'.
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        String nameA = "Mon khong ma A " + suffix;
+        String nameB = "Mon khong ma B " + suffix;
+        createListing(sellerId, "Tin khong ma A " + suffix, null, nameA, 7000, "BAN_LE");
+        createListing(sellerId, "Tin khong ma B " + suffix, null, nameB, 7000, "BAN_LE");
+
+        List<String> names = topSubjectItems().stream()
+                .filter(it -> "KHONG_MA".equals(it.get("subjectCode")))
+                .map(it -> String.valueOf(it.get("subjectName")))
+                .toList();
+        assertThat(names).contains(nameA, nameB);
+    }
+
+    @Test
+    void topSubjectsMergesCourseCodeCaseInsensitivelyWithoutDoublingSearches() {
+        // 'IT001' và 'it001' phải về một dòng, nếu không searchCount bị nhân đôi.
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        String upperCode = "CASE" + suffix.toUpperCase(Locale.ROOT);
+        String lowerCode = upperCode.toLowerCase(Locale.ROOT);
+        searchCodes.add(lowerCode);
+
+        createListing(sellerId, "Tin chu hoa " + suffix, upperCode, "Mon chu hoa " + suffix, 9000, "BAN_LE");
+        createListing(sellerId, "Tin chu thuong " + suffix, lowerCode, "Mon chu hoa " + suffix, 9000, "BAN_LE");
+
+        given().queryParam("courseCode", upperCode).when().get("/api/v1/listings").then().statusCode(200);
+        given().queryParam("courseCode", lowerCode).when().get("/api/v1/listings").then().statusCode(200);
+
+        List<Map<String, Object>> rows = topSubjectItems().stream()
+                .filter(it -> lowerCode.equalsIgnoreCase(String.valueOf(it.get("subjectCode"))))
+                .toList();
+        assertThat(rows).hasSize(1);
+        assertThat(((Number) rows.get(0).get("activeListingCount")).longValue()).isEqualTo(2L);
+        assertThat(((Number) rows.get(0).get("searchCount")).longValue()).isEqualTo(2L);
+    }
+
+    /** Yêu cầu limit=50 để không bị các dòng do test khác để lại trong container dùng chung đẩy ra ngoài. */
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> topSubjectItems() {
+        List<Map> raw = given().auth().oauth2(seniorToken)
+                .queryParam("limit", 50)
+                .when().get("/api/v1/admin/senior/statistics/top-subjects")
+                .then().statusCode(200)
+                .extract().jsonPath().getList("items", Map.class);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map row : raw) {
+            items.add((Map<String, Object>) row);
+        }
+        return items;
+    }
+
+    @Test
     void statisticsViolationCountCountsDistinctDecisionsNotReports() {
         String penaltyCode = "P306_VCN_" + UUID.randomUUID().toString().substring(0, 6);
         penalties.add(penaltyCode);
