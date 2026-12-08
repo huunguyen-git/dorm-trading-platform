@@ -749,6 +749,7 @@ export default function ChatScreen() {
                   onPress={() =>
                     navigation.navigate('ReservationRequest', {
                       listingId: reservableListingId,
+                      conversationId,
                       agreedPriceVnd: detail?.agreedPrice ?? undefined,
                     })
                   }

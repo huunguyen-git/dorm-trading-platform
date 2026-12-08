@@ -2149,6 +2149,7 @@ describe('P2-03 V12 Review Fixes: draft clientMessageId retry, double-tap refs, 
     fireEvent.press(reserveBtn);
     expect(mockNavigate).toHaveBeenCalledWith('ReservationRequest', {
       listingId: 'listing-1',
+      conversationId: 'conv-ux',
       agreedPriceVnd: 135000,
     });
   });

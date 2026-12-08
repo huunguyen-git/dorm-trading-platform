@@ -13,6 +13,8 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
 import CatalogImage from '../components/CatalogImage';
+import { useSession } from '../auth/session';
+import { fetchNegotiatedPrice } from '../chat/api';
 import { useDiscovery } from '../listings/discoveryStore';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { formatReputationSummary } from '../listings/types';
@@ -57,6 +59,9 @@ export default function ReservationRequestScreen() {
   const loadDetail = useDiscovery((s) => s.loadDetail);
   const createRequest = useOrders((s) => s.createRequest);
   const mutating = useOrders((s) => s.submitting);
+  const buyerId = useSession((state) =>
+    state.token && state.user?.roles.includes('MEMBER') ? state.user.id : null,
+  );
 
   const detail = selectedDetail?.id === listingId ? selectedDetail : null;
   const preview = detail ?? params?.listing ?? null;
@@ -70,15 +75,21 @@ export default function ReservationRequestScreen() {
     [],
   );
 
-  const locationTouchedRef = useRef(Boolean(params?.listing?.locationName));
-  const [meetingTimeText, setMeetingTimeText] = useState(() => timePresets[1].value);
-  const [meetingLocation, setMeetingLocation] = useState(
-    () => preview?.locationName ?? QUICK_MEETING_LOCATIONS[0],
-  );
+  const [meetingTimeText, setMeetingTimeText] = useState('');
+  const [meetingLocation, setMeetingLocation] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [timeError, setTimeError] = useState('');
+  const [priceCheck, setPriceCheck] = useState<{
+    key: string;
+    price: number | null;
+    failed: boolean;
+  } | null>(null);
+  const [priceRetry, setPriceRetry] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const submitInFlight = useRef(false);
+  const busy = submitting || mutating;
 
   useEffect(() => {
     if (listingId && (!selectedDetail || selectedDetail.id !== listingId)) {
@@ -86,29 +97,51 @@ export default function ReservationRequestScreen() {
     }
   }, [listingId, selectedDetail, loadDetail]);
 
-  useEffect(() => {
-    if (!locationTouchedRef.current && detail?.locationName) {
-      setMeetingLocation(detail.locationName);
-    }
-  }, [detail?.locationName]);
-
   const isListingFree = Boolean(preview && (preview.isFree || preview.priceVnd === 0));
+  const conversationId = params?.conversationId;
+  const priceKey =
+    buyerId && listingId && preview && !isListingFree
+      ? `${buyerId}:${listingId}:${conversationId ?? ''}`
+      : '';
+  const currentPriceCheck = priceKey && priceCheck?.key === priceKey ? priceCheck : null;
+  const priceLoading = Boolean(priceKey && !currentPriceCheck);
+  const priceFailed = Boolean(currentPriceCheck?.failed);
 
-  const appliedPriceVnd = useMemo(() => {
-    if (!preview) return null;
-    if (isListingFree) return 0;
-    if (typeof params?.agreedPriceVnd === 'number' && Number.isFinite(params.agreedPriceVnd)) {
-      return Math.round(params.agreedPriceVnd);
-    }
-    return preview.priceVnd;
-  }, [isListingFree, params?.agreedPriceVnd, preview]);
+  useEffect(() => {
+    if (!priceKey || !buyerId) return;
+    const controller = new AbortController();
+    void fetchNegotiatedPrice(listingId, buyerId, conversationId, controller.signal)
+      .then((price) => {
+        if (!controller.signal.aborted) {
+          setPriceCheck({ key: priceKey, price, failed: false });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPriceCheck({ key: priceKey, price: null, failed: true });
+        }
+      });
+    return () => controller.abort();
+  }, [priceKey, buyerId, listingId, conversationId, priceRetry]);
+
+  const retryPrice = () => {
+    setPriceCheck(null);
+    setPriceRetry((value) => value + 1);
+  };
+
+  const appliedPriceVnd =
+    !preview || priceLoading || priceFailed
+      ? null
+      : isListingFree
+        ? 0
+        : (priceKey ? currentPriceCheck?.price : params?.agreedPriceVnd) ?? preview.priceVnd;
 
   const isCombo = Boolean(preview?.isCombo || (detail && detail.items.length >= 2));
   const hasPriceDiff = Boolean(
     preview && appliedPriceVnd !== null && appliedPriceVnd !== preview.priceVnd,
   );
   const invalidPaidPriceError =
-    preview && !isListingFree && (appliedPriceVnd === null || appliedPriceVnd <= 0)
+    preview && !isListingFree && appliedPriceVnd !== null && appliedPriceVnd <= 0
       ? 'Tin có phí không thể đặt giá 0đ.'
       : '';
 
@@ -133,7 +166,11 @@ export default function ReservationRequestScreen() {
   }, [detail]);
 
   const isSubmitBlocked =
-    !preview || Boolean(unavailableReason) || Boolean(invalidPaidPriceError) || mutating;
+    !preview ||
+    appliedPriceVnd === null ||
+    Boolean(unavailableReason) ||
+    Boolean(invalidPaidPriceError) ||
+    busy;
   const shouldOfferSearchRedirect =
     Boolean(errorCode && LISTING_GONE_CODES.has(errorCode)) ||
     Boolean(detail && detail.status !== 'CONG_KHAI' && detail.status !== 'GIU_CHO');
@@ -145,7 +182,7 @@ export default function ReservationRequestScreen() {
     : null;
 
   const handleSubmit = async () => {
-    if (!preview || !listingId || mutating) return;
+    if (!preview || !listingId || isSubmitBlocked || submitInFlight.current) return;
     if (!isListingFree && (appliedPriceVnd === null || appliedPriceVnd <= 0)) {
       setError('Tin có phí không thể đặt giá 0đ.');
       return;
@@ -168,7 +205,18 @@ export default function ReservationRequestScreen() {
       }
     }
 
+    submitInFlight.current = true;
+    setSubmitting(true);
     try {
+      if (priceKey && buyerId) {
+        const latest = await fetchNegotiatedPrice(listingId, buyerId, conversationId);
+        if (useSession.getState().user?.id !== buyerId) return;
+        if ((latest ?? preview.priceVnd) !== appliedPriceVnd) {
+          setPriceCheck({ key: priceKey, price: latest, failed: false });
+          setError('Giá đã thay đổi. Hãy kiểm tra lại giá áp dụng trước khi gửi yêu cầu.');
+          return;
+        }
+      }
       const created = await createRequest({
         listingId,
         agreedPriceVnd: isListingFree ? 0 : appliedPriceVnd!,
@@ -186,7 +234,11 @@ export default function ReservationRequestScreen() {
         const parsed = extractApiError(err, 'Không thể gửi yêu cầu giữ chỗ. Vui lòng thử lại.');
         setError(parsed.message);
         setErrorCode(parsed.code ?? null);
+        if (parsed.code === 'RESERVATION_PRICE_CHANGED') retryPrice();
       }
+    } finally {
+      submitInFlight.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -263,6 +315,16 @@ export default function ReservationRequestScreen() {
                 actionLabel="Quay lại tìm kiếm"
                 actionTestID="reservation-back-to-listings"
                 onActionPress={() => navigation.navigate('Listings')}
+              />
+            ) : null}
+
+            {priceFailed ? (
+              <InlineBanner
+                testID="reservation-price-lookup-error"
+                tone="danger"
+                message="Không thể kiểm tra giá thỏa thuận. Hãy thử lại trước khi gửi yêu cầu."
+                actionLabel="Thử lại"
+                onActionPress={retryPrice}
               />
             ) : null}
 
@@ -403,16 +465,18 @@ export default function ReservationRequestScreen() {
                 return (
                   <Pressable
                     key={preset.label}
+                    disabled={busy}
                     onPress={() => {
                       setMeetingTimeText(preset.value);
                       setTimeError('');
                     }}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
+                    accessibilityState={{ selected: active, disabled: busy }}
                     style={({ pressed }) => [
                       styles.chip,
                       active && styles.chipActive,
-                      pressed && styles.pressed,
+                      busy && styles.disabledBtn,
+                      pressed && !busy && styles.pressed,
                     ]}
                   >
                     <Icon
@@ -440,7 +504,7 @@ export default function ReservationRequestScreen() {
               }}
               error={timeError}
               leadingIcon="calendar"
-              editable={!mutating}
+              editable={!busy}
             />
 
             <View style={styles.chipsRow}>
@@ -449,16 +513,15 @@ export default function ReservationRequestScreen() {
                 return (
                   <Pressable
                     key={loc}
-                    onPress={() => {
-                      locationTouchedRef.current = true;
-                      setMeetingLocation(loc);
-                    }}
+                    disabled={busy}
+                    onPress={() => setMeetingLocation(loc)}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
+                    accessibilityState={{ selected: active, disabled: busy }}
                     style={({ pressed }) => [
                       styles.chip,
                       active && styles.chipActive,
-                      pressed && styles.pressed,
+                      busy && styles.disabledBtn,
+                      pressed && !busy && styles.pressed,
                     ]}
                   >
                     <Icon
@@ -478,12 +541,9 @@ export default function ReservationRequestScreen() {
               placeholder="Ví dụ: Sảnh tòa A1 KTX Khu A"
               maxLength={255}
               value={meetingLocation}
-              onChangeText={(text) => {
-                locationTouchedRef.current = true;
-                setMeetingLocation(text);
-              }}
+              onChangeText={setMeetingLocation}
               leadingIcon="map-pin"
-              editable={!mutating}
+              editable={!busy}
             />
 
             <FormField
@@ -494,7 +554,7 @@ export default function ReservationRequestScreen() {
               maxLength={1000}
               value={note}
               onChangeText={setNote}
-              editable={!mutating}
+              editable={!busy}
             />
           </View>
         </ScrollView>
@@ -520,9 +580,14 @@ export default function ReservationRequestScreen() {
               testID="cancel-reservation-request"
               accessibilityRole="button"
               accessibilityLabel="Hủy bỏ"
-              disabled={mutating}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
               onPress={() => navigation.goBack()}
-              style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                busy && styles.disabledBtn,
+                pressed && !busy && styles.pressed,
+              ]}
             >
               <Text style={styles.secondaryBtnText}>Hủy bỏ</Text>
             </Pressable>
@@ -531,7 +596,7 @@ export default function ReservationRequestScreen() {
               testID="submit-reservation-request"
               accessibilityRole="button"
               accessibilityLabel="Xác nhận gửi yêu cầu giữ chỗ"
-              accessibilityState={{ disabled: isSubmitBlocked, busy: mutating }}
+              accessibilityState={{ disabled: isSubmitBlocked, busy }}
               disabled={isSubmitBlocked}
               onPress={() => void handleSubmit()}
               style={({ pressed }) => [
@@ -540,13 +605,13 @@ export default function ReservationRequestScreen() {
                 pressed && !isSubmitBlocked && styles.primaryBtnPressed,
               ]}
             >
-              {mutating ? (
+              {busy ? (
                 <ActivityIndicator size="small" color={component.button.primaryFg} />
               ) : (
                 <Icon name="send" size={16} color={component.button.primaryFg} />
               )}
               <Text style={styles.primaryBtnText}>
-                {mutating ? 'Đang gửi…' : 'Gửi yêu cầu giữ chỗ'}
+                {busy ? 'Đang gửi…' : priceLoading ? 'Đang kiểm tra giá…' : 'Gửi yêu cầu giữ chỗ'}
               </Text>
             </Pressable>
           </View>

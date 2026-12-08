@@ -30,6 +30,7 @@ export type RootStack = {
     listingId: string;
     listing?: ListingSummary;
     agreedPriceVnd?: number;
+    conversationId?: string;
   };
   Orders:
     | {

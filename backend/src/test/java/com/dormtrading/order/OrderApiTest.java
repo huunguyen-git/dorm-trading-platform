@@ -137,6 +137,43 @@ class OrderApiTest extends BaseIntegrationTest {
     }
 
     @Test
+    void reservationUsesOnlyTheBuyersAcceptedChatPrice() {
+        MemberAccount seller = createActiveMember("Seller");
+        MemberAccount buyer = createActiveMember("Buyer");
+        MemberAccount otherBuyer = createActiveMember("Other buyer");
+        UUID item = createItem(seller.token(), "Nồi cơm điện");
+        UUID listing = publishListing(seller.token(), "Nồi cơm điện", 210000, List.of(item));
+
+        String conversation = given().auth().oauth2(buyer.token()).contentType(ContentType.JSON)
+                .body(Map.of("listingId", listing))
+                .post("/api/v1/conversations").then().statusCode(201).extract().path("id");
+        String offer = given().auth().oauth2(buyer.token()).contentType(ContentType.JSON)
+                .body(Map.of("offeredPrice", 180000))
+                .post("/api/v1/conversations/{id}/offers", conversation).then()
+                .statusCode(201).extract().path("pendingOfferId");
+        given().auth().oauth2(seller.token()).contentType(ContentType.JSON)
+                .body(Map.of("action", "ACCEPT"))
+                .post("/api/v1/conversations/{id}/offers/{offer}/respond", conversation, offer).then()
+                .statusCode(200).body("agreedPrice", equalTo(180000));
+
+        given().auth().oauth2(buyer.token()).contentType(ContentType.JSON)
+                .body(Map.of("listingId", listing, "agreedPriceVnd", 210000))
+                .post("/api/v1/orders").then().statusCode(409)
+                .body("code", equalTo("RESERVATION_PRICE_CHANGED"));
+
+        given().auth().oauth2(buyer.token()).contentType(ContentType.JSON)
+                .body(Map.of("listingId", listing))
+                .post("/api/v1/orders").then().statusCode(201)
+                .body("agreedPriceVnd", equalTo(180000), "status", equalTo("YEU_CAU"),
+                        "proposedMeetingTime", nullValue());
+
+        given().auth().oauth2(otherBuyer.token()).contentType(ContentType.JSON)
+                .body(Map.of("listingId", listing))
+                .post("/api/v1/orders").then().statusCode(201)
+                .body("agreedPriceVnd", equalTo(210000));
+    }
+
+    @Test
     void uc22AndUc23FullComboReservationLifecycleAndCrossListingBlocking() {
         MemberAccount seller = createActiveMember("Seller");
         MemberAccount buyer1 = createActiveMember("BuyerOne");
