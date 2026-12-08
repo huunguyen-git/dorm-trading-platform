@@ -23,6 +23,7 @@ export interface PartySummary {
   id: string;
   displayName: string;
   reputationScore: number;
+  avatarUrl?: string | null;
 }
 
 export interface OrderListingSummary {

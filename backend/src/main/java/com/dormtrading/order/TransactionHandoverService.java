@@ -7,6 +7,7 @@ import com.dormtrading.catalog.media.MediaImageSanitizer;
 import com.dormtrading.catalog.media.MediaMagicBytes;
 import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AuthFailure;
+import com.dormtrading.iam.profile.AvatarUrlHelper;
 import com.dormtrading.order.dispute.DisputeService;
 import com.dormtrading.review.reputation.ReputationLedgerService;
 import java.io.IOException;
@@ -364,8 +365,8 @@ public class TransactionHandoverService {
                        ) AS has_pending_cancel,
                        t.tieu_de, t.gia_vnd, t.hinh_thuc, t.hinh_anh,
                        (SELECT COUNT(*)::int FROM tin_dang_do_vat tdv WHERE tdv.ma_tin = g.ma_tin) AS item_count,
-                       s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score,
-                       b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score
+                       s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score, s.avatar_updated_at AS seller_avatar_updated_at,
+                       b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score, b.avatar_updated_at AS buyer_avatar_updated_at
                 FROM giao_dichs g
                 JOIN tin_dangs t ON t.ma_tin = g.ma_tin
                 JOIN thanh_viens s ON s.user_id = g.nguoi_ban_id
@@ -386,11 +387,13 @@ public class TransactionHandoverService {
                             ? new TransactionDtos.CounterpartySummaryDto(
                                     buyerId,
                                     rs.getString("buyer_name"),
-                                    rs.getInt("buyer_score"))
+                                    rs.getInt("buyer_score"),
+                                    AvatarUrlHelper.format(buyerId, rs.getTimestamp("buyer_avatar_updated_at")))
                             : new TransactionDtos.CounterpartySummaryDto(
                                     sellerId,
                                     rs.getString("seller_name"),
-                                    rs.getInt("seller_score"));
+                                    rs.getInt("seller_score"),
+                                    AvatarUrlHelper.format(sellerId, rs.getTimestamp("seller_avatar_updated_at")));
 
                     List<String> images = extractTextArray(rs, "hinh_anh");
                     int listedPrice = rs.getInt("gia_vnd");
@@ -1685,8 +1688,8 @@ public class TransactionHandoverService {
                        g.thoi_diem_bat_dau_giao, g.thoi_diem_bao_giao, g.thoi_diem_hoan_tat,
                        g.thoi_diem_huy, g.updated_at, g.version,
                        t.tieu_de, t.gia_vnd, t.hinh_thuc, t.trang_thai AS listing_status, t.hinh_anh,
-                       s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score,
-                       b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score
+                       s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score, s.avatar_updated_at AS seller_avatar_updated_at,
+                       b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score, b.avatar_updated_at AS buyer_avatar_updated_at
                 FROM giao_dichs g
                 JOIN tin_dangs t ON t.ma_tin = g.ma_tin
                 JOIN thanh_viens s ON s.user_id = g.nguoi_ban_id
@@ -1704,9 +1707,11 @@ public class TransactionHandoverService {
                         rs.getObject("nguoi_ban_id", UUID.class),
                         rs.getString("seller_name"),
                         rs.getInt("seller_score"),
+                        AvatarUrlHelper.format(rs.getObject("nguoi_ban_id", UUID.class), rs.getTimestamp("seller_avatar_updated_at")),
                         rs.getObject("nguoi_mua_id", UUID.class),
                         rs.getString("buyer_name"),
                         rs.getInt("buyer_score"),
+                        AvatarUrlHelper.format(rs.getObject("nguoi_mua_id", UUID.class), rs.getTimestamp("buyer_avatar_updated_at")),
                         rs.getInt("gia_thoa_thuan"),
                         rs.getString("trang_thai"),
                         toInstant(rs.getTimestamp("thoi_gian_hen")),
@@ -1783,12 +1788,14 @@ public class TransactionHandoverService {
         TransactionDtos.CounterpartySummaryDto sellerDto = new TransactionDtos.CounterpartySummaryDto(
                 row.sellerId(),
                 row.sellerName(),
-                row.sellerScore()
+                row.sellerScore(),
+                row.sellerAvatarUrl()
         );
         TransactionDtos.CounterpartySummaryDto buyerDto = new TransactionDtos.CounterpartySummaryDto(
                 row.buyerId(),
                 row.buyerName(),
-                row.buyerScore()
+                row.buyerScore(),
+                row.buyerAvatarUrl()
         );
         TransactionDtos.CounterpartySummaryDto counterparty = isSeller ? buyerDto : sellerDto;
 
@@ -2756,9 +2763,11 @@ public class TransactionHandoverService {
             UUID sellerId,
             String sellerName,
             int sellerScore,
+            String sellerAvatarUrl,
             UUID buyerId,
             String buyerName,
             int buyerScore,
+            String buyerAvatarUrl,
             int agreedPriceVnd,
             String status,
             Instant appointmentAt,

@@ -5,6 +5,7 @@ import com.dormtrading.catalog.ListingLifecycleHelper;
 import com.dormtrading.catalog.ListingValidation;
 import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AuthFailure;
+import com.dormtrading.iam.profile.AvatarUrlHelper;
 import com.dormtrading.review.ReviewDtos;
 import com.dormtrading.review.ReviewPolicy;
 import com.dormtrading.review.reputation.ReputationLedgerService;
@@ -1083,8 +1084,8 @@ public class OrderService {
                        g.thoi_diem_bao_giao, g.thoi_diem_hoan_tat, g.han_danh_gia_den, g.thoi_diem_huy, g.version,
                        t.tieu_de, t.gia_vnd, t.hinh_thuc, t.trang_thai AS listing_status, t.hinh_anh,
                        COALESCE(k.ten, t.khu_vuc) AS location_name,
-                       s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score,
-                       b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score,
+                       s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score, s.avatar_updated_at AS seller_avatar_updated_at,
+                       b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score, b.avatar_updated_at AS buyer_avatar_updated_at,
                        CASE
                            WHEN EXISTS (SELECT 1 FROM giao_dich_do_vat gdv WHERE gdv.ma_giao_dich = g.ma_giao_dich)
                            THEN (SELECT COUNT(*)::int FROM giao_dich_do_vat gdv WHERE gdv.ma_giao_dich = g.ma_giao_dich)
@@ -1147,12 +1148,14 @@ public class OrderService {
                             new OrderDtos.PartySummaryDto(
                                     rs.getObject("nguoi_ban_id", UUID.class),
                                     rs.getString("seller_name"),
-                                    rs.getInt("seller_score")
+                                    rs.getInt("seller_score"),
+                                    AvatarUrlHelper.format(rs.getObject("nguoi_ban_id", UUID.class), rs.getTimestamp("seller_avatar_updated_at"))
                             ),
                             new OrderDtos.PartySummaryDto(
                                     buyerIdRow,
                                     rs.getString("buyer_name"),
-                                    rs.getInt("buyer_score")
+                                    rs.getInt("buyer_score"),
+                                    AvatarUrlHelper.format(buyerIdRow, rs.getTimestamp("buyer_avatar_updated_at"))
                             ),
                             rs.getInt("gia_thoa_thuan"),
                             orderStatusRow,
@@ -1203,8 +1206,8 @@ public class OrderService {
                        g.thoi_diem_huy, g.updated_at, g.version,
                        t.tieu_de, t.gia_vnd, t.hinh_thuc, t.trang_thai AS listing_status, t.hinh_anh,
                        COALESCE(k.ten, t.khu_vuc) AS location_name,
-                       s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score,
-                       b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score
+                       s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score, s.avatar_updated_at AS seller_avatar_updated_at,
+                       b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score, b.avatar_updated_at AS buyer_avatar_updated_at
                 FROM giao_dichs g
                 JOIN tin_dangs t ON t.ma_tin = g.ma_tin
                 LEFT JOIN khu_vucs k ON k.ma_khu_vuc = t.ma_khu_vuc
@@ -1224,9 +1227,11 @@ public class OrderService {
                         rs.getObject("nguoi_ban_id", UUID.class),
                         rs.getString("seller_name"),
                         rs.getInt("seller_score"),
+                        AvatarUrlHelper.format(rs.getObject("nguoi_ban_id", UUID.class), rs.getTimestamp("seller_avatar_updated_at")),
                         rs.getObject("nguoi_mua_id", UUID.class),
                         rs.getString("buyer_name"),
                         rs.getInt("buyer_score"),
+                        AvatarUrlHelper.format(rs.getObject("nguoi_mua_id", UUID.class), rs.getTimestamp("buyer_avatar_updated_at")),
                         rs.getInt("gia_thoa_thuan"),
                         rs.getString("trang_thai"),
                         rs.getString("ghi_chu"),
@@ -1307,8 +1312,8 @@ public class OrderService {
                         row.listingImages().isEmpty() ? null : row.listingImages().getFirst(),
                         row.locationName()
                 ),
-                new OrderDtos.PartySummaryDto(row.sellerId(), row.sellerName(), row.sellerScore()),
-                new OrderDtos.PartySummaryDto(row.buyerId(), row.buyerName(), row.buyerScore()),
+                new OrderDtos.PartySummaryDto(row.sellerId(), row.sellerName(), row.sellerScore(), row.sellerAvatarUrl()),
+                new OrderDtos.PartySummaryDto(row.buyerId(), row.buyerName(), row.buyerScore(), row.buyerAvatarUrl()),
                 row.agreedPriceVnd(),
                 row.status(),
                 row.note(),
@@ -1447,9 +1452,11 @@ public class OrderService {
             UUID sellerId,
             String sellerName,
             int sellerScore,
+            String sellerAvatarUrl,
             UUID buyerId,
             String buyerName,
             int buyerScore,
+            String buyerAvatarUrl,
             int agreedPriceVnd,
             String status,
             String note,

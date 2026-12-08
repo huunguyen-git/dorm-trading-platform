@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useContext, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
   type TextInputFocusEvent,
   type TextInputProps,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { component, primitive, semantic } from '../theme';
 import { Icon, InlineBanner, type AppIconName, type InlineBannerTone } from './ui';
 
@@ -24,7 +25,7 @@ export const ui = StyleSheet.create({
   },
   content: {
     flexGrow: 1,
-    paddingBottom: primitive.space[8],
+    paddingHorizontal: semantic.spacing.pageX,
     gap: primitive.space[4],
   },
   card: {
@@ -34,24 +35,38 @@ export const ui = StyleSheet.create({
     backgroundColor: semantic.color.bgSurface,
     paddingHorizontal: semantic.spacing.pageX,
     paddingVertical: primitive.space[5],
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
+    borderRadius: primitive.radius.xl,
+    borderWidth: 1,
     borderColor: semantic.color.borderHairline,
+    ...primitive.elevation.thumb,
     gap: primitive.space[4],
   },
   heading: {
     width: '100%',
     maxWidth: 520,
     alignSelf: 'center',
-    paddingHorizontal: semantic.spacing.pageX,
-    paddingTop: primitive.space[5],
+    paddingHorizontal: primitive.space[1],
+    paddingTop: primitive.space[4],
     gap: primitive.space[1.5],
+  },
+  brandPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accentSoft,
+    borderWidth: 1,
+    borderColor: semantic.color.accentBorder,
+    marginBottom: primitive.space[1],
   },
   brand: {
     ...semantic.type.micro,
     color: semantic.color.accent,
     fontWeight: primitive.fontWeight.semibold,
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
   },
   caption: {
     ...semantic.type.caption,
@@ -61,17 +76,37 @@ export const ui = StyleSheet.create({
     color: semantic.color.textSecondary,
   },
   field: {
+    flex: 1,
+    height: component.input.minHeight - 4,
+    fontSize: primitive.fontSize.base,
+    color: semantic.color.textPrimary,
+    paddingVertical: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
+  fieldShell: {
+    height: component.input.minHeight,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: component.input.border,
     borderRadius: component.input.radius,
     paddingLeft: component.input.paddingLeft,
     paddingRight: component.input.paddingRight,
-    minHeight: component.input.minHeight,
-    paddingVertical: primitive.space[2.5],
-    fontSize: primitive.fontSize.base,
-    lineHeight: primitive.lineHeight.base,
-    color: semantic.color.textPrimary,
     backgroundColor: component.input.bg,
+  },
+  fieldShellMultiline: {
+    height: 'auto',
+    minHeight: 88,
+    justifyContent: 'flex-start',
+    paddingVertical: primitive.space[2.5],
+  },
+  fieldMultiline: {
+    height: undefined,
+    minHeight: 72,
+    lineHeight: primitive.lineHeight.base,
+    textAlignVertical: 'top',
   },
   button: {
     minHeight: component.button.minHeight,
@@ -125,6 +160,9 @@ export function AuthScreen({
   showBrand?: boolean;
   children: ReactNode;
 }) {
+  const insets = useContext(SafeAreaInsetsContext);
+  const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[8]);
+
   return (
     <KeyboardAvoidingView
       style={ui.page}
@@ -132,12 +170,17 @@ export function AuthScreen({
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
     >
       <ScrollView
-        contentContainerStyle={ui.content}
+        contentContainerStyle={[ui.content, { paddingBottom: bottomPad }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <View style={ui.heading}>
-          {showBrand ? <Text style={ui.brand}>Chợ KTX · ĐHQG-HCM</Text> : null}
+          {showBrand ? (
+            <View style={ui.brandPill}>
+              <Icon name="home" size={12} color={semantic.color.accent} />
+              <Text style={ui.brand}>CHỢ KTX · ĐHQG-HCM</Text>
+            </View>
+          ) : null}
           <Text accessibilityRole="header" style={styles.screenTitle}>
             {title}
           </Text>
@@ -152,14 +195,26 @@ export function AuthScreen({
 export function Field({
   label,
   hint,
+  leadingIcon,
+  clearable = false,
+  inputRef,
   style,
   onFocus,
   onBlur,
   accessibilityLabel,
   ...props
-}: TextInputProps & { label: string; hint?: string }) {
+}: TextInputProps & {
+  label: string;
+  hint?: string;
+  leadingIcon?: AppIconName;
+  clearable?: boolean;
+  inputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
+}) {
   const [focused, setFocused] = useState(false);
   const isDisabled = props.editable === false;
+  const hasRowAccessories = !props.multiline && (Boolean(leadingIcon) || clearable);
+  const showClear =
+    clearable && !isDisabled && typeof props.value === 'string' && props.value.length > 0;
 
   const handleFocus = (e: TextInputFocusEvent) => {
     setFocused(true);
@@ -174,20 +229,48 @@ export function Field({
   return (
     <View style={styles.fieldGroup}>
       <Text style={[ui.label, isDisabled && styles.labelDisabled]}>{label}</Text>
-      <TextInput
-        accessibilityLabel={accessibilityLabel ?? label}
-        placeholderTextColor={semantic.color.textSecondary}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
+      <View
         style={[
-          ui.field,
+          ui.fieldShell,
+          hasRowAccessories && styles.fieldShellRow,
+          props.multiline && ui.fieldShellMultiline,
           focused && !isDisabled && styles.fieldFocused,
           isDisabled && styles.fieldDisabledBox,
-          isDisabled && styles.inputTextDisabled,
-          style,
         ]}
-        {...props}
-      />
+      >
+        {leadingIcon && !props.multiline ? (
+          <Icon
+            name={leadingIcon}
+            size={17}
+            color={focused && !isDisabled ? semantic.color.accent : semantic.color.textSecondary}
+          />
+        ) : null}
+        <TextInput
+          ref={inputRef}
+          accessibilityLabel={accessibilityLabel ?? label}
+          placeholderTextColor={semantic.color.textSecondary}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          style={[
+            ui.field,
+            props.multiline && ui.fieldMultiline,
+            isDisabled && styles.inputTextDisabled,
+            style,
+          ]}
+          {...props}
+        />
+        {showClear ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Xóa nội dung"
+            hitSlop={6}
+            onPress={() => props.onChangeText?.('')}
+            style={({ pressed }) => [styles.eyeButton, pressed && styles.pressed]}
+          >
+            <Icon name="x" size={16} color={semantic.color.textSecondary} />
+          </Pressable>
+        ) : null}
+      </View>
       {hint ? <Text style={styles.hintText}>{hint}</Text> : null}
     </View>
   );
@@ -195,12 +278,18 @@ export function Field({
 
 export function PasswordField({
   label,
+  leadingIcon,
+  inputRef,
   onFocus,
   onBlur,
   accessibilityLabel,
   style,
   ...props
-}: TextInputProps & { label: string }) {
+}: TextInputProps & {
+  label: string;
+  leadingIcon?: AppIconName;
+  inputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
+}) {
   const [show, setShow] = useState(false);
   const [focused, setFocused] = useState(false);
   const isDisabled = props.editable === false;
@@ -225,7 +314,15 @@ export function PasswordField({
           isDisabled && styles.fieldDisabledBox,
         ]}
       >
+        {leadingIcon ? (
+          <Icon
+            name={leadingIcon}
+            size={17}
+            color={focused && !isDisabled ? semantic.color.accent : semantic.color.textSecondary}
+          />
+        ) : null}
         <TextInput
+          ref={inputRef}
           accessibilityLabel={accessibilityLabel ?? label}
           placeholderTextColor={semantic.color.textSecondary}
           secureTextEntry={!show}
@@ -368,38 +465,47 @@ export function Steps({ current, labels }: { current: number; labels: string[] }
         const isDone = index < current;
 
         return (
-          <View key={label} style={styles.stepItem}>
-            <View
-              style={[
-                styles.stepDot,
-                isActive && styles.stepDotActive,
-                isDone && styles.stepDotDone,
-              ]}
-            >
-              {isDone ? (
-                <Icon name="check" size={12} color={semantic.color.textInverse} />
-              ) : (
-                <Text
-                  style={[
-                    styles.stepNum,
-                    isActive && styles.stepNumActive,
-                  ]}
-                >
-                  {index + 1}
-                </Text>
-              )}
+          <Fragment key={label}>
+            {index > 0 ? (
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.stepConnector, isDone || isActive ? styles.stepConnectorActive : null]}
+              />
+            ) : null}
+            <View style={styles.stepItem}>
+              <View
+                style={[
+                  styles.stepDot,
+                  isActive && styles.stepDotActive,
+                  isDone && styles.stepDotDone,
+                ]}
+              >
+                {isDone ? (
+                  <Icon name="check" size={12} color={semantic.color.textInverse} />
+                ) : (
+                  <Text
+                    style={[
+                      styles.stepNum,
+                      isActive && styles.stepNumActive,
+                    ]}
+                  >
+                    {index + 1}
+                  </Text>
+                )}
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.stepLabel,
+                  isActive && styles.stepLabelActive,
+                  isDone && styles.stepLabelDone,
+                ]}
+              >
+                {label}
+              </Text>
             </View>
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.stepLabel,
-                isActive && styles.stepLabelActive,
-                isDone && styles.stepLabelDone,
-              ]}
-            >
-              {label}
-            </Text>
-          </View>
+          </Fragment>
         );
       })}
     </View>
@@ -412,6 +518,11 @@ const styles = StyleSheet.create({
   },
   fieldGroup: {
     gap: primitive.space[1.5],
+  },
+  fieldShellRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
   },
   labelDisabled: {
     opacity: primitive.opacity.disabled,
@@ -433,7 +544,7 @@ const styles = StyleSheet.create({
   passwordShell: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: component.input.minHeight,
+    height: component.input.minHeight,
     borderRadius: component.input.radius,
     borderWidth: 1,
     borderColor: component.input.border,
@@ -444,10 +555,14 @@ const styles = StyleSheet.create({
   },
   passwordInput: {
     flex: 1,
+    height: component.input.minHeight - 4,
     fontSize: primitive.fontSize.base,
-    lineHeight: primitive.lineHeight.base,
     color: semantic.color.textPrimary,
-    paddingVertical: primitive.space[2.5],
+    paddingVertical: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
   },
   eyeButton: {
     width: 34,
@@ -479,10 +594,18 @@ const styles = StyleSheet.create({
   },
   stepsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: primitive.space[3],
-    paddingBottom: primitive.space[1],
+    gap: primitive.space[2],
+    paddingBottom: primitive.space[1.5],
+  },
+  stepConnector: {
+    flex: 1,
+    height: 1.5,
+    minWidth: 12,
+    backgroundColor: semantic.color.borderHairline,
+  },
+  stepConnectorActive: {
+    backgroundColor: semantic.color.accentBorder,
   },
   stepItem: {
     flexDirection: 'row',

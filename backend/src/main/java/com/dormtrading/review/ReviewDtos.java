@@ -158,8 +158,23 @@ public final class ReviewDtos {
             boolean edited,
             Instant publishedAt,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String buyerAvatarUrl
     ) {
+        public PublicSellerReviewItemDto(
+                UUID id,
+                UUID listingId,
+                String listingTitle,
+                String buyerDisplayName,
+                int rating,
+                String comment,
+                boolean edited,
+                Instant publishedAt,
+                Instant createdAt,
+                Instant updatedAt
+        ) {
+            this(id, listingId, listingTitle, buyerDisplayName, rating, comment, edited, publishedAt, createdAt, updatedAt, null);
+        }
     }
 
     public record SellerReviewsResponse(
