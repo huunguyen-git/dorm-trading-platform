@@ -1,10 +1,11 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import {
@@ -40,6 +41,11 @@ export interface InventoryPickerSectionProps {
   preselectedItemId?: string;
   currentListingItemIds?: string[];
   currentListingCountsTowardLinked?: boolean;
+  /**
+   * Tín hiệu từ form cha để tải lại danh sách đồ tại chỗ (form cha vuốt để làm
+   * mới). Mỗi lần giá trị tăng thì gọi lại API — không remount, không mất lựa chọn.
+   */
+  refreshKey?: number;
   onNavigateToInventoryCreate: () => void;
 }
 
@@ -72,6 +78,14 @@ const MODE_OPTIONS: Array<{
   { value: 'combo', label: 'Combo (≥2 món)', testID: 'listing-mode-combo' },
 ];
 
+/**
+ * Lỗi #25: kho đồ có thể lên tới hàng trăm món. Trước đây picker render toàn
+ * bộ danh sách ngay trong `ScrollView` của form nên mỗi lần gõ phím đều phải
+ * dựng lại hàng trăm dòng kèm ảnh. Nay chỉ dựng một trang, phần còn lại mở dần
+ * bằng nút "Xem thêm" để số dòng đang mount luôn có trần.
+ */
+const PICKER_PAGE_SIZE = 6;
+
 function useOptionalNavigation(): NavigationProp<ParamListBase> | null {
   try {
     return useNavigation<NavigationProp<ParamListBase>>();
@@ -90,6 +104,7 @@ export default function InventoryPickerSection({
   preselectedItemId,
   currentListingItemIds,
   currentListingCountsTowardLinked = true,
+  refreshKey = 0,
   onNavigateToInventoryCreate,
 }: InventoryPickerSectionProps) {
   const navigation = useOptionalNavigation();
@@ -97,6 +112,8 @@ export default function InventoryPickerSection({
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  // Ô tìm kiếm lọc theo tên đồ vật (lỗi #11).
+  const [search, setSearch] = useState('');
   const appliedPreselectRef = useRef<string | null>(null);
   const loadingRef = useRef(false);
 
@@ -126,6 +143,17 @@ export default function InventoryPickerSection({
   useEffect(() => {
     void loadInventory();
   }, [loadInventory]);
+
+  /* Nút "Làm mới" ở form cha tăng `refreshKey`; bỏ qua nhịp mount đầu vì
+     `loadInventory` phía trên đã tải rồi, tránh gọi API hai lần. */
+  const appliedRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey === appliedRefreshKeyRef.current) return;
+    appliedRefreshKeyRef.current = refreshKey;
+    if (!loadingRef.current) {
+      void loadInventory();
+    }
+  }, [refreshKey, loadInventory]);
 
   useEffect(() => {
     if (typeof navigation?.addListener !== 'function') return;
@@ -179,7 +207,14 @@ export default function InventoryPickerSection({
     if (item.trangThai !== 'KHA_DUNG') return;
 
     if (mode === 'single') {
-      onChangeSelectedItemIds([item.id]);
+      const previous = selectedItemIds[0];
+      if (!previous) {
+        onChangeSelectedItemIds([item.id]);
+        return;
+      }
+      // Đang có 1 món khác: tự chuyển sang Combo và giữ cả 2 món (lỗi #13).
+      onChangeSelectedItemIds([previous, item.id]);
+      onChangeMode('combo');
       return;
     }
 
@@ -190,13 +225,166 @@ export default function InventoryPickerSection({
     }
   };
 
+  /**
+   * Lỗi #5: bỏ dấu tiếng Việt trước khi so khớp để gõ "Gia" vẫn ra "Giá".
+   * `normalize('NFD')` tách dấu thành ký tự tổ hợp, xoá dải U+0300–U+036F,
+   * sau đó xử lý riêng chữ đ/Đ (không tách được bằng NFD).
+   */
+  const foldDiacritics = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase();
+
+  const normalizedQuery = foldDiacritics(search.trim());
+  const searchedItems = useMemo(
+    () =>
+      normalizedQuery
+        ? items.filter((item) => foldDiacritics(item.ten).includes(normalizedQuery))
+        : items,
+    [items, normalizedQuery],
+  );
+  // Gom món không chọn được xuống cuối danh sách dưới nhãn riêng (lỗi #12).
+  const selectableItems = searchedItems.filter((item) => item.trangThai === 'KHA_DUNG');
+  const unavailableItems = searchedItems.filter((item) => item.trangThai !== 'KHA_DUNG');
+
+  // Lỗi #25: chỉ dựng một trang món khả dụng; đổi từ khóa hoặc tải lại kho thì
+  // quay về trang đầu để không giữ trạng thái mở rộng của danh sách cũ.
+  const [visibleCount, setVisibleCount] = useState(PICKER_PAGE_SIZE);
+  useEffect(() => {
+    setVisibleCount(PICKER_PAGE_SIZE);
+  }, [normalizedQuery, items]);
+  const visibleSelectableItems = selectableItems.slice(0, visibleCount);
+  const remainingSelectableCount = selectableItems.length - visibleSelectableItems.length;
+
   const availableCount = items.filter((item) => item.trangThai === 'KHA_DUNG').length;
+  /** Audit #11: tình trạng dài bị cắt 2 dòng, mở rộng được tại chỗ. */
+  const [expandedConditionIds, setExpandedConditionIds] = useState<string[]>([]);
+  const toggleCondition = (id: string) =>
+    setExpandedConditionIds((prev) =>
+      prev.includes(id) ? prev.filter((entry) => entry !== id) : [...prev, id],
+    );
   const selectionSummary =
     selectedItemIds.length === 0
       ? 'Chưa chọn đồ vật'
       : selectedItemIds.length >= 2 || mode === 'combo'
         ? `Đã chọn ${selectedItemIds.length} món · Combo`
         : 'Đã chọn 1 món · Tin đơn';
+
+  const renderItemRow = (item: InventoryItem, index: number) => {
+    const statusMeta = ITEM_STATUS_META[item.trangThai] ?? ITEM_STATUS_META.KHA_DUNG;
+    const isSelected = selectedItemIds.includes(item.id);
+    const isUnavailable = item.trangThai !== 'KHA_DUNG';
+    const canToggle = !disabled && (!isUnavailable || isSelected);
+    const thumb = item.hinhAnh[0];
+
+    const isInCurrentListing = Boolean(currentListingItemIds?.includes(item.id));
+    const otherLinkedCount =
+      isInCurrentListing && currentListingCountsTowardLinked
+        ? Math.max(0, item.linkedListingCount - 1)
+        : item.linkedListingCount;
+    const sharedLinkLabel = isInCurrentListing
+      ? otherLinkedCount > 0
+        ? `Đang gắn tin này và ${otherLinkedCount} tin khác`
+        : 'Đang gắn tin này'
+      : item.linkedListingCount > 0
+        ? `Đang gắn ${item.linkedListingCount} tin khác`
+        : null;
+
+    return (
+      <Fragment key={item.id}>
+        {index > 0 ? <HairlineDivider insetLeft={36} /> : null}
+        <Pressable
+          testID={`inventory-picker-item-${item.id}`}
+          accessibilityRole="checkbox"
+          accessibilityLabel={item.ten}
+          accessibilityState={{ checked: isSelected, disabled: !canToggle }}
+          disabled={!canToggle}
+          onPress={() => handleToggleItem(item)}
+          style={({ pressed }) => [
+            styles.itemRow,
+            isSelected && !isUnavailable && styles.itemRowSelected,
+            isSelected && isUnavailable && styles.itemRowConflict,
+            !canToggle && styles.itemRowDisabled,
+            pressed && canToggle && styles.itemRowPressed,
+          ]}
+        >
+          <View
+            style={[
+              styles.checkboxBox,
+              isSelected && !isUnavailable && styles.checkboxChecked,
+              isSelected && isUnavailable && styles.checkboxConflict,
+              !canToggle && styles.checkboxDisabled,
+            ]}
+          >
+            {isSelected ? <Icon name="check" size={14} color={semantic.color.textInverse} /> : null}
+          </View>
+
+          {thumb ? (
+            <Image
+              source={buildMediaImageSource(thumb, token)}
+              style={styles.thumb}
+              resizeMode="cover"
+              accessibilityLabel={item.ten}
+            />
+          ) : (
+            <View style={styles.thumbPlaceholder}>
+              <Icon name="package" size={18} color={semantic.color.textSecondary} />
+            </View>
+          )}
+
+          <View style={styles.itemBody}>
+            <View style={styles.itemTopRow}>
+              <Text style={styles.itemName} numberOfLines={1}>
+                {item.ten}
+              </Text>
+              <StatusIndicator label={statusMeta.label} tone={statusMeta.tone} variant="dot" />
+            </View>
+
+            <Text
+              style={styles.itemCondition}
+              numberOfLines={expandedConditionIds.includes(item.id) ? undefined : 2}
+              testID={`inventory-picker-condition-${item.id}`}
+            >
+              {item.tinhTrang}
+            </Text>
+
+            {/* Audit #11: tình trạng bị cắt 2 dòng thì có nút mở rộng tại chỗ. */}
+            {item.tinhTrang.length > 48 ? (
+              <Pressable
+                testID={`inventory-picker-condition-toggle-${item.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  expandedConditionIds.includes(item.id) ? 'Thu gọn tình trạng' : 'Xem đầy đủ tình trạng'
+                }
+                onPress={() => toggleCondition(item.id)}
+                hitSlop={8}
+              >
+                <Text style={styles.conditionToggle}>
+                  {expandedConditionIds.includes(item.id) ? 'Thu gọn' : 'Xem thêm'}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {isUnavailable && isSelected ? (
+              <Text
+                style={styles.conflictHint}
+                testID={`inventory-picker-unselect-hint-${item.id}`}
+              >
+                Đồ vật không còn khả dụng — chạm để bỏ chọn
+              </Text>
+            ) : statusMeta.lockReason ? (
+              <Text style={styles.lockReason}>{statusMeta.lockReason}</Text>
+            ) : sharedLinkLabel ? (
+              <Text style={styles.sharedInfo}>{sharedLinkLabel}</Text>
+            ) : null}
+          </View>
+        </Pressable>
+      </Fragment>
+    );
+  };
 
   return (
     <View style={styles.container} testID="inventory-picker-section">
@@ -234,6 +422,36 @@ export default function InventoryPickerSection({
           testID="combo-mode-hint"
           message={`Chế độ Combo yêu cầu chọn ít nhất 2 đồ vật khả dụng (hiện đã chọn ${selectedItemIds.length}).`}
         />
+      ) : null}
+
+      {items.length > 0 ? (
+        <View style={styles.searchWrap}>
+          <Icon name="search" size={16} color={semantic.color.textSecondary} />
+          <TextInput
+            testID="inventory-picker-search"
+            accessibilityLabel="Tìm đồ vật trong kho"
+            placeholder="Tìm theo tên đồ vật..."
+            placeholderTextColor={semantic.color.textSecondary}
+            value={search}
+            onChangeText={setSearch}
+            autoCorrect={false}
+            autoCapitalize="none"
+            editable={!disabled}
+            style={styles.searchInput}
+          />
+          {search.length > 0 ? (
+            <Pressable
+              testID="inventory-picker-search-clear"
+              accessibilityRole="button"
+              accessibilityLabel="Xóa từ khóa tìm kiếm"
+              hitSlop={8}
+              onPress={() => setSearch('')}
+              style={({ pressed }) => [styles.searchClear, pressed && styles.searchClearPressed]}
+            >
+              <Icon name="x" size={14} color={semantic.color.textSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
 
       {loading ? (
@@ -281,103 +499,56 @@ export default function InventoryPickerSection({
             />
           ) : null}
 
-          {items.map((item, index) => {
-            const statusMeta = ITEM_STATUS_META[item.trangThai] ?? ITEM_STATUS_META.KHA_DUNG;
-            const isSelected = selectedItemIds.includes(item.id);
-            const isUnavailable = item.trangThai !== 'KHA_DUNG';
-            const canToggle = !disabled && (!isUnavailable || isSelected);
-            const thumb = item.hinhAnh[0];
+          {searchedItems.length === 0 ? (
+            <EmptyState
+              testID="inventory-picker-search-empty"
+              icon="search"
+              title="Không tìm thấy đồ vật phù hợp"
+              subtitle={`Không có đồ vật nào có tên chứa "${search.trim()}". Thử từ khóa khác hoặc xóa bộ lọc.`}
+              primaryActionLabel="Xóa từ khóa"
+              onPrimaryAction={() => setSearch('')}
+              primaryActionTestID="inventory-picker-search-reset"
+              style={styles.emptyStateFlush}
+            />
+          ) : null}
 
-            const isInCurrentListing = Boolean(currentListingItemIds?.includes(item.id));
-            const otherLinkedCount =
-              isInCurrentListing && currentListingCountsTowardLinked
-                ? Math.max(0, item.linkedListingCount - 1)
-                : item.linkedListingCount;
-            const sharedLinkLabel = isInCurrentListing
-              ? otherLinkedCount > 0
-                ? `Đang gắn tin này và ${otherLinkedCount} tin khác`
-                : 'Đang gắn tin này'
-              : item.linkedListingCount > 0
-                ? `Đang gắn ${item.linkedListingCount} tin khác`
-                : null;
+          {visibleSelectableItems.map(renderItemRow)}
 
-            return (
-              <Fragment key={item.id}>
-                {index > 0 ? <HairlineDivider insetLeft={36} /> : null}
-                <Pressable
-                  testID={`inventory-picker-item-${item.id}`}
-                  accessibilityRole="checkbox"
-                  accessibilityLabel={item.ten}
-                  accessibilityState={{ checked: isSelected, disabled: !canToggle }}
-                  disabled={!canToggle}
-                  onPress={() => handleToggleItem(item)}
-                  style={({ pressed }) => [
-                    styles.itemRow,
-                    isSelected && !isUnavailable && styles.itemRowSelected,
-                    isSelected && isUnavailable && styles.itemRowConflict,
-                    !canToggle && styles.itemRowDisabled,
-                    pressed && canToggle && styles.itemRowPressed,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.checkboxBox,
-                      isSelected && !isUnavailable && styles.checkboxChecked,
-                      isSelected && isUnavailable && styles.checkboxConflict,
-                      !canToggle && styles.checkboxDisabled,
-                    ]}
-                  >
-                    {isSelected ? (
-                      <Icon name="check" size={14} color={semantic.color.textInverse} />
-                    ) : null}
-                  </View>
+          {/*
+            Lỗi #6: không hiển thị đồ vật không chọn được nữa.
+            Ngoại lệ: đồ vật đã gắn sẵn vào tin (khi sửa tin) vẫn phải hiện để
+            người dùng còn bỏ chọn được.
+          */}
+          {unavailableItems
+            .filter((item) => selectedItemIds.includes(item.id))
+            .map((item, index) =>
+              renderItemRow(item, visibleSelectableItems.length + index),
+            )}
 
-                  {thumb ? (
-                    <Image
-                      source={buildMediaImageSource(thumb, token)}
-                      style={styles.thumb}
-                      resizeMode="cover"
-                      accessibilityLabel={item.ten}
-                    />
-                  ) : (
-                    <View style={styles.thumbPlaceholder}>
-                      <Icon name="package" size={18} color={semantic.color.textSecondary} />
-                    </View>
-                  )}
-
-                  <View style={styles.itemBody}>
-                    <View style={styles.itemTopRow}>
-                      <Text style={styles.itemName} numberOfLines={1}>
-                        {item.ten}
-                      </Text>
-                      <StatusIndicator
-                        label={statusMeta.label}
-                        tone={statusMeta.tone}
-                        variant="dot"
-                      />
-                    </View>
-
-                    <Text style={styles.itemCondition} numberOfLines={2}>
-                      {item.tinhTrang}
-                    </Text>
-
-                    {isUnavailable && isSelected ? (
-                      <Text
-                        style={styles.conflictHint}
-                        testID={`inventory-picker-unselect-hint-${item.id}`}
-                      >
-                        Đồ vật không còn khả dụng — chạm để bỏ chọn
-                      </Text>
-                    ) : statusMeta.lockReason ? (
-                      <Text style={styles.lockReason}>{statusMeta.lockReason}</Text>
-                    ) : sharedLinkLabel ? (
-                      <Text style={styles.sharedInfo}>{sharedLinkLabel}</Text>
-                    ) : null}
-                  </View>
-                </Pressable>
-              </Fragment>
-            );
-          })}
+          {/* Lỗi #25: phần còn lại của kho mở dần, không dựng sẵn toàn bộ. */}
+          {remainingSelectableCount > 0 ? (
+            <Pressable
+              testID="inventory-picker-show-more"
+              accessibilityRole="button"
+              accessibilityLabel={`Xem thêm ${Math.min(
+                remainingSelectableCount,
+                PICKER_PAGE_SIZE,
+              )} món khả dụng, còn ${remainingSelectableCount} món chưa hiển thị`}
+              onPress={() => setVisibleCount((prev) => prev + PICKER_PAGE_SIZE)}
+              style={({ pressed }) => [styles.showMore, pressed && styles.showMorePressed]}
+            >
+              <Text style={styles.showMoreText}>
+                {`Xem thêm ${Math.min(remainingSelectableCount, PICKER_PAGE_SIZE)} món`}
+              </Text>
+              <Text style={styles.showMoreCount} testID="inventory-picker-visible-count">
+                {`Đang hiện ${visibleSelectableItems.length}/${selectableItems.length}`}
+              </Text>
+            </Pressable>
+          ) : selectableItems.length > PICKER_PAGE_SIZE ? (
+            <Text style={styles.showMoreCount} testID="inventory-picker-visible-count">
+              {`Đang hiện ${visibleSelectableItems.length}/${selectableItems.length}`}
+            </Text>
+          ) : null}
         </View>
       )}
 
@@ -421,6 +592,30 @@ const styles = StyleSheet.create({
   },
   caption: {
     ...semantic.type.caption,
+  },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
+    minHeight: 44,
+    paddingHorizontal: primitive.space[3],
+    borderRadius: primitive.radius.md,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: primitive.fontSize.base,
+    color: semantic.color.textPrimary,
+    paddingVertical: primitive.space[2],
+  },
+  searchClear: {
+    padding: primitive.space[1],
+    borderRadius: primitive.radius.full,
+  },
+  searchClearPressed: {
+    backgroundColor: semantic.color.bgSubtle,
   },
   loadingRow: {
     flexDirection: 'row',
@@ -512,6 +707,11 @@ const styles = StyleSheet.create({
   itemCondition: {
     ...semantic.type.caption,
   },
+  conditionToggle: {
+    ...semantic.type.micro,
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.semibold,
+  },
   conflictHint: {
     ...semantic.type.micro,
     color: semantic.color.danger,
@@ -524,5 +724,28 @@ const styles = StyleSheet.create({
   sharedInfo: {
     ...semantic.type.micro,
     color: semantic.color.textSecondary,
+  },
+  showMore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
+    minHeight: 44,
+    paddingHorizontal: primitive.space[1.5],
+    borderRadius: primitive.radius.md,
+  },
+  showMorePressed: {
+    backgroundColor: semantic.color.bgSubtle,
+  },
+  showMoreText: {
+    ...semantic.type.caption,
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  showMoreCount: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    paddingHorizontal: primitive.space[1.5],
+    paddingVertical: primitive.space[2],
   },
 });
