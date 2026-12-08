@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -9,9 +9,9 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
-import type { Nav } from '../navigation';
+import type { Nav, RootStack } from '../navigation';
 import { buildMediaImageSource } from '../api/client';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
@@ -48,6 +48,8 @@ const STATUS_TABS: UnderlineTabItem<ListingStatus | ''>[] = [
   { value: 'CHO_DUYET', label: 'Chờ duyệt', testID: 'filter-status-CHO_DUYET' },
   { value: 'HET_HAN', label: 'Hết hạn', testID: 'filter-status-HET_HAN' },
   { value: 'DA_RUT', label: 'Đã rút', testID: 'filter-status-DA_RUT' },
+  // Bổ sung trạng thái Đã kết thúc để lọc được tin đã bán xong (lỗi #24).
+  { value: 'KET_THUC', label: 'Đã kết thúc', testID: 'filter-status-KET_THUC' },
 ];
 
 const EDITABLE_STATUSES: ReadonlySet<ListingStatus> = new Set([
@@ -98,6 +100,7 @@ function formatExpiryMeta(item: ListingSummary): string {
 
 export default function MyListingsScreen() {
   const navigation = useNavigation<Nav>();
+  const route = useRoute<RouteProp<RootStack, 'MyListings'>>();
   const insets = useContext(SafeAreaInsetsContext);
   const token = useSession((state) => state.token);
   const user = useSession((state) => state.user);
@@ -147,6 +150,19 @@ export default function MyListingsScreen() {
       void loadMyListings({ status: statusFilterRef.current, page: 0 }).catch(() => {});
     }, [isActiveMember, loadMyListings, clearError]),
   );
+
+  // Hiển thị thông báo chuyển tiếp từ màn hình Đăng tin/Sửa tin (lỗi #7, #20).
+  // Tách khỏi useFocusEffect và dùng ref chống lặp: `navigation` từ hook không ổn định.
+  const routeFlash = route.params?.flash;
+  const appliedFlashRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!routeFlash || appliedFlashRef.current === routeFlash) return;
+    appliedFlashRef.current = routeFlash;
+    setActionSuccess(routeFlash);
+    if (typeof navigation.setParams === 'function') {
+      navigation.setParams({ flash: undefined });
+    }
+  }, [routeFlash, navigation]);
 
   const handleSelectFilter = (nextStatus: ListingStatus | '') => {
     setActionError('');
@@ -1132,14 +1148,17 @@ const styles = StyleSheet.create({
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    /* Lỗi #1: nút thao tác phải dính sát nhau, không đẩy "Tùy chọn" sang mép phải. */
+    justifyContent: 'flex-start',
     gap: primitive.space[2],
     paddingTop: primitive.space[1],
+    flexWrap: 'wrap',
   },
   primaryActionSlot: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: primitive.space[2],
+    flexWrap: 'wrap',
   },
   statusSelfStart: {
     alignSelf: 'flex-start',

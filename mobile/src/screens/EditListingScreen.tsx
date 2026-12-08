@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
 import { resolveUserRestriction, useSession } from '../auth/session';
@@ -126,6 +126,34 @@ export default function EditListingScreen() {
     };
   }, [clearError]);
 
+  // Lỗi #3: chặn thoát khi form còn thay đổi chưa lưu (đồng bộ với InventoryFormScreen).
+  const [dirty, setDirty] = useState(false);
+  const leavingRef = useRef(false);
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      if (leavingRef.current || !dirty || submitting) return;
+      event.preventDefault();
+      Alert.alert(
+        'Bỏ thay đổi?',
+        'Bạn đã nhập thông tin cho tin đăng này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.',
+        [
+          { text: 'Ở lại', style: 'cancel' },
+          {
+            text: 'Thoát',
+            style: 'destructive',
+            onPress: () => {
+              leavingRef.current = true;
+              clearError();
+              navigation.dispatch(event.data.action);
+            },
+          },
+        ],
+      );
+    });
+    return unsubscribe;
+  }, [navigation, dirty, submitting, clearError]);
+
   const isStatusReadOnly = Boolean(
     detail &&
       (NON_EDITABLE_STATUSES.has(detail.status) ||
@@ -159,6 +187,7 @@ export default function EditListingScreen() {
 
     try {
       await update(detail.id, payload);
+      leavingRef.current = true;
       if (typeof navigation.canGoBack === 'function' && navigation.canGoBack()) {
         navigation.goBack();
       } else {
@@ -294,11 +323,17 @@ export default function EditListingScreen() {
           </View>
         }
         onReloadConflict={() => void loadDetail({ incrementKey: true })}
+        onDirtyChange={setDirty}
+        // Làm mới hạn mức + danh mục/khu vực tại chỗ, không mất dữ liệu đang nhập (lỗi #22).
+        onRefreshData={async () => {
+          await Promise.all([loadQuota(), loadReferences(true)]);
+        }}
         onNavigateToInventoryCreate={() =>
           navigation.navigate('InventoryForm', { mode: 'create' })
         }
         onCancel={() => {
           clearError();
+          // Đi qua beforeRemove để vẫn hỏi xác nhận nếu form đang bẩn (lỗi #3).
           navigation.goBack();
         }}
         onSubmitEdit={handleSubmitEdit}

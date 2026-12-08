@@ -1,13 +1,26 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
+  type LayoutChangeEvent,
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import {
@@ -77,10 +90,14 @@ export interface ListingFormContentProps {
   conflictState?: ListingFormConflictState | null;
   headerSlot?: ReactNode;
   onReloadConflict?: () => void;
+  /** Làm mới hạn mức + danh mục/khu vực tại chỗ mà không mất dữ liệu form (lỗi #22). */
+  onRefreshData?: () => Promise<void> | void;
   onNavigateToInventoryCreate: () => void;
   onCancel: () => void;
   onSubmitCreate?: (payload: CreateListingPayload) => Promise<void>;
   onSubmitEdit?: (payload: UpdateListingPayload) => Promise<void>;
+  /** Báo cho màn hình cha biết form đã có thay đổi chưa lưu (lỗi #3). */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 type FieldErrors = Partial<
@@ -97,6 +114,29 @@ const ZONE_GROUP_LABELS: Record<LocationZoneGroup, string> = {
 };
 
 const ZONE_GROUP_ORDER: LocationZoneGroup[] = ['KTX', 'TRUONG', 'LAN_CAN'];
+
+/** Thứ tự cuộn tới ô lỗi đầu tiên theo bố cục form (lỗi #15). */
+const FIELD_ERROR_ORDER: (keyof FieldErrors)[] = [
+  'itemIds',
+  'title',
+  'condition',
+  'priceVnd',
+  'categoryId',
+  'description',
+  'images',
+  'location',
+];
+
+const FIELD_ERROR_SECTION: Record<keyof FieldErrors, string> = {
+  itemIds: 'items',
+  images: 'images',
+  title: 'details',
+  condition: 'details',
+  priceVnd: 'details',
+  categoryId: 'details',
+  description: 'details',
+  location: 'location',
+};
 
 // Mirrors backend InventoryService linked_count statuses (includes AN to protect moderation evidence)
 const COUNTED_LINKED_LISTING_STATUSES: ReadonlySet<ListingStatus> = new Set([
@@ -162,12 +202,98 @@ export default function ListingFormContent({
   conflictState,
   headerSlot,
   onReloadConflict,
+  onRefreshData,
   onNavigateToInventoryCreate,
   onCancel,
   onSubmitCreate,
   onSubmitEdit,
+  onDirtyChange,
 }: ListingFormContentProps) {
   const insets = useContext(SafeAreaInsetsContext);
+
+  /* Lỗi #2: `KeyboardAvoidingView` tính `frame.y` tương đối trong khung cha nên
+     luôn bằng 0, bỏ sót phần header nằm phía trên khung này. Vì vậy nó trừ thiếu
+     đúng bằng chiều cao header, làm thanh nút bị bàn phím che. Đo vị trí thật của
+     khung trong cửa sổ (dp, do hệ thống trả về) rồi truyền vào
+     `keyboardVerticalOffset` — không hardcode pixel, đổi máy/đổi header vẫn đúng. */
+  const shellRef = useRef<ComponentRef<typeof View> | null>(null);
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const [windowTopOffset, setWindowTopOffset] = useState(0);
+  /* Lỗi #2 (phần 2): khi bàn phím mở, thanh điều hướng hệ thống nằm SAU bàn phím
+     nên phần đệm `insets.bottom` của thanh nút trở thành khoảng trống chết. Theo
+     dõi trạng thái bàn phím để bỏ phần đệm đó — không hardcode số đo. */
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  /* Vị trí cuộn hiện tại, để cộng thêm đúng phần còn thiếu khi ô nhập bị thanh
+     nút che. */
+  const scrollOffsetRef = useRef(0);
+  /* Khối field đang focus (nhãn + ô nhập + dòng lỗi/trợ giúp). Đo riêng ô nhập sẽ
+     bỏ sót dòng lỗi nằm dưới nó — lỗi vẫn bị thanh nút che. */
+  const focusedFieldRef = useRef<ComponentRef<typeof View> | null>(null);
+
+  const measureWindowTopOffset = useCallback(() => {
+    shellRef.current?.measureInWindow((_x: number, y: number) => {
+      setWindowTopOffset((previous) => (Math.abs(previous - y) < 0.5 ? previous : y));
+    });
+  }, []);
+
+  /* Lỗi #2 (phần 3): Android chỉ cuộn "vừa đủ lọt" ô nhập vào khung cuộn, không
+     trừ phần thanh nút nằm dưới khung đó, nên đáy ô nhập luôn bị thanh nút che.
+     Đo trực tiếp ô đang focus và đáy khung cuộn (dp do hệ thống trả về), rồi
+     cuộn thêm đúng phần còn thiếu — không dùng pixel cố định nên đổi máy, đổi
+     kích thước chữ hay đổi header vẫn đúng. */
+  const realignFocusedInput = useCallback((animated: boolean) => {
+    const focused = focusedFieldRef.current ?? TextInput.State.currentlyFocusedInput();
+    const scroller = scrollViewRef.current;
+    if (!focused || !scroller) return;
+    scroller.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
+      const viewportBottom = sy + sh;
+      focused.measureInWindow((_fx: number, fy: number, _fw: number, fh: number) => {
+        const deficit = fy + fh + primitive.space[3] - viewportBottom;
+        if (deficit <= 0) return;
+        scroller.scrollTo({ y: scrollOffsetRef.current + deficit, animated });
+      });
+    });
+  }, []);
+
+  const handleFieldFocus = useCallback(
+    (_event: unknown, fieldNode?: ComponentRef<typeof View> | null) => {
+      focusedFieldRef.current = fieldNode ?? null;
+      requestAnimationFrame(() => realignFocusedInput(true));
+    },
+    [realignFocusedInput],
+  );
+
+  /* Android co giãn cửa sổ sau khi bàn phím đã hiện, nên đo ngay có thể vẫn ra
+     chiều cao cũ. Đo lại vài nhịp để chắc chắn rơi vào layout cuối cùng: nhịp
+     muộn nhất phải sau khi cửa sổ co xong (lần mở bàn phím đầu tiên thường chậm
+     hơn do IME vừa khởi động). `realignFocusedInput` tự bỏ qua khi đã đủ chỗ nên
+     đo thừa không gây cuộn thêm. */
+  const scheduleRealign = useCallback(() => {
+    requestAnimationFrame(() => realignFocusedInput(false));
+    setTimeout(() => realignFocusedInput(false), 120);
+    setTimeout(() => realignFocusedInput(false), 360);
+  }, [realignFocusedInput]);
+
+  /* Header là native nên chiều cao có thể đổi (banner, đổi kiểu header). Đo lại mỗi
+     lần bàn phím hiện để offset không bị cũ. */
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSubscription = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+      measureWindowTopOffset();
+      /* Chờ khung co lại theo bàn phím xong rồi mới cuộn, nếu không sẽ cuộn theo
+         chiều cao cũ và ô nhập vẫn dính sát thanh nút. */
+      scheduleRealign();
+    });
+    const hideSubscription = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [measureWindowTopOffset, scheduleRealign]);
   const initialItemIds = initialValues?.itemIds ?? [];
   const initialPrice = initialValues?.priceVnd;
   const initialIsFree =
@@ -195,7 +321,6 @@ export default function ListingFormContent({
   const [longitude, setLongitude] = useState<number | null>(initialValues?.longitude ?? null);
   const [description, setDescription] = useState(initialValues?.description ?? '');
   const [images, setImages] = useState<string[]>(initialValues?.images ?? []);
-  const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
   const [activeSubmitAction, setActiveSubmitAction] = useState<'PUBLISH' | 'DRAFT' | 'KEEP' | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -206,6 +331,49 @@ export default function ListingFormContent({
       setActiveSubmitAction(null);
     }
   }, [submitting]);
+
+  /**
+   * Lỗi #3: báo cho màn hình cha biết form đã "bẩn" để chặn thoát mà mất dữ liệu.
+   * So sánh trực tiếp với giá trị ban đầu thay vì bật cờ trong từng onChange.
+   */
+  useEffect(() => {
+    if (!onDirtyChange) return;
+    const baseItemIds = initialItemIds.join('|');
+    const baseImages = (initialValues?.images ?? []).join('|');
+    const basePrice =
+      initialPrice !== undefined && initialPrice !== null ? String(initialPrice) : '';
+    const isDirty =
+      selectedItemIds.join('|') !== baseItemIds ||
+      images.join('|') !== baseImages ||
+      title !== (initialValues?.title ?? '') ||
+      categoryId !== (initialValues?.categoryId ?? '') ||
+      courseCode !== (initialValues?.courseCode ?? '') ||
+      courseName !== (initialValues?.courseName ?? '') ||
+      author !== (initialValues?.author ?? '') ||
+      condition !== (initialValues?.condition ?? '') ||
+      priceInput !== basePrice ||
+      locationCode !== (initialValues?.locationCode ?? '') ||
+      locationText !== (initialValues?.locationText ?? '') ||
+      description !== (initialValues?.description ?? '');
+    onDirtyChange(isDirty);
+  }, [
+    onDirtyChange,
+    initialItemIds,
+    initialValues,
+    initialPrice,
+    selectedItemIds,
+    images,
+    title,
+    categoryId,
+    courseCode,
+    courseName,
+    author,
+    condition,
+    priceInput,
+    locationCode,
+    locationText,
+    description,
+  ]);
 
   useEffect(() => {
     if (submitError || conflictState) {
@@ -225,10 +393,13 @@ export default function ListingFormContent({
   );
 
   useEffect(() => {
+    // Mở khi chọn danh mục giáo trình, tự thu gọn khi đổi sang danh mục khác (lỗi #19).
     if (isTextbookSelected) {
       setTextbookExpanded(true);
+    } else if (!hasInitialTextbookData) {
+      setTextbookExpanded(false);
     }
-  }, [isTextbookSelected]);
+  }, [isTextbookSelected, hasInitialTextbookData]);
 
   const effectiveTree = useMemo<CategoryTreeNode[]>(() => {
     if (categoryTree.length > 0) return categoryTree;
@@ -267,7 +438,39 @@ export default function ListingFormContent({
   const inactiveEditQuotaExhausted =
     quotaExhausted && mode === 'edit' && (listingStatus === 'DA_RUT' || listingStatus === 'HET_HAN');
   const formDisabled = readOnly || submitting;
-  const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[3]);
+  /* Bàn phím đã che thanh điều hướng, giữ lại `insets.bottom` chỉ tạo khoảng trống
+     chết dưới hai nút (đo được ~45dp). Khi bàn phím mở chỉ cần lề theo thang khoảng
+     cách của theme. */
+  const bottomPad = keyboardVisible
+    ? primitive.space[3]
+    : Math.max(insets?.bottom ?? 0, primitive.space[3]);
+
+  const sectionOffsetsRef = useRef<Record<string, number>>({});
+  const fieldOffsetsRef = useRef<Record<string, number>>({});
+
+  const recordSectionOffset = (key: string) => (event: LayoutChangeEvent) => {
+    sectionOffsetsRef.current[key] = event.nativeEvent.layout.y;
+  };
+
+  const recordFieldOffset = (key: keyof FieldErrors) => (event: LayoutChangeEvent) => {
+    fieldOffsetsRef.current[key] = event.nativeEvent.layout.y;
+  };
+
+  /** Cuộn tới ô lỗi đầu tiên thay vì luôn nhảy về đầu trang (lỗi #15). */
+  const scrollToFirstError = (errors: FieldErrors) => {
+    const firstKey = FIELD_ERROR_ORDER.find((key) => Boolean(errors[key]));
+    if (!firstKey) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+    const sectionY = sectionOffsetsRef.current[FIELD_ERROR_SECTION[firstKey]];
+    if (sectionY === undefined) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+    const fieldY = fieldOffsetsRef.current[firstKey] ?? 0;
+    scrollViewRef.current?.scrollTo({ y: Math.max(0, sectionY + fieldY - 12), animated: true });
+  };
 
   const clearFieldError = (key: keyof FieldErrors) => {
     setFieldErrors((prev) => {
@@ -277,6 +480,27 @@ export default function ListingFormContent({
       return next;
     });
     setFormBannerError('');
+  };
+
+  const [refreshing, setRefreshing] = useState(false);
+  /* Lỗi #22 (sửa lại lần 2): người dùng muốn VUỐT ĐỂ LÀM MỚI, không phải bấm
+     nút. Vuốt xuống ở đỉnh form tải lại TOÀN BỘ dữ liệu tham chiếu — hạn mức,
+     danh mục/khu vực và cả kho đồ. Form không remount nên mọi thứ đã nhập vẫn
+     còn; `inventoryRefreshKey` là tín hiệu để `InventoryPickerSection` tự tải
+     lại danh sách đồ của chính nó. */
+  const [inventoryRefreshKey, setInventoryRefreshKey] = useState(0);
+
+  const handleRefreshData = async () => {
+    if (!onRefreshData || refreshing) return;
+    setRefreshing(true);
+    setInventoryRefreshKey((prev) => prev + 1);
+    try {
+      await onRefreshData();
+    } catch {
+      // Lỗi tải lại đã được xử lý ở store; giữ nguyên form đang nhập.
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const handleToggleFree = (nextValue: boolean) => {
@@ -381,7 +605,7 @@ export default function ListingFormContent({
             ? 'Vui lòng kiểm tra và hoàn thiện các trường còn thiếu trước khi lưu thay đổi.'
             : 'Vui lòng kiểm tra lại thông tin chưa hợp lệ trước khi lưu nháp.',
       );
-      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      scrollToFirstError(errors);
       return null;
     }
 
@@ -457,8 +681,11 @@ export default function ListingFormContent({
   const canPublishNow = !formDisabled && !imageUploading && !publishDisabledByQuota;
   const canSaveDraftOrKeep = !formDisabled && !imageUploading;
 
+  /**
+   * Lỗi #4: thứ tự bước trong "Mức độ hoàn thiện tin" phải khớp thứ tự các mục
+   * trên form (Đồ vật → Thông tin → Ảnh → Giá & Vị trí).
+   */
   const readinessSteps = [
-    { key: 'photos', label: 'Ảnh', done: images.length > 0 },
     {
       key: 'items',
       label: 'Đồ vật',
@@ -471,6 +698,7 @@ export default function ListingFormContent({
         title.trim() && condition.trim() && description.trim() && categoryId.trim(),
       ),
     },
+    { key: 'photos', label: 'Ảnh', done: images.length > 0 },
     {
       key: 'pricing',
       label: 'Giá & Vị trí',
@@ -493,10 +721,15 @@ export default function ListingFormContent({
   ];
 
   return (
+    <View style={styles.shell} ref={shellRef} onLayout={measureWindowTopOffset}>
     <KeyboardAvoidingView
       style={styles.shell}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      /* Lỗi #2: Android từng nhận `behavior=undefined` nên không né bàn phím, khiến
+         bàn phím che thanh nút và cắt đáy ô "Điểm hẹn chi tiết". Máy chạy
+         edge-to-edge nên `adjustResize` không co cửa sổ nữa — phải né thủ công
+         (`height` theo khuyến nghị RN), với offset đo được thay vì 0. */
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : windowTopOffset}
     >
       <ScrollView
         ref={scrollViewRef}
@@ -504,6 +737,31 @@ export default function ListingFormContent({
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        /* Lỗi #22: vuốt xuống ở đỉnh form để làm mới hạn mức + danh mục/khu vực
+           + kho đồ. Không remount form nên dữ liệu đang nhập được giữ nguyên. */
+        refreshControl={
+          onRefreshData ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefreshData}
+              colors={[semantic.color.accent]}
+              tintColor={semantic.color.accent}
+              progressBackgroundColor={semantic.color.bgSubtle}
+            />
+          ) : undefined
+        }
+        onScroll={(event) => {
+          scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+        }}
+        /* Khung cuộn co lại khi bàn phím mở; đo lại ngay tại lúc layout đổi để
+           không phụ thuộc thứ tự sự kiện bàn phím. Chỉ cần có field đang focus —
+           đọc `keyboardVisible` ở đây sẽ ra giá trị cũ ở nhịp co lại đầu tiên. */
+        onLayout={() => {
+          if (focusedFieldRef.current || TextInput.State.currentlyFocusedInput()) {
+            scheduleRealign();
+          }
+        }}
       >
         {headerSlot ? <View style={styles.headerSlotWrap}>{headerSlot}</View> : null}
 
@@ -651,24 +909,8 @@ export default function ListingFormContent({
           </>
         ) : null}
 
-        {/* Section 2: Photo-First Rail */}
-        <View style={styles.section}>
-          <ListingImageManager
-            images={images}
-            onChange={(nextImages) => {
-              clearFieldError('images');
-              setImages(nextImages);
-            }}
-            disabled={formDisabled}
-            error={fieldErrors.images}
-            onUploadingChange={setImageUploading}
-          />
-        </View>
-
-        <HairlineDivider />
-
-        {/* Section 3: Inventory Items */}
-        <View style={styles.section}>
+        {/* Section 2: Inventory Items (chọn món trước, ảnh sau — lỗi #10) */}
+        <View style={styles.section} onLayout={recordSectionOffset('items')}>
           <InventoryPickerSection
             selectedItemIds={selectedItemIds}
             onChangeSelectedItemIds={(ids) => {
@@ -690,35 +932,41 @@ export default function ListingFormContent({
                 : undefined
             }
             onNavigateToInventoryCreate={onNavigateToInventoryCreate}
+            refreshKey={inventoryRefreshKey}
           />
         </View>
 
         <HairlineDivider />
 
         {/* Section 4: Core Details */}
-        <View style={styles.section}>
+        <View style={styles.section} onLayout={recordSectionOffset('details')}>
           <SectionHeading title="Thông tin chi tiết" />
 
-          <FormField
-            label="Tiêu đề"
-            required
-            testID="listing-title-input"
-            placeholder="VD: Giáo trình Nhập môn CNPM SE100 hoặc Combo bàn + đèn học"
-            value={title}
-            onChangeText={(value) => {
-              clearFieldError('title');
-              setTitle(value);
-            }}
-            maxLength={255}
-            editable={!formDisabled}
-            helperText="Tiêu đề ngắn gọn, nêu rõ tên món đồ hoặc combo (tối đa 255 ký tự)."
-            error={fieldErrors.title}
-          />
+          <View onLayout={recordFieldOffset('title')}>
+            <FormField
+              label="Tiêu đề"
+              required
+              onFocus={handleFieldFocus}
+              testID="listing-title-input"
+              placeholder="VD: Giáo trình Nhập môn CNPM SE100 hoặc Combo bàn + đèn học"
+              value={title}
+              onChangeText={(value) => {
+                clearFieldError('title');
+                setTitle(value);
+              }}
+              maxLength={255}
+              showCounter
+              editable={!formDisabled}
+              helperText="Tiêu đề ngắn gọn, nêu rõ tên món đồ hoặc combo (tối đa 255 ký tự)."
+              error={fieldErrors.title}
+            />
+          </View>
 
           <View style={styles.subGroup}>
             <FormField
               label="Tình trạng"
               required
+              onFocus={handleFieldFocus}
               testID="listing-condition-input"
               placeholder="VD: Mới 95%, không ghi chú, còn đủ phụ kiện"
               value={condition}
@@ -775,30 +1023,35 @@ export default function ListingFormContent({
               disabled={formDisabled}
             />
 
-            <FormField
-              label="Giá bán"
-              required={!isFree}
-              suffix="đ"
-              testID="listing-price-input"
-              accessibilityLabel="Giá bán"
-              placeholder={isFree ? '0' : 'VD: 120000'}
-              keyboardType="numeric"
-              value={isFree ? '0' : priceInput}
-              onChangeText={(value) => {
-                clearFieldError('priceVnd');
-                setPriceInput(value);
-                if (value.trim() === '0') {
-                  setIsFree(true);
+            <View onLayout={recordFieldOffset('priceVnd')}>
+              <FormField
+                label="Giá bán"
+                required={!isFree}
+                suffix="đ"
+                onFocus={handleFieldFocus}
+                testID="listing-price-input"
+                accessibilityLabel="Giá bán"
+                placeholder={isFree ? '0' : 'VD: 120000'}
+                keyboardType="numeric"
+                value={isFree ? '0' : priceInput}
+                onChangeText={(value) => {
+                  clearFieldError('priceVnd');
+                  // Chỉ nhận ký tự số, tránh gõ chữ lọt vào ô (lỗi #16).
+                  const digitsOnly = value.replace(/[^\d]/g, '');
+                  setPriceInput(digitsOnly);
+                  if (digitsOnly === '0') {
+                    setIsFree(true);
+                  }
+                }}
+                editable={!formDisabled && !isFree}
+                helperText={
+                  !isFree && Number.isFinite(parsedPricePreview) && parsedPricePreview > 0
+                    ? `Hiển thị: ${formatVnd(parsedPricePreview)}`
+                    : undefined
                 }
-              }}
-              editable={!formDisabled && !isFree}
-              helperText={
-                !isFree && Number.isFinite(parsedPricePreview) && parsedPricePreview > 0
-                  ? `Hiển thị: ${formatVnd(parsedPricePreview)}`
-                  : undefined
-              }
-              error={fieldErrors.priceVnd}
-            />
+                error={fieldErrors.priceVnd}
+              />
+            </View>
 
             {!isFree && !formDisabled ? (
               <View style={styles.presetRow} testID="price-presets-row">
@@ -849,7 +1102,11 @@ export default function ListingFormContent({
           </View>
 
           {/* Category Selector */}
-          <View style={styles.subGroup} testID="listing-category-picker">
+          <View
+            style={styles.subGroup}
+            testID="listing-category-picker"
+            onLayout={recordFieldOffset('categoryId')}
+          >
             <View style={styles.fieldHeaderRow}>
               <View style={styles.fieldLabelWrap}>
                 <Text style={styles.fieldLabel}>Danh mục</Text>
@@ -948,7 +1205,8 @@ export default function ListingFormContent({
             ) : null}
           </View>
 
-          {/* Textbook Metadata (auto-expanded when textbook category selected) */}
+          {/* Textbook Metadata — chỉ là link phụ khi danh mục không phải giáo trình (lỗi #19) */}
+          {isTextbookSelected || hasInitialTextbookData || textbookExpanded ? (
           <View
             style={[
               styles.textbookPanel,
@@ -999,6 +1257,7 @@ export default function ListingFormContent({
                 </Text>
                 <FormField
                   label="Mã môn học"
+                  onFocus={handleFieldFocus}
                   testID="listing-course-code-input"
                   placeholder="VD: SE100, IT001, MA006"
                   autoCapitalize="characters"
@@ -1008,6 +1267,7 @@ export default function ListingFormContent({
                 />
                 <FormField
                   label="Tên môn học"
+                  onFocus={handleFieldFocus}
                   testID="listing-course-name-input"
                   placeholder="VD: Phương pháp phát triển phần mềm hướng đối tượng"
                   value={courseName}
@@ -1016,6 +1276,7 @@ export default function ListingFormContent({
                 />
                 <FormField
                   label="Tác giả"
+                  onFocus={handleFieldFocus}
                   testID="listing-author-input"
                   placeholder="VD: Nguyễn Văn A, Ian Sommerville"
                   value={author}
@@ -1025,30 +1286,64 @@ export default function ListingFormContent({
               </View>
             ) : null}
           </View>
+          ) : (
+            <Pressable
+              testID="add-textbook-link"
+              accessibilityRole="button"
+              onPress={() => setTextbookExpanded(true)}
+              style={styles.textbookLink}
+            >
+              <Icon name="book-open" size={16} color={semantic.color.textSecondary} />
+              <Text style={styles.textbookLinkText}>Thêm thông tin giáo trình (không bắt buộc)</Text>
+            </Pressable>
+          )}
 
           {/* Description */}
-          <FormField
-            label="Mô tả chi tiết"
-            required
-            multiline
-            numberOfLines={4}
-            testID="listing-description-input"
-            accessibilityLabel="Mô tả chi tiết"
-            placeholder="Mô tả rõ tình trạng, phụ kiện kèm theo, thời gian thuận tiện bàn giao..."
-            value={description}
-            onChangeText={(value) => {
-              clearFieldError('description');
-              setDescription(value);
+          <View onLayout={recordFieldOffset('description')}>
+            <FormField
+              label="Mô tả chi tiết"
+              required
+              multiline
+              numberOfLines={4}
+              onFocus={handleFieldFocus}
+              testID="listing-description-input"
+              accessibilityLabel="Mô tả chi tiết"
+              placeholder="Mô tả rõ tình trạng, phụ kiện kèm theo, thời gian thuận tiện bàn giao..."
+              value={description}
+              onChangeText={(value) => {
+                clearFieldError('description');
+                setDescription(value);
+              }}
+              editable={!formDisabled}
+              error={fieldErrors.description}
+            />
+          </View>
+        </View>
+
+        <HairlineDivider />
+
+        {/* Section 5: Real Photos (sau khi đã chọn đồ vật & thông tin — lỗi #10) */}
+        <View style={styles.section} onLayout={recordSectionOffset('images')}>
+          <ListingImageManager
+            images={images}
+            onChange={(nextImages) => {
+              clearFieldError('images');
+              setImages(nextImages);
             }}
-            editable={!formDisabled}
-            error={fieldErrors.description}
+            disabled={formDisabled}
+            error={fieldErrors.images}
+            onUploadingChange={setImageUploading}
           />
         </View>
 
         <HairlineDivider />
 
-        {/* Section 5: Meeting Location */}
-        <View style={styles.section} testID="listing-location-picker">
+        {/* Section 6: Meeting Location */}
+        <View
+          style={styles.section}
+          testID="listing-location-picker"
+          onLayout={recordSectionOffset('location')}
+        >
           <SectionHeading
             title="Khu vực giao nhận"
             subtitle="Chọn khu vực gần bạn để sinh viên dễ tìm và hẹn giao nhận."
@@ -1119,6 +1414,7 @@ export default function ListingFormContent({
             }}
             editable={!formDisabled}
             error={fieldErrors.location}
+            onFocus={handleFieldFocus}
           />
         </View>
       </ScrollView>
@@ -1263,6 +1559,7 @@ export default function ListingFormContent({
         )}
       </View>
     </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -1393,8 +1690,12 @@ const styles = StyleSheet.create({
     gap: primitive.space[1.5],
   },
   presetChip: {
-    paddingHorizontal: primitive.space[2.5],
-    paddingVertical: 5,
+    /* Lỗi #8: chip phải đủ cao để bấm trúng (trước đây chỉ ~26dp). */
+    minHeight: component.chip.height,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: primitive.space[3],
+    paddingVertical: primitive.space[1],
     borderRadius: primitive.radius.full,
     backgroundColor: semantic.color.bgSubtle,
     borderWidth: 1,
@@ -1541,6 +1842,17 @@ const styles = StyleSheet.create({
   },
   textbookFields: {
     gap: primitive.space[3],
+  },
+  textbookLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
+    minHeight: 44,
+    paddingHorizontal: primitive.space[1],
+  },
+  textbookLinkText: {
+    ...semantic.type.label,
+    color: semantic.color.textSecondary,
   },
   zoneGroupsWrap: {
     gap: primitive.space[3],

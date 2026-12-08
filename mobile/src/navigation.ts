@@ -16,7 +16,8 @@ export type RootStack = {
   AuthFlow: { mode: 'register' | 'verify' | 'reset' | 'change' };
   Listing: { id?: string; listing?: ListingSummary | Listing };
   CreateListing: { preselectedItemId?: string } | undefined;
-  MyListings: undefined;
+  /** `flash`: thông báo chuyển tiếp hiển thị ở màn hình đích (lỗi #7, #20). */
+  MyListings: { flash?: string } | undefined;
   EditListing: { id: string };
   Profile: undefined;
   Settings: undefined;

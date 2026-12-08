@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
 import { resolveUserRestriction, useSession } from '../auth/session';
@@ -47,6 +47,15 @@ export default function CreateListingScreen() {
 
   const [submitError, setSubmitError] = useState('');
   const [conflictState, setConflictState] = useState<ListingFormConflictState | null>(null);
+  /**
+   * Lỗi #7: trước đây màn hình này tự mount `Toast` rồi mới `replace()` sang MyListings.
+   * Trong lúc teardown, Fabric cố gắn lại view của ScrollView đã có parent khác
+   * (`addViewAt: The specified child already has a parent`) nên app crash ở release.
+   * Cách sửa: không tạo state/Toast nào trên màn hình đang bị thay thế, chuyển
+   * thông báo sang màn hình đích qua route param `flash`.
+   */
+  const [dirty, setDirty] = useState(false);
+  const leavingRef = useRef(false);
 
   useEffect(() => {
     if (!isActiveMember) return;
@@ -60,6 +69,31 @@ export default function CreateListingScreen() {
     };
   }, [clearError]);
 
+  // Lỗi #3: chặn thoát khi form còn thay đổi chưa lưu (đồng bộ với InventoryFormScreen).
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      if (leavingRef.current || !dirty || submitting) return;
+      event.preventDefault();
+      Alert.alert(
+        'Bỏ thay đổi?',
+        'Bạn đã nhập thông tin cho tin đăng này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.',
+        [
+          { text: 'Ở lại', style: 'cancel' },
+          {
+            text: 'Thoát',
+            style: 'destructive',
+            onPress: () => {
+              leavingRef.current = true;
+              clearError();
+              navigation.dispatch(event.data.action);
+            },
+          },
+        ],
+      );
+    });
+    return unsubscribe;
+  }, [navigation, dirty, submitting, clearError]);
+
   const handleSubmitCreate = async (payload: CreateListingPayload) => {
     if (!isActiveMember) {
       setSubmitError('Tài khoản chưa được phép đăng tin.');
@@ -71,10 +105,16 @@ export default function CreateListingScreen() {
 
     try {
       await create(payload);
+      // Tính thông báo trước khi ghi state, và không setState trên màn hình sắp bị thay thế (lỗi #7).
+      const flash =
+        payload.action === 'PUBLISH'
+          ? 'Đã đăng tin thành công! Tin đang hiển thị công khai trên sàn.'
+          : 'Đã lưu tin nháp thành công!';
+      leavingRef.current = true;
       if (typeof navigation.replace === 'function') {
-        navigation.replace('MyListings');
+        navigation.replace('MyListings', { flash });
       } else {
-        navigation.navigate('MyListings');
+        navigation.navigate('MyListings', { flash });
       }
     } catch (err) {
       if (isRestrictedError(err)) {
@@ -155,9 +195,14 @@ export default function CreateListingScreen() {
         submitError={submitError}
         conflictState={conflictState}
         headerSlot={visibleRestriction ? <RestrictedAccountNotice /> : undefined}
+        onDirtyChange={setDirty}
         onNavigateToInventoryCreate={() =>
           navigation.navigate('InventoryForm', { mode: 'create' })
         }
+        // Làm mới hạn mức + danh mục/khu vực tại chỗ, không mất dữ liệu đang nhập (lỗi #22).
+        onRefreshData={async () => {
+          await Promise.all([loadQuota(), loadReferences(true)]);
+        }}
         onCancel={() => {
           clearError();
           navigation.goBack();

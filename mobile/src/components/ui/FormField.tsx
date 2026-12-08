@@ -1,5 +1,5 @@
 // Lucian UX/UI Prompt #434 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#434
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   Animated,
   Easing,
@@ -18,7 +18,7 @@ import { component, primitive, semantic } from '../../theme';
 import { Icon, type AppIconName } from './Icon';
 import { useReduceMotion } from './LayoutPrimitives';
 
-export interface FormFieldProps extends Omit<TextInputProps, 'style'> {
+export interface FormFieldProps extends Omit<TextInputProps, 'style' | 'onFocus'> {
   label: string;
   helperText?: string;
   error?: string | null;
@@ -27,8 +27,19 @@ export interface FormFieldProps extends Omit<TextInputProps, 'style'> {
   suffix?: string;
   leadingIcon?: AppIconName;
   passwordToggle?: boolean;
+  /** Hiện bộ đếm `{length}/{maxLength}` ở góc phải dòng helper (lỗi #14). */
+  showCounter?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
+  /**
+   * Lỗi #2: dòng lỗi/trợ giúp nằm **dưới** ô nhập nên đo riêng ô nhập sẽ cuộn
+   * thiếu đúng phần dòng đó. Truyền kèm node bao ngoài của cả field để khung
+   * cuộn đo được trọn khối (nhãn + ô nhập + dòng lỗi).
+   */
+  onFocus?: (
+    event: TextInputFocusEvent,
+    fieldNode?: ComponentRef<typeof View> | null,
+  ) => void;
 }
 
 export function FormField({
@@ -40,6 +51,7 @@ export function FormField({
   suffix,
   leadingIcon,
   passwordToggle = false,
+  showCounter = false,
   editable = true,
   secureTextEntry = false,
   accessibilityLabel,
@@ -55,6 +67,7 @@ export function FormField({
   const [focused, setFocused] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
+  const fieldNodeRef = useRef<ComponentRef<typeof View> | null>(null);
   const shakeX = useRef(new Animated.Value(0)).current;
   const statusScale = useRef(new Animated.Value(0.2)).current;
   const statusOpacity = useRef(new Animated.Value(0)).current;
@@ -146,7 +159,7 @@ export function FormField({
 
   const handleFocus = (event: TextInputFocusEvent) => {
     setFocused(true);
-    onFocus?.(event);
+    onFocus?.(event, fieldNodeRef.current);
   };
 
   const handleBlur = (event: TextInputFocusEvent) => {
@@ -156,9 +169,13 @@ export function FormField({
 
   const effectiveSecure = passwordToggle ? !showPassword : secureTextEntry;
   const feedbackText = hasError ? error : helperText;
+  const maxLengthValue = inputProps.maxLength;
+  const currentLength = String(inputProps.value ?? '').length;
+  const showLengthCounter = showCounter && typeof maxLengthValue === 'number' && maxLengthValue > 0;
+  const nearLimit = showLengthCounter && maxLengthValue! - currentLength <= 20;
 
   return (
-    <View style={[styles.container, containerStyle]}>
+    <View style={[styles.container, containerStyle]} ref={fieldNodeRef}>
       <View style={styles.labelRow}>
         <Text style={[styles.label, isDisabled && styles.labelDisabled]}>{label}</Text>
         {required ? <Text style={styles.requiredMark}>*</Text> : null}
@@ -255,18 +272,38 @@ export function FormField({
         </View>
       </Animated.View>
 
-      <View style={styles.messageRow} accessibilityLiveRegion="polite">
-        {feedbackText ? (
-          <Text
-            style={[
-              styles.messageText,
-              hasError ? styles.errorText : styles.helperText,
-            ]}
-          >
-            {feedbackText}
-          </Text>
-        ) : null}
-      </View>
+      {/* Lỗi #8: trước đây khối này luôn chiếm 20dp + padding kể cả khi không có
+          helper/counter, nên ô nhập giá cách hàng chip ~39dp nhìn rất rời. Chỉ
+          render khi thật sự có nội dung. */}
+      {feedbackText || showLengthCounter ? (
+        <View
+          style={styles.messageRow}
+          testID={testID ? `${testID}-message` : undefined}
+          accessibilityLiveRegion="polite"
+        >
+          {feedbackText ? (
+            <Text
+              style={[
+                styles.messageText,
+                hasError ? styles.errorText : styles.helperText,
+              ]}
+            >
+              {feedbackText}
+            </Text>
+          ) : null}
+          {showLengthCounter ? (
+            <Text
+              testID={testID ? `${testID}-counter` : undefined}
+              style={[
+                styles.counterText,
+                nearLimit && !hasError && styles.counterWarning,
+              ]}
+            >
+              {currentLength}/{maxLengthValue}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -284,13 +321,19 @@ const styles = StyleSheet.create({
   label: {
     ...semantic.type.label,
     color: semantic.color.textSecondary,
+    flexShrink: 1,
   },
   labelDisabled: {
     opacity: primitive.opacity.disabled,
   },
   requiredMark: {
     ...semantic.type.label,
+    // Dấu `*` phải luôn hiện rõ và không bị co mất khi nhãn dài (lỗi #21).
+    fontSize: primitive.fontSize.md,
+    lineHeight: primitive.lineHeight.md,
+    fontWeight: primitive.fontWeight.bold,
     color: semantic.color.accent,
+    flexShrink: 0,
   },
   halo: {
     borderRadius: component.input.radius + 3,
@@ -356,9 +399,23 @@ const styles = StyleSheet.create({
     minHeight: 20,
     paddingTop: primitive.space[1],
     paddingHorizontal: primitive.space[1],
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
   },
   messageText: {
     ...semantic.type.micro,
+    flexShrink: 1,
+  },
+  counterText: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  counterWarning: {
+    color: semantic.color.warning,
+    fontWeight: primitive.fontWeight.medium,
   },
   helperText: {
     color: semantic.color.textSecondary,
