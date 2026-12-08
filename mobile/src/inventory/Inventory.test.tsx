@@ -24,6 +24,8 @@ jest.mock('@react-navigation/native', () => {
     useNavigation: () => ({
       navigate: mockNavigate,
       goBack: mockGoBack,
+      dispatch: jest.fn(),
+      addListener: jest.fn(() => jest.fn()),
     }),
     useRoute: () => ({
       params: mockRouteParams,
@@ -160,10 +162,10 @@ describe('Screen: InventoryListScreen', () => {
     expect(screen.getByText('Đèn bàn học LED')).toBeTruthy();
     expect(screen.getByText('Ghế xoay văn phòng')).toBeTruthy();
 
-    // Badges
-    expect(screen.getByText('Khả dụng')).toBeTruthy();
-    expect(screen.getByText('Đang giữ')).toBeTruthy();
-    expect(screen.getByText('Đã chuyển giao')).toBeTruthy();
+    // Badges (nhãn trạng thái cũng xuất hiện trên thanh lọc trạng thái)
+    expect(screen.getAllByText('Khả dụng').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Đang giữ').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Đã chuyển giao').length).toBeGreaterThan(0);
 
     // Listing counts
     expect(screen.getByText('Chưa gắn tin đăng')).toBeTruthy();
@@ -220,6 +222,36 @@ describe('Screen: InventoryListScreen', () => {
     fireEvent.press(editBtn);
     // Should not navigate
     expect(mockNavigate).not.toHaveBeenCalledWith('InventoryForm', expect.anything());
+  });
+
+  test('báo lý do khoá bằng Toast tự tắt thay vì Alert (lỗi #1, #9)', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    render(<InventoryListScreen />);
+
+    const editBtn = await screen.findByTestId('edit-item-item-2');
+    fireEvent.press(editBtn);
+
+    // Không chặn màn hình bằng Alert, phản hồi ngay trên danh sách.
+    expect(alertSpy).not.toHaveBeenCalled();
+    const toast = await screen.findByTestId('inventory-toast');
+    expect(toast.props.accessibilityRole).toBe('alert');
+    expect(
+      screen.getByText('Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.'),
+    ).toBeTruthy();
+  });
+
+  test('đóng Toast khoá bằng nút X (lỗi #9)', async () => {
+    render(<InventoryListScreen />);
+
+    const editBtn = await screen.findByTestId('edit-item-item-2');
+    fireEvent.press(editBtn);
+
+    const dismiss = await screen.findByTestId('inventory-toast-dismiss');
+    fireEvent.press(dismiss);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('inventory-toast')).toBeNull();
+    });
   });
 
   test('prompts confirmation on delete and calls deleteItem on confirm', async () => {
