@@ -4,7 +4,7 @@
 - **Điều khoản tham chiếu:** `FR-10`, `FR-12`, `NFR-01`, `NFR-03`
 - **Ngày chốt:** 28/11/2026
 
-## 1. Mở rộng `danh_gias`, `khieu_nais`, `quyet_dinhs` qua migration `V22` tương thích ngược
+## 1. Mở rộng `danh_gias`, `khieu_nais`, `quyet_dinhs` qua migration `V23` tương thích ngược
 
 - **Lựa chọn:** Thêm các cột nullable/DEFAULT vào `danh_gias` (`thoi_diem_cong_khai`, `nguoi_xet_id`, `can_cu_xet`, `diem_da_ap_dung`, `khoa_chinh_sua`, `yeu_cau_bo_sung_trang_thai`), `khieu_nais` (`ma_ly_do`, `mo_ta`, `phien_ban_danh_gia`, `noi_dung_danh_gia_snapshot`, `client_request_id`, `ket_luan`, `can_cu_xu_ly`, `nguoi_xu_ly_id`, `thoi_diem_xu_ly`, `thoi_diem_rut`, `version`) và `quyet_dinhs` (`ma_danh_gia`, `diem_da_ap_dung`), cùng 3 bảng phụ trợ (`khieu_nai_bang_chungs`, `yeu_cau_bo_sung_danh_gia`, `thong_bao_danh_gias`).
 - **Lý do:** Nâng cấp sau `V21`, giữ dữ liệu đánh giá hiện hữu của `P3-04` (`V19`) và bổ sung quy trình khiếu nại, xét duyệt.

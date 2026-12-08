@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Flyway Migration V22: Khiếu nại & Kiểm duyệt Đánh giá (P3-05 / UC-33, UC-34)
+-- Flyway Migration V23: Khiếu nại & Kiểm duyệt Đánh giá (P3-05 / UC-33, UC-34)
 -- Tham chiếu: FR-10, FR-12, NFR-01, NFR-03; nối tiếp V5 (Reputation Ledger) & V21
 -- ==============================================================================
 

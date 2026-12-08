@@ -338,10 +338,10 @@ class ReviewModerationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("Nâng cấp Flyway V21 -> V22 bảo toàn dữ liệu đánh giá và khiếu nại sẵn có")
-    void upgradesV21ToV22Cleanly() throws Exception {
+    @DisplayName("Nâng cấp Flyway V21 -> V23 bảo toàn dữ liệu đánh giá và khiếu nại sẵn có")
+    void upgradesV21ToV23Cleanly() throws Exception {
         var pg = PostgresTestContainer.getInstance();
-        String schema = "p3_05_v22_" + UUID.randomUUID().toString().substring(0, 8);
+        String schema = "p3_05_v23_" + UUID.randomUUID().toString().substring(0, 8);
         try (var conn = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
              var stmt = conn.createStatement()) {
             stmt.execute("CREATE SCHEMA " + schema);
@@ -352,7 +352,7 @@ class ReviewModerationIntegrationTest extends BaseIntegrationTest {
                     .schemas(schema)
                     .defaultSchema(schema);
             config.target("21").load().migrate();
-            config.target("22").load().migrate();
+            config.target("23").load().migrate();
 
             try (var conn = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
                  var stmt = conn.createStatement()) {
