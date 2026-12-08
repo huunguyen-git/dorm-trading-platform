@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { api } from '../api/client';
 import { useSession, type User } from '../auth/session';
+import { useOrders } from '../orders/store';
+import { useTransactions } from '../transactions/store';
 import * as discoveryApi from './discoveryApi';
 import { useDiscovery } from './discoveryStore';
 import { useListings } from './store';
@@ -402,7 +404,7 @@ describe('UC-19 ListingsScreen (Discovery, Search, Filters, Pagination)', () => 
       true,
     );
     expect(screen.getByRole('button', { name: 'Tin của tôi' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Kho đồ' })).toBeTruthy();
+    expect(screen.getByTestId('bottom-nav-orders')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Hồ sơ' })).toBeTruthy();
 
     fireEvent.press(screen.getByTestId('listing-card-listing-1'));
@@ -1433,5 +1435,47 @@ describe('UC-20 ListingScreen (Rich Detail, Gallery, Trust Card, Role/State Alte
       listingId: 'listing-1',
       listingTitle: sampleDetail1.title,
     });
+  });
+
+  test('ListingsScreen shows compact Home Action Banner and combined Orders+Transactions badge for active MEMBER and hides them for non-MEMBER', async () => {
+    setupDefaultApiMock();
+    useSession.setState({ token: 'member-jwt', user: activeMember, loading: false });
+    useOrders.setState({ unreadCount: 1 });
+    useTransactions.setState({ pendingActionCount: 2 });
+
+    const first = render(<ListingsScreen />);
+    expect(await first.findByTestId('home-order-attention-banner')).toBeTruthy();
+    expect(first.getByText('Bạn có 3 giữ chỗ & giao dịch cần xử lý')).toBeTruthy();
+    expect(first.getByTestId('discovery-orders-badge')).toBeTruthy();
+
+    fireEvent.press(first.getByTestId('home-order-attention-banner'));
+    expect(mockNavigate).toHaveBeenCalledWith('Orders');
+    first.unmount();
+
+    // Non-MEMBER locked/pending user cannot open discovery orders shortcut and sees no banner
+    mockNavigate.mockClear();
+    useSession.setState({
+      token: 'pending-jwt',
+      user: {
+        id: 'u-pending',
+        name: 'Chưa duyệt',
+        email: 'pending@gm.uit.edu.vn',
+        studentId: '22529999',
+        role: 'member',
+        roles: [],
+        emailVerified: true,
+        profileApproved: false,
+        accountStatus: 'CHO_KICH_HOAT',
+      },
+    });
+    render(<ListingsScreen />);
+    await screen.findByText('Tìm thấy 2 tin đăng');
+    expect(screen.queryByTestId('home-order-attention-banner')).toBeNull();
+    expect(screen.queryByTestId('discovery-orders-badge')).toBeNull();
+    expect(screen.getByTestId('discovery-orders-button').props.accessibilityState.disabled).toBe(
+      true,
+    );
+    useOrders.setState({ unreadCount: 0 });
+    useTransactions.setState({ pendingActionCount: 0 });
   });
 });

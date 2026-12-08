@@ -11,11 +11,15 @@ import { NavigationContext } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav } from '../../navigation';
 import { useSession } from '../../auth/session';
+import { useOrders } from '../../orders/store';
+import { useTransactions } from '../../transactions/store';
 import { component, primitive, semantic } from '../../theme';
 import { Icon, type AppIconName } from './Icon';
 
 export type BottomNavTab =
   | 'Listings'
+  | 'Orders'
+  | 'Transactions'
   | 'InventoryList'
   | 'CreateListing'
   | 'MyListings'
@@ -37,6 +41,8 @@ interface NavItemSpec {
   isActive: boolean;
   disabled: boolean;
   focal?: boolean;
+  badgeCount?: number;
+  badgeTestID?: string;
   testID: string;
 }
 
@@ -45,10 +51,13 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
   const insets = useContext(SafeAreaInsetsContext);
   const token = useSession((state) => state.token);
   const user = useSession((state) => state.user);
+  const unreadOrders = useOrders((state) => state.unreadCount);
+  const pendingTxCount = useTransactions((state) => state.pendingActionCount);
 
   const isAuthenticated = Boolean(token);
   const isMember = Boolean(token && user?.roles.includes('MEMBER'));
   const memberLockedOrPending = isAuthenticated && !isMember;
+  const totalOrderAttention = isMember ? unreadOrders + pendingTxCount : 0;
 
   const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[2]);
 
@@ -57,11 +66,16 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
       onNavigate(target);
       return;
     }
+    if (target === activeTab) return;
+    if (target === 'Orders' && activeTab === 'Transactions') {
+      navigation?.navigate('Orders', undefined, { pop: true });
+      return;
+    }
     if (navigation && typeof navigation.navigate === 'function') {
       if (target === 'CreateListing') {
         navigation.navigate('CreateListing');
       } else {
-        navigation.navigate(target);
+        navigation.navigate(target, undefined, { pop: true });
       }
     }
   };
@@ -81,13 +95,15 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
       testID: 'bottom-nav-listings',
     },
     {
-      key: 'inventory',
-      label: 'Kho đồ',
-      icon: 'package',
-      target: isAuthenticated ? 'InventoryList' : 'Login',
-      isActive: activeTab === 'InventoryList',
+      key: 'orders',
+      label: 'Đơn hàng',
+      icon: 'shopping-bag',
+      target: isAuthenticated ? 'Orders' : 'Login',
+      isActive: activeTab === 'Orders' || activeTab === 'Transactions',
       disabled: memberLockedOrPending,
-      testID: 'bottom-nav-inventory',
+      badgeCount: totalOrderAttention,
+      badgeTestID: 'bottom-nav-orders-badge',
+      testID: 'bottom-nav-orders',
     },
     {
       key: 'create',
@@ -104,7 +120,7 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
       label: 'Tin của tôi',
       icon: 'tag',
       target: isAuthenticated ? 'MyListings' : 'Login',
-      isActive: activeTab === 'MyListings',
+      isActive: activeTab === 'MyListings' || activeTab === 'InventoryList',
       disabled: memberLockedOrPending,
       testID: 'bottom-nav-my-listings',
     },
@@ -128,6 +144,7 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
         const tint = item.isActive
           ? component.bottomNav.activeFg
           : component.bottomNav.inactiveFg;
+        const badgeCount = item.badgeCount ?? 0;
 
         return (
           <Pressable
@@ -140,7 +157,9 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
               }
             }}
             accessibilityRole="button"
-            accessibilityLabel={item.label}
+            accessibilityLabel={
+              badgeCount > 0 ? `${item.label}, ${badgeCount} cần xử lý` : item.label
+            }
             accessibilityState={{
               disabled: item.disabled,
               selected: item.isActive,
@@ -168,6 +187,13 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
               <View style={styles.iconSlot}>
                 {item.isActive ? <View style={styles.activeIndicator} /> : null}
                 <Icon name={item.icon} size={20} color={tint} />
+                {badgeCount > 0 ? (
+                  <View style={styles.badgePill} testID={item.badgeTestID}>
+                    <Text style={styles.badgeText}>
+                      {badgeCount > 99 ? '99+' : String(badgeCount)}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             )}
             <Text
@@ -216,6 +242,7 @@ const styles = StyleSheet.create({
   },
   iconSlot: {
     height: 30,
+    minWidth: 32,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -227,6 +254,27 @@ const styles = StyleSheet.create({
     height: 2.5,
     borderRadius: primitive.radius.full,
     backgroundColor: component.bottomNav.activeFg,
+  },
+  badgePill: {
+    position: 'absolute',
+    top: -2,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accent,
+    borderWidth: 1.5,
+    borderColor: component.bottomNav.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontSize: 9.5,
+    lineHeight: 11,
+    fontWeight: primitive.fontWeight.bold,
+    fontVariant: ['tabular-nums'],
+    color: semantic.color.textInverse,
   },
   focalPill: {
     width: 44,

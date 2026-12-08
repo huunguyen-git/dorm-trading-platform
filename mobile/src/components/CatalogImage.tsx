@@ -144,11 +144,13 @@ type Props = Omit<ImageProps, 'source'> & {
 };
 
 export default function CatalogImage({ url, authenticated = true, ...props }: Props) {
-  const userId = useSession((state) => (authenticated && state.token ? state.user?.id : undefined));
+  const authScope = useSession((state) =>
+    authenticated && state.token ? (state.user?.id ?? 'authenticated') : undefined,
+  );
   const uri = resolveMediaUrl(url);
   const apiRoot = getApiRoot();
-  const path = userId ? protectedMediaPath(uri, apiRoot) : null;
-  const cacheKey = path && userId ? buildCacheKey(apiRoot, userId, path) : null;
+  const path = authScope ? protectedMediaPath(uri, apiRoot) : null;
+  const cacheKey = path && authScope ? buildCacheKey(apiRoot, authScope, path) : null;
 
   return (
     <CatalogImageContent

@@ -1,11 +1,12 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { api } from '../api/client';
 import { useSession, type User } from '../auth/session';
 import { useDiscovery } from '../listings/discoveryStore';
 import { useSellerListings } from '../listings/sellerStore';
+import { useTransactions } from '../transactions/store';
 import { useOrders } from './store';
 import {
   buildPresetMeetingTime,
@@ -18,6 +19,7 @@ import {
 import ReservationRequestScreen from '../screens/ReservationRequestScreen';
 import OrdersScreen from '../screens/OrdersScreen';
 import OrderDetailScreen from '../screens/OrderDetailScreen';
+import TransactionsScreen from '../screens/TransactionsScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import MyListingsScreen from '../screens/MyListingsScreen';
 
@@ -1179,7 +1181,8 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     expect(orderShortcuts).toHaveLength(1);
     const unreadBadge = await screen.findByTestId('profile-orders-unread-badge');
     expect(unreadBadge).toBeTruthy();
-    expect(screen.getByText('3')).toBeTruthy();
+    expect(within(unreadBadge).getByText('3')).toBeTruthy();
+    expect(within(screen.getByTestId('bottom-nav-orders-badge')).getByText('3')).toBeTruthy();
     expect(
       mockedApi.mock.calls.some((call) => String(call[0]).startsWith('/notifications?')),
     ).toBe(true);
@@ -2058,5 +2061,55 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     // Submitting blank time shows inline validation message
     fireEvent.press(screen.getByTestId('submit-schedule-proposal-button'));
     expect(screen.getByText('Vui lòng chọn hoặc nhập thời gian hẹn giao nhận.')).toBeTruthy();
+  });
+
+  test('OrdersScreen and TransactionsScreen render unified 2-segment switcher with badges and switch both ways', async () => {
+    useOrders.setState({ unreadCount: 2 });
+    useTransactions.setState({ pendingActionCount: 3 });
+
+    mockedApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/notifications')) {
+        return { unreadCount: 2, items: [] };
+      }
+      if (path.startsWith('/orders')) {
+        return { items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
+      }
+      if (path.startsWith('/transactions')) {
+        return {
+          items: [],
+          page: 0,
+          size: 20,
+          totalElements: 0,
+          totalPages: 0,
+          counts: {
+            all: 0,
+            actionRequired: 3,
+            dangGiao: 0,
+            choXacNhan: 0,
+            choXuLy: 0,
+            hoanTat: 0,
+            huy: 0,
+          },
+        };
+      }
+      return {};
+    });
+
+    const ordersView = render(<OrdersScreen />);
+    expect(await ordersView.findByTestId('order-mode-switcher')).toBeTruthy();
+    expect(ordersView.getByTestId('orders-mode-reservations-badge')).toBeTruthy();
+    expect(ordersView.getByTestId('orders-mode-transactions-badge')).toBeTruthy();
+    fireEvent.press(ordersView.getByTestId('orders-mode-transactions'));
+    expect(mockNavigate).toHaveBeenCalledWith('Transactions');
+    ordersView.unmount();
+
+    mockNavigate.mockClear();
+    const txView = render(<TransactionsScreen />);
+    expect(await txView.findByTestId('order-mode-switcher')).toBeTruthy();
+    expect(txView.getByTestId('orders-mode-reservations-badge')).toBeTruthy();
+    expect(txView.getByTestId('orders-mode-transactions-badge')).toBeTruthy();
+    fireEvent.press(txView.getByTestId('orders-mode-reservations'));
+    expect(mockNavigate).toHaveBeenCalledWith('Orders');
+    txView.unmount();
   });
 });

@@ -14,6 +14,7 @@ import type { Nav, RootStack } from '../navigation';
 import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { formatVnd } from '../listings/types';
+import { useOrders } from '../orders/store';
 import { useTransactions } from '../transactions/store';
 import {
   formatRelativeTime,
@@ -25,7 +26,9 @@ import {
   type TransactionViewerRole,
 } from '../transactions/types';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
+import { OrderModeSwitcher } from '../components/orders/OrderModeSwitcher';
 import {
+  BottomNavBar,
   EmptyState,
   HairlineDivider,
   Icon,
@@ -348,6 +351,7 @@ export default function TransactionsScreen() {
   const hasActiveSearch = Boolean(searchDraft.trim());
   const isInitialSkeleton = loading && items.length === 0;
   const headerActionCount = counts ? counts.actionRequired : pendingActionCount;
+  const unreadOrders = useOrders((s) => s.unreadCount);
 
   return (
     <View style={styles.screen} testID="transactions-screen">
@@ -377,6 +381,20 @@ export default function TransactionsScreen() {
             />
           ) : null}
         </View>
+      </View>
+
+      {/* Unified 2-Segment Switcher */}
+      <View style={styles.switcherWrap}>
+        <OrderModeSwitcher
+          active="transactions"
+          reservationsCount={unreadOrders}
+          transactionsCount={headerActionCount}
+          onSelect={(mode) => {
+            if (mode === 'reservations') {
+              navigation.navigate('Orders');
+            }
+          }}
+        />
       </View>
 
       {/* Inline Editorial Search Bar */}
@@ -648,6 +666,7 @@ export default function TransactionsScreen() {
           );
         }}
       />
+      <BottomNavBar activeTab="Orders" />
     </View>
   );
 }
@@ -655,6 +674,11 @@ export default function TransactionsScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  switcherWrap: {
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingBottom: primitive.space[2.5],
     backgroundColor: semantic.color.bgSurface,
   },
   topBar: {

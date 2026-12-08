@@ -13,9 +13,13 @@ import {
   View,
 } from 'react-native';
 import { AuthScreen } from '../AuthUI';
+import { clearCatalogImageCache } from '../CatalogImage';
 import { ListingCard } from '../ListingCard';
 import ListingImageManager from '../ListingImageManager';
+import * as apiClient from '../../api/client';
 import { useSession } from '../../auth/session';
+import { useOrders } from '../../orders/store';
+import { useTransactions } from '../../transactions/store';
 import {
   LISTING_STATUS_META,
   formatDisplayPrice,
@@ -130,6 +134,11 @@ describe('Icon', () => {
 });
 
 describe('BottomNavBar', () => {
+  beforeEach(() => {
+    useOrders.setState({ unreadCount: 0 });
+    useTransactions.setState({ pendingActionCount: 0 });
+  });
+
   test('renders safely outside SafeAreaProvider and handles guest routing', () => {
     const onNavigate = jest.fn();
     render(<BottomNavBar activeTab="Listings" onNavigate={onNavigate} />);
@@ -140,7 +149,7 @@ describe('BottomNavBar', () => {
     expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeTruthy();
 
     fireEvent.press(screen.getByRole('button', { name: 'Đăng tin' }));
-    fireEvent.press(screen.getByRole('button', { name: 'Kho đồ' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Đơn hàng' }));
     fireEvent.press(screen.getByRole('button', { name: 'Tin của tôi' }));
     fireEvent.press(screen.getByRole('button', { name: 'Đăng nhập' }));
 
@@ -150,7 +159,9 @@ describe('BottomNavBar', () => {
     expect(onNavigate).toHaveBeenNthCalledWith(4, 'Login');
   });
 
-  test('disables member-only tabs for pending or locked users without MEMBER role', () => {
+  test('disables member-only tabs and hides order badge for pending or locked users without MEMBER role', () => {
+    useOrders.setState({ unreadCount: 2 });
+    useTransactions.setState({ pendingActionCount: 3 });
     useSession.setState({
       token: 'pending-token',
       user: {
@@ -169,20 +180,22 @@ describe('BottomNavBar', () => {
     render(<BottomNavBar activeTab="Listings" onNavigate={onNavigate} />);
 
     const createBtn = screen.getByRole('button', { name: 'Đăng tin' });
-    const invBtn = screen.getByRole('button', { name: 'Kho đồ' });
+    const ordersBtn = screen.getByTestId('bottom-nav-orders');
     const myBtn = screen.getByRole('button', { name: 'Tin của tôi' });
     expect(createBtn.props.accessibilityState.disabled).toBe(true);
-    expect(invBtn.props.accessibilityState.disabled).toBe(true);
+    expect(ordersBtn.props.accessibilityState.disabled).toBe(true);
     expect(myBtn.props.accessibilityState.disabled).toBe(true);
+    expect(screen.queryByTestId('bottom-nav-orders-badge')).toBeNull();
 
     fireEvent.press(createBtn);
+    fireEvent.press(ordersBtn);
     expect(onNavigate).not.toHaveBeenCalled();
 
     fireEvent.press(screen.getByRole('button', { name: 'Hồ sơ' }));
     expect(onNavigate).toHaveBeenCalledWith('Profile');
   });
 
-  test('navigates all 5 tabs for verified MEMBER account', () => {
+  test('navigates all 5 tabs for verified MEMBER account and displays combined orders + transactions badge', () => {
     useSession.setState({
       token: 'member-token',
       user: {
@@ -197,21 +210,25 @@ describe('BottomNavBar', () => {
         accountStatus: 'HOAT_DONG',
       },
     });
+    useOrders.setState({ unreadCount: 2 });
+    useTransactions.setState({ pendingActionCount: 3 });
     const onNavigate = jest.fn();
     render(<BottomNavBar activeTab="MyListings" onNavigate={onNavigate} />);
 
     expect(
       screen.getByRole('button', { name: 'Tin của tôi' }).props.accessibilityState.selected,
     ).toBe(true);
+    expect(screen.getByTestId('bottom-nav-orders-badge')).toBeTruthy();
+    expect(screen.getByText('5')).toBeTruthy();
 
     fireEvent.press(screen.getByRole('button', { name: 'Khám phá' }));
-    fireEvent.press(screen.getByRole('button', { name: 'Kho đồ' }));
+    fireEvent.press(screen.getByTestId('bottom-nav-orders'));
     fireEvent.press(screen.getByRole('button', { name: 'Đăng tin' }));
     fireEvent.press(screen.getByRole('button', { name: 'Tin của tôi' }));
     fireEvent.press(screen.getByRole('button', { name: 'Hồ sơ' }));
 
     expect(onNavigate).toHaveBeenNthCalledWith(1, 'Listings');
-    expect(onNavigate).toHaveBeenNthCalledWith(2, 'InventoryList');
+    expect(onNavigate).toHaveBeenNthCalledWith(2, 'Orders');
     expect(onNavigate).toHaveBeenNthCalledWith(3, 'CreateListing');
     expect(onNavigate).toHaveBeenNthCalledWith(4, 'MyListings');
     expect(onNavigate).toHaveBeenNthCalledWith(5, 'Profile');
@@ -805,10 +822,14 @@ describe('EmptyState, QuotaMeter, ToggleControl, StatusIndicator, LayoutPrimitiv
     }
   });
 
-  test('ListingCard omits Authorization header for public CONG_KHAI media and attaches it only for non-public media', () => {
+  test('ListingCard loads public CONG_KHAI media directly and fetches non-public media via authenticated CatalogImage', async () => {
     const prevApiUrl = process.env.EXPO_PUBLIC_API_URL;
     const prevToken = useSession.getState().token;
     const mediaId = '7f255386-74df-4ed0-8334-c0a345ea24f4';
+    const attachmentSpy = jest.spyOn(apiClient, 'attachment').mockResolvedValue({
+      type: 'image/jpeg',
+      bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer,
+    });
     const baseListing: ListingSummary = {
       id: 'lst-1',
       title: 'Giáo trình SE100',
@@ -851,6 +872,7 @@ describe('EmptyState, QuotaMeter, ToggleControl, StatusIndicator, LayoutPrimitiv
     };
 
     try {
+      clearCatalogImageCache();
       process.env.EXPO_PUBLIC_API_URL = 'https://api.dormtrading.vn/api/v1';
       useSession.setState({ token: 'active-jwt' });
 
@@ -859,18 +881,23 @@ describe('EmptyState, QuotaMeter, ToggleControl, StatusIndicator, LayoutPrimitiv
       expect(publicImg.props.source).toEqual({
         uri: `https://api.dormtrading.vn/api/v1/media/${mediaId}`,
       });
+      expect(attachmentSpy).not.toHaveBeenCalled();
       publicTree.unmount();
 
       const draftTree = render(
         <ListingCard listing={{ ...baseListing, status: 'NHAP' }} onPress={() => {}} />,
       );
-      const draftImg = draftTree.UNSAFE_getByType(Image);
-      expect(draftImg.props.source).toEqual({
-        uri: `https://api.dormtrading.vn/api/v1/media/${mediaId}`,
-        headers: { Authorization: 'Bearer active-jwt' },
+      await waitFor(() => {
+        const draftImg = draftTree.UNSAFE_getByType(Image);
+        expect(draftImg.props.source.uri).toMatch(/^data:image\/jpeg;base64,/);
       });
+      expect(attachmentSpy).toHaveBeenCalledWith(
+        `/media/${mediaId}`,
+        expect.any(AbortSignal),
+      );
       draftTree.unmount();
     } finally {
+      clearCatalogImageCache();
       process.env.EXPO_PUBLIC_API_URL = prevApiUrl;
       useSession.setState({ token: prevToken });
     }

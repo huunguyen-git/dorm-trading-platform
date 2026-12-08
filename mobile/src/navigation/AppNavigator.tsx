@@ -29,9 +29,12 @@ import { semantic } from '../theme';
 import { useSession } from '../auth/session';
 import { useInboxRead } from '../chat/inboxRead';
 import { useChat } from '../chat/store';
+import { useOrders } from '../orders/store';
+import { useTransactions } from '../transactions/store';
 
 const Stack = createNativeStackNavigator<RootStack>();
 const TERRACOTTA_HEADER_ROUTES = new Set(['Listings', 'Profile', 'Login', 'HelpCenter']);
+const ACTIVITY_POLL_ROUTES = new Set(['Listings', 'Profile', 'Orders', 'Transactions', 'MyListings']);
 
 function getActiveRouteName(state: NavigationState | undefined): string {
   if (!state || !state.routes || state.routes.length === 0) {
@@ -60,7 +63,7 @@ export default function AppNavigator() {
   }, [memberId]);
 
   useEffect(() => {
-    if (!memberId || (activeRoute !== 'Listings' && activeRoute !== 'Profile')) return;
+    if (!memberId || !ACTIVITY_POLL_ROUTES.has(activeRoute)) return;
     const controller = new AbortController();
     let loading = false;
     const refreshActivity = async () => {
@@ -79,11 +82,17 @@ export default function AppNavigator() {
       loading = true;
       try {
         await useInboxRead.getState().hydrate(memberId);
-        const rows = await useChat
-          .getState()
-          .loadConversations({ silent: true, signal: controller.signal });
-        if (!controller.signal.aborted && useSession.getState().user?.id === memberId) {
-          useInboxRead.getState().syncBaseline(memberId, rows);
+        const [chatResult] = await Promise.allSettled([
+          useChat.getState().loadConversations({ silent: true, signal: controller.signal }),
+          useOrders.getState().loadNotifications(),
+          useTransactions.getState().loadPendingActionCount(),
+        ]);
+        if (
+          chatResult.status === 'fulfilled' &&
+          !controller.signal.aborted &&
+          useSession.getState().user?.id === memberId
+        ) {
+          useInboxRead.getState().syncBaseline(memberId, chatResult.value);
         }
       } catch {
         // Ignore transient background poll failures
@@ -213,7 +222,7 @@ export default function AppNavigator() {
         <Stack.Screen
           name="Orders"
           component={OrdersScreen}
-          options={{ title: 'Giao dịch của tôi', headerShown: false }}
+          options={{ title: 'Giữ chỗ & lịch hẹn', headerShown: false }}
         />
         <Stack.Screen
           name="OrderDetail"

@@ -41,7 +41,6 @@ import {
   StatusIndicator,
   UserAvatar,
   type ActionSheetOption,
-  type BottomNavTab,
 } from '../components/ui';
 import { maskEmail, maskPhone, maskStudentId } from '../utils/privacyMask';
 import { primitive, semantic } from '../theme';
@@ -79,6 +78,15 @@ const studyLabel = (value: string | null) =>
   value === 'DA_TOT_NGHIEP' ? 'Đã tốt nghiệp' : 'Đang học';
 
 const MAX_CARD_BYTES = 5 * 1024 * 1024;
+let cachedProfile: { viewerId: string; data: Profile } | null = null;
+
+if (typeof useSession?.subscribe === 'function') {
+  useSession.subscribe((state, previous) => {
+    if (!state.token || state.user?.id !== previous.user?.id) {
+      cachedProfile = null;
+    }
+  });
+}
 
 const isProfileLocked = (p: Profile) =>
   p.accountStatus === 'BI_KHOA' || p.accountStatus === 'VO_HIEU_HOA';
@@ -108,13 +116,17 @@ export default function ProfileScreen() {
   const myReceivedReviews = useReviews((s) => s.myReceivedReviews);
   const maskSensitiveInfo = usePreferences((s) => s.maskSensitiveInfo);
 
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const profileViewer = useRef(sessionUser?.id);
+  const [loadedProfile, setProfile] = useState<Profile | null>(() =>
+    cachedProfile?.viewerId === sessionUser?.id ? cachedProfile?.data ?? null : null,
+  );
+  const profile = profileViewer.current === sessionUser?.id ? loadedProfile : null;
   const [cardUri, setCardUri] = useState<string | null>(null);
   const [pick, setPick] = useState<{ uri: string; name: string; type: string } | null>(null);
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useState<Draft>(() => (profile ? toDraft(profile) : emptyDraft));
   const [editing, setEditing] = useState(false);
   const [revealPii, setRevealPii] = useState(!maskSensitiveInfo);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !profile);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -127,6 +139,7 @@ export default function ProfileScreen() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const loadVersion = useRef(0);
 
   const isLocked = Boolean(
     (profile && isProfileLocked(profile)) ||
@@ -139,28 +152,43 @@ export default function ProfileScreen() {
   const isActiveMember = Boolean(token && sessionUser?.roles.includes('MEMBER') && !isLocked);
 
   const load = useCallback(async (isPullRefresh = false) => {
+    const viewerId = useSession.getState().user?.id;
+    const version = ++loadVersion.current;
+    const isCurrent = () =>
+      version === loadVersion.current && useSession.getState().user?.id === viewerId;
     if (isPullRefresh) {
       setRefreshing(true);
-    } else {
+    } else if (!cachedProfile || cachedProfile.viewerId !== viewerId) {
       setLoading(true);
     }
     setError('');
+    const updateSession = api<User>('/auth/me')
+      .then((sessionFresh) => {
+        if (!isCurrent() || sessionFresh.id !== viewerId) return;
+        useSession.setState({
+          user: sessionFresh,
+          restriction: resolveUserRestriction(sessionFresh),
+          restrictionDismissed: false,
+        });
+      })
+      .catch(() => {});
     try {
       const fresh = await profileApi.me();
+      if (!isCurrent()) return;
+      profileViewer.current = viewerId;
       setProfile(fresh);
       setDraft(toDraft(fresh));
-      setCardUri(fresh.hasStudentCard ? await profileApi.cardUri(fresh.id) : null);
-      const sessionFresh = await api<User>('/auth/me');
-      useSession.setState({
-        user: sessionFresh,
-        restriction: resolveUserRestriction(sessionFresh),
-        restrictionDismissed: false,
-      });
-    } catch (e) {
-      setError(sanitizeProfileError(e));
-    } finally {
       setLoading(false);
-      setRefreshing(false);
+      const card = fresh.hasStudentCard ? await profileApi.cardUri(fresh.id) : null;
+      if (isCurrent()) setCardUri(card);
+      await updateSession;
+    } catch (e) {
+      if (isCurrent()) setError(sanitizeProfileError(e));
+    } finally {
+      if (isCurrent()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -190,7 +218,16 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+    return () => {
+      loadVersion.current += 1;
+    };
+  }, [load, sessionUser?.id]);
+
+  useEffect(() => {
+    if (profile && sessionUser?.id && useSession.getState().user?.id === sessionUser.id) {
+      cachedProfile = { viewerId: sessionUser.id, data: profile };
+    }
+  }, [profile, sessionUser?.id]);
 
   useEffect(() => {
     syncQuota();
@@ -339,15 +376,6 @@ export default function ProfileScreen() {
     setError('');
   }
 
-  const handleBottomNav = (target: BottomNavTab) => {
-    if (target === 'Profile') return;
-    if (target === 'CreateListing') {
-      nav.navigate('CreateListing');
-      return;
-    }
-    nav.navigate(target);
-  };
-
   async function handleLogout() {
     setLoggingOut(true);
     setLogoutError('');
@@ -479,7 +507,7 @@ export default function ProfileScreen() {
               ]}
             >
               <Icon name="shopping-cart" size={18} color={semantic.color.textInverse} />
-              {isActiveMember && unreadOrderNotifications > 0 ? (
+              {isActiveMember && unreadOrderNotifications + pendingTxCount > 0 ? (
                 <View style={styles.heroBadgeDot} />
               ) : null}
             </Pressable>
@@ -590,7 +618,7 @@ export default function ProfileScreen() {
           />
         }
       >
-        {loading ? (
+        {loading && !profile ? (
           <View style={styles.centerState}>
             <ActivityIndicator size="small" color={semantic.color.accent} />
             <Text style={styles.centerStateText}>Đang tải hồ sơ…</Text>
@@ -1119,7 +1147,7 @@ export default function ProfileScreen() {
         )}
       </ScrollView>
 
-      <BottomNavBar activeTab="Profile" onNavigate={handleBottomNav} />
+      <BottomNavBar activeTab="Profile" />
 
       {/* Avatar Action Sheet */}
       {avatarSheetOpen ? (
