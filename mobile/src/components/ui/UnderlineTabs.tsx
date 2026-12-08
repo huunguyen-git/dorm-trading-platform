@@ -9,10 +9,13 @@ import {
   Text,
   View,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { component, primitive, semantic } from '../../theme';
+import { Icon } from './Icon';
 import { useReduceMotion } from './LayoutPrimitives';
 
 export interface UnderlineTabItem<T extends string = string> {
@@ -51,6 +54,19 @@ export function UnderlineTabs<T extends string = string>({
   const [viewportWidth, setViewportWidth] = useState(0);
   const [rects, setRects] = useState<Record<string, TabRect>>({});
   const hasInit = useRef(false);
+  // Theo dõi còn tab nào bên phải chưa cuộn tới để hiện chỉ báo mép (lỗi #23).
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const contentWidthRef = useRef(0);
+
+  const syncScrollCue = (offsetX: number, viewWidth: number, contentWidth: number) => {
+    const remaining = contentWidth - viewWidth - offsetX;
+    setCanScrollRight(contentWidth > viewWidth + 1 && remaining > 4);
+  };
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    syncScrollCue(contentOffset.x, layoutMeasurement.width, contentSize.width);
+  };
 
   const indicatorLeft = useRef(new Animated.Value(0)).current;
   const indicatorWidth = useRef(new Animated.Value(0)).current;
@@ -109,14 +125,24 @@ export function UnderlineTabs<T extends string = string>({
       testID={testID}
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
-      onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
+      onLayout={(event) => {
+        const width = event.nativeEvent.layout.width;
+        setViewportWidth(width);
+        syncScrollCue(0, width, contentWidthRef.current);
+      }}
       style={[styles.container, style]}
     >
       <ScrollView
         ref={scrollRef}
         horizontal
         showsHorizontalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={styles.scrollContent}
+        onContentSizeChange={(width) => {
+          contentWidthRef.current = width;
+          syncScrollCue(0, viewportWidth, width);
+        }}
       >
         <View style={styles.tabsRow}>
           {items.map((item) => {
@@ -173,6 +199,21 @@ export function UnderlineTabs<T extends string = string>({
           ) : null}
         </View>
       </ScrollView>
+
+      {canScrollRight ? (
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={styles.rightCue}
+          testID={testID ? `${testID}-scroll-cue` : undefined}
+        >
+          <View style={styles.rightCueFade} />
+          <View style={styles.rightCueIcon}>
+            <Icon name="chevron-right" size={14} color={semantic.color.textSecondary} />
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -236,5 +277,35 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: component.underlineTabs.indicatorRadius,
     borderTopRightRadius: component.underlineTabs.indicatorRadius,
     backgroundColor: component.underlineTabs.indicatorColor,
+  },
+  rightCue: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 1,
+    width: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    flexDirection: 'row',
+  },
+  rightCueFade: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 44,
+    backgroundColor: semantic.color.bgSurface,
+    opacity: 0.86,
+  },
+  rightCueIcon: {
+    width: 22,
+    height: 22,
+    borderRadius: primitive.radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: semantic.color.bgSubtle,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+    marginRight: primitive.space[1],
   },
 });

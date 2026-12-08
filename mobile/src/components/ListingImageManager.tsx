@@ -186,6 +186,14 @@ export default function ListingImageManager({
     onChange(images.filter((_, idx) => idx !== index));
   };
 
+  // Ảnh không tải được từ URL: báo rõ và bỏ khỏi danh sách (lỗi #25).
+  const handleImageLoadError = (uri: string) => {
+    setLocalError(
+      'Không tải được ảnh từ đường dẫn này. Vui lòng kiểm tra lại liên kết hoặc chọn ảnh khác.',
+    );
+    onChange(latestImagesRef.current.filter((item) => item !== uri));
+  };
+
   const sourceSheetOptions: ActionSheetOption[] = [
     {
       key: 'gallery',
@@ -296,6 +304,7 @@ export default function ListingImageManager({
                   source={buildMediaImageSource(uri, token)}
                   style={styles.photoImage}
                   resizeMode="cover"
+                  onError={() => handleImageLoadError(uri)}
                   accessibilityLabel={`Ảnh tin đăng ${index + 1}`}
                 />
 
@@ -336,7 +345,7 @@ export default function ListingImageManager({
                     style={({ pressed }) => [
                       styles.reorderBtn,
                       !canMoveLeft && styles.disabledState,
-                      pressed && canMoveLeft && styles.pressedState,
+                      pressed && canMoveLeft && styles.reorderBtnPressed,
                     ]}
                   >
                     <Icon name="chevron-left" size={14} color={semantic.color.textPrimary} />
@@ -352,7 +361,7 @@ export default function ListingImageManager({
                     style={({ pressed }) => [
                       styles.reorderBtn,
                       !canMoveRight && styles.disabledState,
-                      pressed && canMoveRight && styles.pressedState,
+                      pressed && canMoveRight && styles.reorderBtnPressed,
                     ]}
                   >
                     <Icon name="chevron-right" size={14} color={semantic.color.textPrimary} />
@@ -618,11 +627,18 @@ const styles = StyleSheet.create({
   },
   reorderBtn: {
     flex: 1,
-    height: 28,
+    // Nút đổi thứ tự phải đủ vùng chạm (lỗi #18).
+    height: 40,
     borderRadius: primitive.radius.sm,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
     backgroundColor: semantic.color.bgSubtle,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  reorderBtnPressed: {
+    backgroundColor: semantic.color.accentSoft,
+    borderColor: semantic.color.accentBorder,
   },
   emptyHint: {
     ...semantic.type.micro,

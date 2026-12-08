@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -31,6 +32,8 @@ import { component, primitive, semantic } from '../theme';
 
 type RouteProps = RouteProp<RootStack, 'InventoryForm'>;
 
+const THUMB_SIZE = 80;
+
 function sanitizeFormError(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const trimmed = raw.trim();
@@ -39,6 +42,125 @@ function sanitizeFormError(err: unknown, fallback: string): string {
     return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
   }
   return trimmed;
+}
+
+/**
+ * Tách state focus ra khỏi màn hình để bấm vào ô không re-render toàn form (lỗi #7).
+ */
+function ConditionInput({
+  value,
+  onChangeText,
+  editable,
+}: {
+  value: string;
+  onChangeText: (next: string) => void;
+  editable: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      accessibilityLabel="Mô tả tình trạng"
+      testID="input-item-condition"
+      placeholder="VD: Còn mới 95%, chỉ dùng 1 học kỳ, không trầy xước, đầy đủ phụ kiện..."
+      placeholderTextColor={semantic.color.textSecondary}
+      multiline
+      numberOfLines={4}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[
+        ui.field,
+        styles.textArea,
+        focused && editable && styles.inputFocused,
+        !editable && styles.inputDisabled,
+      ]}
+      value={value}
+      onChangeText={onChangeText}
+      editable={editable}
+    />
+  );
+}
+
+/** Tách state focus của ô dán liên kết ảnh khỏi màn hình (lỗi #7). */
+function ImageUrlInput({
+  value,
+  onChangeText,
+  editable,
+}: {
+  value: string;
+  onChangeText: (next: string) => void;
+  editable: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      accessibilityLabel="Đường dẫn ảnh"
+      testID="input-image-url"
+      placeholder="Hoặc dán liên kết ảnh (https://...)"
+      placeholderTextColor={semantic.color.textSecondary}
+      autoCapitalize="none"
+      autoCorrect={false}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[
+        ui.field,
+        styles.imageInput,
+        focused && editable && styles.inputFocused,
+        !editable && styles.inputDisabled,
+      ]}
+      value={value}
+      onChangeText={onChangeText}
+      editable={editable}
+    />
+  );
+}
+
+/**
+ * Thumbnail ảnh đồ vật có trạng thái lỗi + thử lại (lỗi #5).
+ * Khung ảnh luôn giữ kích thước cố định nên ảnh lỗi không làm trống ô vô nghĩa.
+ */
+function InventoryThumb({
+  imgUri,
+  index,
+  token,
+}: {
+  imgUri: string;
+  index: number;
+  token: string | null;
+}) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  if (failed) {
+    return (
+      <Pressable
+        testID={`image-thumb-error-${index}`}
+        accessibilityRole="button"
+        accessibilityLabel={`Không tải được ảnh ${index + 1}, chạm để thử lại`}
+        onPress={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+        style={[styles.thumbImage, styles.thumbError]}
+      >
+        <Icon name="alert-triangle" size={18} color={semantic.color.textSecondary} />
+        <Text style={styles.thumbErrorText} numberOfLines={2}>
+          Không tải được ảnh
+        </Text>
+        <Text style={styles.thumbRetryText}>Thử lại</Text>
+      </Pressable>
+    );
+  }
+
+  return (
+    <Image
+      key={`${imgUri}-${attempt}`}
+      testID={`image-thumb-${index}`}
+      source={buildMediaImageSource(imgUri, token)}
+      style={styles.thumbImage}
+      resizeMode="cover"
+      onError={() => setFailed(true)}
+    />
+  );
 }
 
 export default function InventoryFormScreen() {
@@ -68,19 +190,32 @@ export default function InventoryFormScreen() {
 
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const pickerInFlightRef = useRef(false);
+  const leavingRef = useRef(false);
   const [ten, setTen] = useState(existingItem?.ten || '');
   const [tinhTrang, setTinhTrang] = useState(existingItem?.tinhTrang || '');
   const [hinhAnh, setHinhAnh] = useState<string[]>(existingItem?.hinhAnh || []);
   const [newImageUrl, setNewImageUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [conditionFocused, setConditionFocused] = useState(false);
-  const [imageInputFocused, setImageInputFocused] = useState(false);
   const [error, setError] = useState(
     isBlocked
       ? 'Đồ vật này đang nằm trong tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.'
       : '',
   );
   const [busy, setBusy] = useState(false);
+
+  const initialTen = existingItem?.ten || '';
+  const initialTinhTrang = existingItem?.tinhTrang || '';
+  const initialImages = existingItem?.hinhAnh || [];
+  const isDirty =
+    ten.trim() !== initialTen.trim() ||
+    tinhTrang.trim() !== initialTinhTrang.trim() ||
+    hinhAnh.length !== initialImages.length;
+
+  /** Hủy chỉ rời màn hình; xác nhận dirty do listener `beforeRemove` lo (lỗi #9). */
+  const requestClose = () => {
+    clearError();
+    navigation.goBack();
+  };
 
   const reportError = (message: string) => {
     setError(message);
@@ -250,6 +385,7 @@ export default function InventoryFormScreen() {
           version: existingItem?.version,
         });
       }
+      leavingRef.current = true;
       navigation.goBack();
     } catch (err: unknown) {
       reportError(sanitizeFormError(err, 'Có lỗi xảy ra khi lưu đồ vật.'));
@@ -261,10 +397,39 @@ export default function InventoryFormScreen() {
   const isDisabled = busy || uploadingImage || isBlocked;
   const canAddMoreImages = !isDisabled && hinhAnh.length < MAX_LISTING_IMAGES;
 
+  // Chặn Back/Hủy khi form đã dirty, dùng chung một flow xác nhận (lỗi #9).
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      if (leavingRef.current || !isDirty || busy) return;
+      event.preventDefault();
+      Alert.alert(
+        'Bỏ thay đổi?',
+        'Bạn đã nhập thông tin cho đồ vật này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.',
+        [
+          { text: 'Ở lại', style: 'cancel' },
+          {
+            text: 'Thoát',
+            style: 'destructive',
+            onPress: () => {
+              leavingRef.current = true;
+              clearError();
+              navigation.dispatch(event.data.action);
+            },
+          },
+        ],
+      );
+    });
+    return unsubscribe;
+  }, [navigation, isDirty, busy, clearError]);
+
   return (
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      /* Lỗi #2: trước đây `enabled={Platform.OS === 'ios'}` làm KAV vô hiệu trên
+         Android. Máy chạy edge-to-edge nên `adjustResize` không còn co cửa sổ
+         (đã kiểm chứng bằng `dumpsys window`), vì vậy KAV phải bật cho cả Android
+         và dùng `height` theo khuyến nghị của React Native. */
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
     >
       <ScrollView
@@ -293,26 +458,16 @@ export default function InventoryFormScreen() {
             value={ten}
             onChangeText={setTen}
             editable={!isDisabled}
+            required
             hint="Tên ngắn gọn, rõ ràng của món đồ."
           />
 
           <View style={styles.fieldGroup}>
-            <Text style={[ui.label, isDisabled && styles.labelDisabled]}>Mô tả tình trạng</Text>
-            <TextInput
-              accessibilityLabel="Mô tả tình trạng"
-              testID="input-item-condition"
-              placeholder="VD: Còn mới 95%, chỉ dùng 1 học kỳ, không trầy xước, đầy đủ phụ kiện..."
-              placeholderTextColor={semantic.color.textSecondary}
-              multiline
-              numberOfLines={4}
-              onFocus={() => setConditionFocused(true)}
-              onBlur={() => setConditionFocused(false)}
-              style={[
-                ui.field,
-                styles.textArea,
-                conditionFocused && !isDisabled && styles.inputFocused,
-                isDisabled && styles.inputDisabled,
-              ]}
+            <Text style={[ui.label, isDisabled && styles.labelDisabled]}>
+              Mô tả tình trạng
+              <Text style={styles.requiredMark}> *</Text>
+            </Text>
+            <ConditionInput
               value={tinhTrang}
               onChangeText={setTinhTrang}
               editable={!isDisabled}
@@ -328,7 +483,10 @@ export default function InventoryFormScreen() {
         {/* Section 2: Real Photos */}
         <View style={styles.section}>
           <View style={styles.imageHeaderRow}>
-            <Text style={styles.imageHeading}>Ảnh thực tế ({hinhAnh.length}/5)</Text>
+            <View style={styles.imageHeadingGroup}>
+              <Text style={styles.imageHeading}>Ảnh thực tế ({hinhAnh.length}/5)</Text>
+              <Text style={styles.requiredMark}>*</Text>
+            </View>
             <Text style={styles.imageSubHint}>Từ 1 đến 5 ảnh</Text>
           </View>
 
@@ -340,7 +498,7 @@ export default function InventoryFormScreen() {
             >
               {hinhAnh.map((imgUri, idx) => (
                 <View key={`${imgUri}-${idx}`} style={styles.thumbWrapper} testID={`image-thumb-${idx}`}>
-                  <Image source={buildMediaImageSource(imgUri, token)} style={styles.thumbImage} resizeMode="cover" />
+                  <InventoryThumb imgUri={imgUri} index={idx} token={token} />
                   {!isDisabled ? (
                     <Pressable
                       testID={`remove-image-${idx}`}
@@ -411,21 +569,7 @@ export default function InventoryFormScreen() {
               </View>
 
               <View style={styles.addImageRow}>
-                <TextInput
-                  accessibilityLabel="Đường dẫn ảnh"
-                  testID="input-image-url"
-                  placeholder="Hoặc dán liên kết ảnh (https://...)"
-                  placeholderTextColor={semantic.color.textSecondary}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  onFocus={() => setImageInputFocused(true)}
-                  onBlur={() => setImageInputFocused(false)}
-                  style={[
-                    ui.field,
-                    styles.imageInput,
-                    imageInputFocused && canAddMoreImages && styles.inputFocused,
-                    !canAddMoreImages && styles.inputDisabled,
-                  ]}
+                <ImageUrlInput
                   value={newImageUrl}
                   onChangeText={setNewImageUrl}
                   editable={canAddMoreImages}
@@ -465,10 +609,7 @@ export default function InventoryFormScreen() {
           title="Hủy"
           testID="cancel-inventory-form"
           disabled={busy}
-          onPress={() => {
-            clearError();
-            navigation.goBack();
-          }}
+          onPress={requestClose}
         />
       </View>
     </KeyboardAvoidingView>
@@ -525,6 +666,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: primitive.space[2],
   },
+  imageHeadingGroup: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: primitive.space[1],
+  },
   imageHeading: {
     ...semantic.type.sectionTitle,
   },
@@ -549,6 +695,26 @@ const styles = StyleSheet.create({
   thumbImage: {
     width: '100%',
     height: '100%',
+  },
+  thumbError: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    paddingHorizontal: primitive.space[1],
+    backgroundColor: semantic.color.bgSubtle,
+  },
+  thumbErrorText: {
+    ...semantic.type.micro,
+    textAlign: 'center',
+  },
+  thumbRetryText: {
+    ...semantic.type.micro,
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.medium,
+  },
+  requiredMark: {
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.bold,
   },
   removeBtn: {
     position: 'absolute',
