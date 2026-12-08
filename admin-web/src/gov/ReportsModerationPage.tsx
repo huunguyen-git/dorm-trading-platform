@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api as request } from '../api/client';
+import { api as request, attachment } from '../api/client';
 import { dateTime, Dialog, errorMessage, isConflict, LoadState, Pagination, usePage } from './shared';
 import {
   pageSize,
@@ -22,6 +22,66 @@ const CONCLUSION_LABEL: Record<string, string> = {
   KHONG_HOP_LE: 'Không hợp lệ',
   TRUNG: 'Trùng',
 };
+
+const EVIDENCE_REF = /^(evidence|chat-log):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+type EvidencePreview = { type: 'image'; url: string } | {
+  type: 'chat'; messages: { id: string; senderName: string; sentAt: string; content: string }[];
+};
+
+function ReportEvidencePreview({ kind, id }: { kind: string; id: string }) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<EvidencePreview | null>(null);
+  const [error, setError] = useState('');
+  const isChat = kind === 'chat-log';
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    let url: string | undefined;
+    const path = `${reportsApi}/evidence/${id}`;
+    async function load() {
+      try {
+        if (isChat) {
+          const chat = await request<{ messages: Extract<EvidencePreview, { type: 'chat' }>['messages'] }>(path);
+          if (!cancelled) setPreview({ type: 'chat', messages: chat.messages });
+        } else {
+          const blob = await attachment(path);
+          if (cancelled) return;
+          if (!blob || !['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) {
+            setError('Ảnh bằng chứng không còn khả dụng.');
+            return;
+          }
+          url = URL.createObjectURL(blob);
+          setPreview({ type: 'image', url });
+        }
+      } catch (e) {
+        if (!cancelled) setError(errorMessage(e));
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [open, id, isChat]);
+
+  return (
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => {
+        setPreview(null);
+        setError('');
+        setOpen(!open);
+      }}>
+        {open ? 'Ẩn' : 'Xem'} {isChat ? 'nhật ký chat' : 'ảnh bằng chứng'}
+      </button>
+      {open && (error ? <p role="alert">{error}</p> : !preview ? <p role="status">Đang tải bằng chứng…</p>
+        : preview.type === 'image' ? <img src={preview.url} alt="Ảnh bằng chứng" style={{ maxWidth: '100%' }} />
+          : <ul>{preview.messages.map((msg) => <li key={msg.id}>
+            <strong>{msg.senderName}</strong> · <small>{dateTime(msg.sentAt)}</small><p>{msg.content}</p>
+          </li>)}</ul>)}
+    </div>
+  );
+}
 
 export default function ReportsModerationPage() {
   const [status, setStatus] = useState<'CHO_XU_LY' | 'DA_XU_LY'>('CHO_XU_LY');
@@ -289,7 +349,14 @@ export default function ReportsModerationPage() {
                     </div>
                     <p>{item.description}</p>
                     {item.evidence.length > 0 && (
-                      <small>Bằng chứng: {item.evidence.join(', ')}</small>
+                      <div>
+                        <small>Bằng chứng</small>
+                        {item.evidence.map((reference, index) => {
+                          const match = EVIDENCE_REF.exec(reference);
+                          return match ? <ReportEvidencePreview key={reference} kind={match[1]} id={match[2]} />
+                            : <div key={index}>{reference}</div>;
+                        })}
+                      </div>
                     )}
                   </li>
                 ))}
