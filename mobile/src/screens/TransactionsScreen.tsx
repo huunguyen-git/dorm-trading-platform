@@ -1,7 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -12,7 +11,7 @@ import {
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { formatVnd } from '../listings/types';
 import { useTransactions } from '../transactions/store';
@@ -546,8 +545,8 @@ export default function TransactionsScreen() {
             >
               <View style={styles.rowTop}>
                 {item.listingThumbnailUrl ? (
-                  <Image
-                    source={buildMediaImageSource(item.listingThumbnailUrl, null)}
+                  <CatalogImage
+                    url={item.listingThumbnailUrl}
                     style={styles.thumb}
                     resizeMode="cover"
                   />

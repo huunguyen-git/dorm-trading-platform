@@ -2,7 +2,6 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -12,7 +11,7 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { resolveMediaUrl } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useOrders } from '../orders/store';
 import { isOrderWithinReviewWindow } from '../reviews/types';
@@ -276,9 +275,7 @@ export default function OrdersScreen() {
     const counterparty = isSeller ? order.buyer : order.seller;
     const isFreeListing = Boolean(order.listing.isFree || order.listing.listedPriceVnd === 0);
     const hasPriceDiff = order.agreedPriceVnd !== order.listing.listedPriceVnd;
-    const thumbUri = order.listing.thumbnailUrl
-      ? resolveMediaUrl(order.listing.thumbnailUrl)
-      : null;
+    const thumbUrl = order.listing.thumbnailUrl ?? null;
 
     return (
       <Pressable
@@ -290,9 +287,9 @@ export default function OrdersScreen() {
       >
         <View style={styles.rowMain}>
           <View style={styles.thumbWrap}>
-            {thumbUri ? (
-              <Image
-                source={{ uri: thumbUri }}
+            {thumbUrl ? (
+              <CatalogImage
+                url={thumbUrl}
                 style={styles.thumb}
                 resizeMode="cover"
                 accessibilityLabel={order.listing.title}

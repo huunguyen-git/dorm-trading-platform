@@ -11,7 +11,6 @@ import {
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -26,7 +25,7 @@ import {
 import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
 import type { InventoryItemStatus } from '../inventory/types';
@@ -761,9 +760,11 @@ export default function ListingScreen() {
                         accessibilityLabel={`Xem ảnh lớn ${index + 1}/${images.length}`}
                         onPress={openLightbox}
                       >
-                        <Image
+                        <CatalogImage
                           testID={index === activePhotoIndex ? 'gallery-main-image' : undefined}
-                          source={buildMediaImageSource(uri, mediaAuthToken)}
+                          url={uri}
+                          authenticated={Boolean(mediaAuthToken)}
+                          showLoadingIndicator
                           style={{ width: stageWidth, height: PHOTO_HEIGHT }}
                           resizeMode="cover"
                           accessibilityLabel={`${display.title} - ảnh ${index + 1}`}
@@ -778,9 +779,11 @@ export default function ListingScreen() {
                     accessibilityLabel="Xem ảnh phóng to"
                     onPress={openLightbox}
                   >
-                    <Image
+                    <CatalogImage
                       testID="gallery-main-image"
-                      source={buildMediaImageSource(images[0], mediaAuthToken)}
+                      url={images[0]}
+                      authenticated={Boolean(mediaAuthToken)}
+                      showLoadingIndicator
                       style={styles.singlePhoto}
                       resizeMode="cover"
                       accessibilityLabel={`${display.title} - ảnh 1`}
@@ -873,7 +876,7 @@ export default function ListingScreen() {
                           active ? styles.thumbWrapActive : styles.thumbWrapInactive,
                         ]}
                       >
-                        <Image source={buildMediaImageSource(uri, mediaAuthToken)} style={styles.thumbImage} resizeMode="cover" />
+                        <CatalogImage url={uri} authenticated={Boolean(mediaAuthToken)} style={styles.thumbImage} resizeMode="cover" />
                       </Pressable>
                     );
                   })}
@@ -1225,8 +1228,9 @@ export default function ListingScreen() {
                     {index > 0 ? <HairlineDivider insetLeft={64} /> : null}
                     <View style={styles.componentItemRow} testID={`component-item-${item.id}`}>
                       {item.images[0] ? (
-                        <Image
-                          source={buildMediaImageSource(item.images[0], mediaAuthToken)}
+                        <CatalogImage
+                          url={item.images[0]}
+                          authenticated={Boolean(mediaAuthToken)}
                           style={styles.componentThumb}
                           resizeMode="cover"
                         />
@@ -1514,8 +1518,10 @@ export default function ListingScreen() {
               >
                 {images.map((uri, index) => (
                   <View key={`lb-${uri}-${index}`} style={[styles.lightboxSlide, { width: stageWidth }]}>
-                    <Image
-                      source={buildMediaImageSource(uri, mediaAuthToken)}
+                    <CatalogImage
+                      url={uri}
+                      authenticated={Boolean(mediaAuthToken)}
+                      showLoadingIndicator
                       style={{ width: stageWidth, height: stageWidth * 1.05 }}
                       resizeMode="contain"
                       accessibilityLabel={`${display.title} - ảnh phóng to ${index + 1}`}
@@ -1579,7 +1585,7 @@ export default function ListingScreen() {
                           active && styles.lightboxThumbWrapActive,
                         ]}
                       >
-                        <Image source={buildMediaImageSource(uri, mediaAuthToken)} style={styles.lightboxThumbImg} resizeMode="cover" />
+                        <CatalogImage url={uri} authenticated={Boolean(mediaAuthToken)} style={styles.lightboxThumbImg} resizeMode="cover" />
                       </Pressable>
                     );
                   })}

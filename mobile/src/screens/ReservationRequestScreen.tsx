@@ -1,7 +1,6 @@
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,7 +12,7 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { resolveMediaUrl } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { useDiscovery } from '../listings/discoveryStore';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { formatReputationSummary } from '../listings/types';
@@ -139,11 +138,7 @@ export default function ReservationRequestScreen() {
     Boolean(errorCode && LISTING_GONE_CODES.has(errorCode)) ||
     Boolean(detail && detail.status !== 'CONG_KHAI' && detail.status !== 'GIU_CHO');
 
-  const thumbUri = preview?.thumbnailUrl
-    ? resolveMediaUrl(preview.thumbnailUrl)
-    : preview?.images?.[0]
-      ? resolveMediaUrl(preview.images[0])
-      : null;
+  const thumbUrl = preview?.thumbnailUrl ?? preview?.images?.[0] ?? null;
 
   const sellerRep = preview?.seller
     ? formatReputationSummary(preview.seller.reputationScore)
@@ -296,9 +291,9 @@ export default function ReservationRequestScreen() {
                 <SectionHeading title="Thông tin tin đăng" />
 
                 <View style={styles.listingRow}>
-                  {thumbUri ? (
-                    <Image
-                      source={{ uri: thumbUri }}
+                  {thumbUrl ? (
+                    <CatalogImage
+                      url={thumbUrl}
                       style={styles.thumb}
                       resizeMode="cover"
                       accessibilityLabel={preview.title}

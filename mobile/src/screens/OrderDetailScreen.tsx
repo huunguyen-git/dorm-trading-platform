@@ -2,7 +2,6 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,7 +13,7 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { resolveMediaUrl } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { formatReputationSummary } from '../listings/types';
@@ -446,9 +445,7 @@ export default function OrderDetailScreen() {
   const isHighTrustCounterparty = counterparty.reputationScore >= 120;
   const isFreeListing = Boolean(order.listing.isFree || order.listing.listedPriceVnd === 0);
   const hasPriceDiff = order.agreedPriceVnd !== order.listing.listedPriceVnd;
-  const listingThumbUri = order.listing.thumbnailUrl
-    ? resolveMediaUrl(order.listing.thumbnailUrl)
-    : null;
+  const listingThumbUrl = order.listing.thumbnailUrl ?? null;
   const pastProposals = order.scheduleProposals.filter(
     (p) => p.id !== order.pendingScheduleProposal?.id,
   );
@@ -620,9 +617,9 @@ export default function OrderDetailScreen() {
               onPress={() => navigation.navigate('Listing', { id: order.listing.id })}
               style={({ pressed }) => [styles.listingRow, pressed && styles.pressed]}
             >
-              {listingThumbUri ? (
-                <Image
-                  source={{ uri: listingThumbUri }}
+              {listingThumbUrl ? (
+                <CatalogImage
+                  url={listingThumbUrl}
                   style={styles.listingThumb}
                   resizeMode="cover"
                 />
@@ -734,14 +731,14 @@ export default function OrderDetailScreen() {
 
             <View style={styles.itemsList}>
               {order.items.map((item, idx) => {
-                const itemThumb = item.images[0] ? resolveMediaUrl(item.images[0]) : null;
+                const itemThumb = item.images[0] ?? null;
                 return (
                   <Fragment key={item.id}>
                     {idx > 0 ? <HairlineDivider insetLeft={64} /> : null}
                     <View style={styles.itemRow}>
                       {itemThumb ? (
-                        <Image
-                          source={{ uri: itemThumb }}
+                        <CatalogImage
+                          url={itemThumb}
                           style={styles.itemThumb}
                           resizeMode="cover"
                         />

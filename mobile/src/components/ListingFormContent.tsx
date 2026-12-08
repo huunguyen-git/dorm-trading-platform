@@ -194,7 +194,11 @@ export default function ListingFormContent({
   const [latitude, setLatitude] = useState<number | null>(initialValues?.latitude ?? null);
   const [longitude, setLongitude] = useState<number | null>(initialValues?.longitude ?? null);
   const [description, setDescription] = useState(initialValues?.description ?? '');
-  const [images, setImages] = useState<string[]>(initialValues?.images ?? []);
+  const [customImages, setCustomImages] = useState<string[] | null>(
+    mode === 'edit' ? initialValues?.images ?? [] : initialValues?.images ?? null,
+  );
+  const [inventoryImages, setInventoryImages] = useState<string[]>([]);
+  const images = customImages ?? inventoryImages;
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
   const [activeSubmitAction, setActiveSubmitAction] = useState<'PUBLISH' | 'DRAFT' | 'KEEP' | null>(null);
@@ -657,12 +661,41 @@ export default function ListingFormContent({
             images={images}
             onChange={(nextImages) => {
               clearFieldError('images');
-              setImages(nextImages);
+              setCustomImages(nextImages);
             }}
             disabled={formDisabled}
             error={fieldErrors.images}
             onUploadingChange={setImageUploading}
           />
+          {customImages === null && inventoryImages.length > 0 ? (
+            <Text style={styles.inventoryPhotoCaption} testID="inventory-cover-hint">
+              Đang dùng ảnh từ Kho đồ. Bạn có thể thêm, xóa hoặc đổi thứ tự ảnh bìa.
+            </Text>
+          ) : null}
+          {mode === 'create' &&
+          customImages !== null &&
+          images.length === 0 &&
+          inventoryImages.length > 0 &&
+          !formDisabled ? (
+            <Pressable
+              testID="restore-inventory-images-btn"
+              accessibilityRole="button"
+              accessibilityLabel="Dùng lại ảnh từ Kho đồ"
+              onPress={() => {
+                clearFieldError('images');
+                setCustomImages(null);
+              }}
+              style={({ pressed }) => [
+                styles.restoreInventoryPhotosBtn,
+                pressed && styles.pressedState,
+              ]}
+            >
+              <Icon name="refresh-cw" size={14} color={semantic.color.accent} />
+              <Text style={styles.restoreInventoryPhotosText}>
+                Dùng lại ảnh từ Kho đồ ({inventoryImages.length})
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <HairlineDivider />
@@ -671,6 +704,7 @@ export default function ListingFormContent({
         <View style={styles.section}>
           <InventoryPickerSection
             selectedItemIds={selectedItemIds}
+            onSelectedImagesChange={mode === 'create' ? setInventoryImages : undefined}
             onChangeSelectedItemIds={(ids) => {
               clearFieldError('itemIds');
               setSelectedItemIds(ids);
@@ -1629,5 +1663,24 @@ const styles = StyleSheet.create({
   },
   pressedState: {
     opacity: primitive.opacity.pressed,
+  },
+  inventoryPhotoCaption: {
+    ...semantic.type.caption,
+  },
+  restoreInventoryPhotosBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+    minHeight: component.button.minHeightSm,
+    paddingHorizontal: primitive.space[3],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accentSoft,
+    borderWidth: 1,
+    borderColor: semantic.color.accentBorder,
+  },
+  restoreInventoryPhotosText: {
+    ...semantic.type.label,
+    color: semantic.color.accent,
   },
 });

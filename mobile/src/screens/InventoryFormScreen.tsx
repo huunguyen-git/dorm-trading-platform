@@ -1,7 +1,7 @@
+import CatalogImage from '../components/CatalogImage';
 import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,7 +15,7 @@ import type { RouteProp } from '@react-navigation/native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource, RestrictedAccountError, toPersistableMediaUrl } from '../api/client';
+import { RestrictedAccountError, toPersistableMediaUrl } from '../api/client';
 import { useSession } from '../auth/session';
 import { useInventory } from '../inventory/store';
 import {
@@ -45,7 +45,6 @@ export default function InventoryFormScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteProps>();
   const insets = useContext(SafeAreaInsetsContext);
-  const token = useSession((s) => s.token);
   const mode = route.params?.mode || 'create';
   const existingItem = route.params?.item;
   const itemId = route.params?.id || existingItem?.id;
@@ -340,7 +339,7 @@ export default function InventoryFormScreen() {
             >
               {hinhAnh.map((imgUri, idx) => (
                 <View key={`${imgUri}-${idx}`} style={styles.thumbWrapper} testID={`image-thumb-${idx}`}>
-                  <Image source={buildMediaImageSource(imgUri, token)} style={styles.thumbImage} resizeMode="cover" />
+                  <CatalogImage url={imgUri} showLoadingIndicator style={styles.thumbImage} resizeMode="cover" />
                   {!isDisabled ? (
                     <Pressable
                       testID={`remove-image-${idx}`}
