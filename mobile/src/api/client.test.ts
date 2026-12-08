@@ -5,6 +5,7 @@ import {
   apiUrl,
   attachment,
   buildMediaImageSource,
+  fetchAuthorizedMediaDataUri,
   resolveMediaUrl,
   RestrictedAccountError,
   toPersistableMediaUrl,
@@ -1095,4 +1096,41 @@ test('apiMultipart supports async FormData builders, preserves ApiError.details,
   });
 
   await expect(apiMultipart('/orders/order-dispute/dispute/evidence-requests/req-1/responses', async () => new FormData())).resolves.toBeUndefined();
+});
+
+test('converts raw ConnectException/network transport errors to Vietnamese message while keeping custom test errors', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'http://localhost:8082/api/v1';
+  store.get.mockResolvedValue(null);
+  fetchMock.mockRejectedValueOnce(
+    new Error('fetch failed: java.net.ConnectException: Failed to connect to /172.16.3.46:8082'),
+  );
+  await expect(api('/listings')).rejects.toThrow(
+    'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.',
+  );
+
+  fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+  await expect(api('/listings')).rejects.toThrow('offline');
+});
+
+test('fetchAuthorizedMediaDataUri fetches private app media with Bearer token and caches data URI', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'http://192.168.137.1:8082/api/v1';
+  store.get.mockResolvedValue('draft-owner-jwt');
+  const bytes = Uint8Array.from([137, 80, 78, 71]);
+  fetchMock.mockResolvedValueOnce({
+    status: 200,
+    ok: true,
+    headers: { get: (k: string) => (k.toLowerCase() === 'content-type' ? 'image/png' : null) },
+    arrayBuffer: async () => bytes.buffer,
+  });
+
+  const mediaUrl = '/api/v1/media/11111111-2222-4333-8444-555555556666';
+  const first = await fetchAuthorizedMediaDataUri(mediaUrl, 'draft-owner-jwt');
+  const second = await fetchAuthorizedMediaDataUri(mediaUrl, 'draft-owner-jwt');
+
+  expect(first).toMatch(/^data:image\/png;base64,/);
+  expect(second).toBe(first);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][0]).toBe(
+    'http://192.168.137.1:8082/api/v1/media/11111111-2222-4333-8444-555555556666',
+  );
 });

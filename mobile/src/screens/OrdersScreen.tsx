@@ -41,8 +41,8 @@ import { component, primitive, semantic } from '../theme';
 
 const ROLE_OPTIONS: { value: OrderRoleFilter; label: string; testID: string }[] = [
   { value: 'ALL', label: 'Tất cả', testID: 'orders-role-all' },
-  { value: 'BUYER', label: 'Tôi mua', testID: 'orders-role-buyer' },
-  { value: 'SELLER', label: 'Tôi bán', testID: 'orders-role-seller' },
+  { value: 'BUYER', label: 'Mua', testID: 'orders-role-buyer' },
+  { value: 'SELLER', label: 'Bán', testID: 'orders-role-seller' },
 ];
 
 const STATUS_TABS: UnderlineTabItem<OrderStatus | 'ALL'>[] = [

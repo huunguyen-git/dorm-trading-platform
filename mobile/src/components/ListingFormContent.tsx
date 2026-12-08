@@ -227,8 +227,10 @@ export default function ListingFormContent({
   useEffect(() => {
     if (isTextbookSelected) {
       setTextbookExpanded(true);
+    } else if (!courseCode.trim() && !courseName.trim() && !author.trim()) {
+      setTextbookExpanded(false);
     }
-  }, [isTextbookSelected]);
+  }, [isTextbookSelected, courseCode, courseName, author]);
 
   const effectiveTree = useMemo<CategoryTreeNode[]>(() => {
     if (categoryTree.length > 0) return categoryTree;

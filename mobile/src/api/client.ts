@@ -221,6 +221,73 @@ export function toPersistableMediaUrl(rawUrl: string): string {
  * chỉ khi URL đích đã chuẩn hóa trùng khớp origin & đường dẫn `/api/v1/media/{uuid}` của backend
  * (hỗ trợ xem ảnh nháp/kho/tin ẩn cho chủ tin mà không bao giờ rò rỉ token sang host/cổng/giao thức khác).
  */
+const TRANSPORT_ERROR_RE =
+  /fetch failed|ConnectException|SocketTimeout|UnknownHost|Network request failed|Failed to fetch|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ERR_NETWORK/i;
+
+async function safeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+    if (TRANSPORT_ERROR_RE.test(rawMessage)) {
+      throw new Error('Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.');
+    }
+    throw error;
+  }
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof globalThis.btoa === 'function') {
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    return globalThis.btoa(binary);
+  }
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  throw new Error('Thiết bị không hỗ trợ giải mã ảnh riêng tư.');
+}
+
+const authorizedMediaCache = new Map<string, string>();
+const MAX_MEDIA_CACHE_ENTRIES = 60;
+
+/**
+ * Tải ảnh riêng tư (`/api/v1/media/{uuid}`) qua `authorizedSend` và chuyển thành data URI.
+ * Khắc phục lỗi `<Image source={{ uri, headers }}>` không gửi ổn định header Bearer trên Android Expo Go.
+ */
+export async function fetchAuthorizedMediaDataUri(
+  rawUrl: string,
+  token?: string | null,
+): Promise<string | null> {
+  const uri = resolveMediaUrl(rawUrl);
+  if (!uri || !isAppMediaUrl(uri)) return null;
+  const resolvedToken = token === undefined ? useSessionStore.getState().token : token;
+  const authToken = typeof resolvedToken === 'string' ? resolvedToken.trim() : '';
+  if (!authToken) return null;
+
+  const cacheKey = `${authToken.slice(-12)}:${uri}`;
+  const cached = authorizedMediaCache.get(cacheKey);
+  if (cached) return cached;
+
+  const canonicalPath = toPersistableMediaUrl(uri);
+  if (!canonicalPath.startsWith('/api/v1/')) return null;
+  const apiRelativePath = canonicalPath.slice('/api/v1'.length);
+
+  const file = await attachment(apiRelativePath);
+  if (!file || !file.bytes || file.bytes.byteLength === 0) return null;
+  const dataUri = `data:${file.type};base64,${bytesToBase64(new Uint8Array(file.bytes))}`;
+  if (authorizedMediaCache.size >= MAX_MEDIA_CACHE_ENTRIES) {
+    const oldestKey = authorizedMediaCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      authorizedMediaCache.delete(oldestKey);
+    }
+  }
+  authorizedMediaCache.set(cacheKey, dataUri);
+  return dataUri;
+}
+
 export function buildMediaImageSource(
   rawUrl: string,
   token?: string | null,
@@ -394,7 +461,7 @@ async function refresh() {
     refreshFlight = (async () => {
       const refreshToken = await tokenStore.getRefresh();
       if (!refreshToken) throw new ApiError(401, 'Phiên đã hết hạn.');
-      const response = await fetch(`${baseUrl()}/auth/refresh`, {
+      const response = await safeFetch(`${baseUrl()}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken, client: 'mobile' }),
@@ -444,7 +511,7 @@ async function authorizedSend(
   const send = async () => {
     const token = await tokenStore.get();
     const requestInit = await build();
-    return fetch(apiUrl(path), {
+    return safeFetch(apiUrl(path), {
       ...requestInit,
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
@@ -487,7 +554,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
   const send = async () => {
     const token = publicCall ? null : await tokenStore.get();
-    return fetch(`${origin}${path}`, {
+    return safeFetch(`${origin}${path}`, {
       ...init,
       headers: {
         ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
