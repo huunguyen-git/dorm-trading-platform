@@ -58,6 +58,8 @@ __pycache__/
 # Media lưu cục bộ khi storage.backend=local (thay cho MinIO/S3)
 # Chỉ là dữ liệu chạy, không phải mã nguồn.
 backend/data/
+# Ảnh người dùng upload khi chạy backend từ thư mục gốc (`app.media.storage-dir=./data/uploads`).
+/data/
 
 # AI agents
 .github/agents/
