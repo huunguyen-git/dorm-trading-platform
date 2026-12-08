@@ -8,6 +8,8 @@ import type {
 } from './transactions/types';
 
 import type { OrderRoleFilter, OrderStatus } from './orders/types';
+import type { HelpCategoryId } from './help/helpContent';
+import type { ReportRouteParams } from './reports/types';
 
 export type RootStack = {
   Listings: undefined;
@@ -19,6 +21,7 @@ export type RootStack = {
   EditListing: { id: string };
   Profile: undefined;
   Settings: undefined;
+  HelpCenter: { initialTab?: 'faq' | 'support'; initialCategory?: HelpCategoryId } | undefined;
   InventoryList: undefined;
   InventoryDetail: { id: string };
   InventoryForm: { mode: 'create' | 'edit'; id?: string; item?: InventoryItem };
@@ -40,6 +43,13 @@ export type RootStack = {
   OrderDetail: { id: string; justCreated?: boolean };
   Conversations: undefined;
   Chat: { conversationId: string; autoOpenOffer?: boolean };
+  SellerReviews: {
+    sellerId: string;
+    sellerName?: string;
+    reputationScore?: number;
+    isOwnProfile?: boolean;
+  };
+  Report: ReportRouteParams;
 };
 
 export type Nav = NativeStackNavigationProp<RootStack>;

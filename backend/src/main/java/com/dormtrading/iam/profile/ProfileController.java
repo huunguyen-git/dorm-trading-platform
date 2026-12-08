@@ -30,6 +30,18 @@ public class ProfileController {
         profiles.uploadCard(jwt, file);
     }
 
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ProfileService.AvatarResponse uploadAvatar(@AuthenticationPrincipal Jwt jwt,
+                                                      @RequestPart("file") MultipartFile file) {
+        return profiles.uploadAvatar(jwt, file);
+    }
+
+    @DeleteMapping("/me/avatar")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteAvatar(@AuthenticationPrincipal Jwt jwt) {
+        profiles.deleteAvatar(jwt);
+    }
+
     @GetMapping("/student-cards/{ownerId}")
     public ResponseEntity<byte[]> card(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID ownerId) {
         var card = profiles.card(jwt, ownerId);

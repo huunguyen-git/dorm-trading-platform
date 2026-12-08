@@ -1,8 +1,8 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated, ScrollView, StyleSheet, View } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { AccessibilityInfo, Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { NavigationContainer, type RouteProp } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { api, ApiError, attachment } from '../api/client';
 import { useSession, type User } from '../auth/session';
@@ -237,6 +237,11 @@ const StubEdit = () => <View testID="stub-edit" />;
 const StubListing = () => <View testID="stub-listing" />;
 const StubSettings = () => <View testID="stub-settings" />;
 const StubInventory = () => <View testID="stub-inv" />;
+const StubOrderDetail = ({ route }: { route: RouteProp<RootStack, 'OrderDetail'> }) => (
+  <View testID="stub-order-detail">
+    <Text testID="stub-order-detail-id">{route.params.id}</Text>
+  </View>
+);
 
 function renderDetail(id = 'tx-100') {
   return render(
@@ -250,6 +255,7 @@ function renderDetail(id = 'tx-100') {
         <Stack.Screen name="Transactions" component={TransactionsScreen} />
         <Stack.Screen name="MyListings" component={MyListingsScreen} />
         <Stack.Screen name="Listing" component={StubListing} />
+        <Stack.Screen name="OrderDetail" component={StubOrderDetail} />
       </Stack.Navigator>
     </NavigationContainer>,
   );
@@ -270,6 +276,7 @@ function renderTransactionsStack(initialRoute: 'Transactions' | 'Profile' | 'MyL
         <Stack.Screen name="Listing" component={StubListing} />
         <Stack.Screen name="Settings" component={StubSettings} />
         <Stack.Screen name="InventoryList" component={StubInventory} />
+        <Stack.Screen name="OrderDetail" component={StubOrderDetail} />
       </Stack.Navigator>
     </NavigationContainer>,
   );
@@ -557,6 +564,34 @@ describe('UC-27 Buyer Proof Inspection & 6-Digit OTP Completion (E3, E4, E5, NFR
     expect(await screen.findByTestId('transaction-completed-receipt')).toBeTruthy();
     expect(screen.getByTestId('completed-review-cta')).toBeTruthy();
     expect(screen.getByText('Đã chuyển giao')).toBeTruthy();
+  });
+
+  test('navigates directly to OrderDetail review flow when buyer presses completed-review-cta on a HOAN_TAT receipt (P3-04)', async () => {
+    const completedDetail = makeRawDetail({
+      id: 'tx-completed-42',
+      version: 5,
+      status: 'HOAN_TAT',
+      viewerRole: 'BUYER',
+      completedAt: '2026-11-28T09:15:00Z',
+      otp: null,
+      actions: {
+        canReportDelivered: false,
+        canVerifyOtp: false,
+        canReissueOtp: false,
+        canRequestCancel: false,
+        canRespondCancel: false,
+        canViewHandoverPhoto: true,
+      },
+    });
+    mockedApi.mockResolvedValueOnce(completedDetail);
+
+    renderDetail('tx-completed-42');
+
+    const cta = await screen.findByTestId('completed-review-cta');
+    fireEvent.press(cta);
+
+    expect(await screen.findByTestId('stub-order-detail')).toBeTruthy();
+    expect(screen.getByTestId('stub-order-detail-id').props.children).toBe('tx-completed-42');
   });
 
   test('locks OTP boxes on 10-minute expiry (E5) without cancelling hold and allows reissue', async () => {

@@ -1,0 +1,138 @@
+{
+  "defaultPassword": "DormDemo!2026",
+  "listings": [
+    {
+      "ownerEmail": "mod.demo@gm.uit.edu.vn",
+      "imageFile": "it001-book.png",
+      "imageColors": [[37, 99, 235], [14, 165, 233]],
+      "items": [
+        {
+          "name": "Giáo trình Nhập môn Lập trình IT001",
+          "condition": "Mới 90%, không rách trang"
+        }
+      ],
+      "listing": {
+        "title": "Giáo trình Nhập môn Lập trình IT001 (UIT)",
+        "description": "Sách học kỳ 1 UIT còn rất mới, có ghi chú công thức quan trọng bằng bút chì dễ tẩy. Giao nhanh tại sảnh C UIT hoặc KTX Khu A.",
+        "condition": "Mới 90%, sạch đẹp",
+        "priceVnd": 45000,
+        "categoryId": "GT_CNTT",
+        "locationCode": "UIT",
+        "locationText": "Sảnh tòa C, ĐH CNTT (UIT)",
+        "courseCode": "IT001",
+        "courseName": "Nhập môn Lập trình",
+        "author": "Khoa KHMT - UIT"
+      }
+    },
+    {
+      "ownerEmail": "mod.demo@gm.uit.edu.vn",
+      "imageFile": "desk-ktx.png",
+      "imageColors": [[217, 119, 6], [245, 158, 11]],
+      "items": [
+        {
+          "name": "Bàn học gấp gọn gỗ MDF 60x40cm",
+          "condition": "Chân sắt chắc chắn, mới 92%"
+        }
+      ],
+      "listing": {
+        "title": "Bàn học gấp gọn gỗ MDF chân sắt KTX",
+        "description": "Bàn gấp đặt trên giường KTX cực gọn, có khe để iPad và khay cốc nước. Mình chuẩn bị chuyển trọ nên nhượng lại giá sinh viên.",
+        "condition": "Mới 92%, không bong tróc",
+        "priceVnd": 135000,
+        "categoryId": "NOI_THAT_TRO",
+        "locationCode": "KTX_KHU_A",
+        "locationText": "Sảnh B4, KTX Khu A ĐHQG-HCM"
+      }
+    },
+    {
+      "ownerEmail": "mod.demo@gm.uit.edu.vn",
+      "imageFile": "free-math-combo.png",
+      "imageColors": [[16, 185, 129], [52, 211, 153]],
+      "items": [
+        {
+          "name": "Giáo trình Giải tích MA006",
+          "condition": "Còn mới 80%, đủ trang"
+        },
+        {
+          "name": "Giáo trình Đại số tuyến tính MA003",
+          "condition": "Còn mới 85%, có note ôn thi"
+        }
+      ],
+      "listing": {
+        "title": "Tặng combo 2 giáo trình Giải tích + Đại số tuyến tính",
+        "description": "Tặng miễn phí 0đ cho các bạn tân sinh viên K20/K21 ở KTX Khu A. Mình đã qua môn nên gửi lại cho bạn nào cần ôn thi.",
+        "condition": "Còn mới 80-85%",
+        "priceVnd": 0,
+        "categoryId": "DO_CHO_TANG",
+        "locationCode": "KTX_KHU_A",
+        "locationText": "Cổng chính KTX Khu A ĐHQG-HCM",
+        "courseCode": "MA006",
+        "courseName": "Giải tích",
+        "author": "ĐHQG-HCM"
+      }
+    },
+    {
+      "ownerEmail": "binh.buyer@gm.uit.edu.vn",
+      "imageFile": "casio-580.png",
+      "imageColors": [[79, 70, 229], [129, 140, 248]],
+      "items": [
+        {
+          "name": "Máy tính Casio FX-580VN X",
+          "condition": "Chính hãng Bitex, còn nắp trượt, mới 95%"
+        }
+      ],
+      "listing": {
+        "title": "Máy tính Casio FX-580VN X chính hãng Bitex",
+        "description": "Máy nguyên tem Bitex, phím bấm nảy, pin còn khỏe, được mang vào phòng thi đại học. Test trực tiếp tại KTX Khu B.",
+        "condition": "Mới 95%, đầy đủ nắp",
+        "priceVnd": 390000,
+        "categoryId": "TB_DIEN_TU",
+        "locationCode": "KTX_KHU_B",
+        "locationText": "Sảnh C2, KTX Khu B ĐHQG-HCM"
+      }
+    },
+    {
+      "ownerEmail": "binh.buyer@gm.uit.edu.vn",
+      "imageFile": "rice-cooker.png",
+      "imageColors": [[225, 29, 72], [251, 113, 133]],
+      "items": [
+        {
+          "name": "Nồi cơm điện mini Sunhouse 1.2L",
+          "condition": "Lòng nồi chống dính còn tốt, kèm dây nguồn"
+        }
+      ],
+      "listing": {
+        "title": "Nồi cơm điện mini 1.2L Sunhouse cho phòng trọ",
+        "description": "Nấu vừa cho 1-2 bạn sinh viên ở trọ gần KTX Khu B, giữ ấm tốt, lòng nồi không trầy. Tặng kèm muỗng xới cơm.",
+        "condition": "Còn mới 88%, hoạt động tốt",
+        "priceVnd": 210000,
+        "categoryId": "DO_GIA_DUNG",
+        "locationCode": "KTX_KHU_B",
+        "locationText": "Chợ đêm Làng Đại học / KTX Khu B"
+      }
+    },
+    {
+      "ownerEmail": "binh.buyer@gm.uit.edu.vn",
+      "imageFile": "se100-book.png",
+      "imageColors": [[124, 58, 237], [167, 139, 250]],
+      "items": [
+        {
+          "name": "Giáo trình Nhập môn CNPM SE100",
+          "condition": "Sạch đẹp, kèm tập đề cương ôn thi"
+        }
+      ],
+      "listing": {
+        "title": "Giáo trình Nhập môn CNPM SE100 + đề cương ôn thi",
+        "description": "Sách môn SE100 khoa CNPM UIT, kèm bộ ghi chú sơ đồ UML và mẫu đặc tả Use Case cực hữu ích cho đồ án OOAD.",
+        "condition": "Mới 92%",
+        "priceVnd": 55000,
+        "categoryId": "GT_CNTT",
+        "locationCode": "UIT",
+        "locationText": "Thư viện UIT - Khu phố 6",
+        "courseCode": "SE100",
+        "courseName": "Nhập môn Công nghệ Phần mềm",
+        "author": "Khoa CNPM - UIT"
+      }
+    }
+  ]
+}

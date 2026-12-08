@@ -19,6 +19,7 @@ export type User = {
   profileApproved: boolean;
   accountStatus: string;
   restriction?: AccountRestriction | null;
+  avatarUrl?: string | null;
 };
 
 export type SessionState = {

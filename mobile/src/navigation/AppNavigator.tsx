@@ -12,6 +12,7 @@ import MyListingsScreen from '../screens/MyListingsScreen';
 import EditListingScreen from '../screens/EditListingScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
+import HelpCenterScreen from '../screens/HelpCenterScreen';
 import InventoryListScreen from '../screens/InventoryListScreen';
 import InventoryDetailScreen from '../screens/InventoryDetailScreen';
 import InventoryFormScreen from '../screens/InventoryFormScreen';
@@ -22,10 +23,12 @@ import OrdersScreen from '../screens/OrdersScreen';
 import OrderDetailScreen from '../screens/OrderDetailScreen';
 import ConversationsScreen from '../screens/ConversationsScreen';
 import ChatScreen from '../screens/ChatScreen';
+import SellerReviewsScreen from '../screens/SellerReviewsScreen';
+import ReportScreen from '../screens/ReportScreen';
 import { semantic } from '../theme';
 
 const Stack = createNativeStackNavigator<RootStack>();
-const TERRACOTTA_HEADER_ROUTES = new Set(['Listings', 'Profile']);
+const TERRACOTTA_HEADER_ROUTES = new Set(['Listings', 'Profile', 'Login', 'HelpCenter']);
 
 function getActiveRouteName(state: NavigationState | undefined): string {
   if (!state || !state.routes || state.routes.length === 0) {
@@ -68,8 +71,25 @@ export default function AppNavigator() {
           component={ListingsScreen}
           options={{ title: 'Khám phá', headerShown: false }}
         />
-        <Stack.Screen name="AuthFlow" component={AuthFlowScreen} options={{ title: 'Tài khoản' }} />
-        <Stack.Screen name="Login" component={LoginScreen} options={{ title: 'Đăng nhập' }} />
+        <Stack.Screen
+          name="AuthFlow"
+          component={AuthFlowScreen}
+          options={({ route }) => ({
+            title:
+              route.params?.mode === 'register'
+                ? 'Đăng ký'
+                : route.params?.mode === 'verify'
+                  ? 'Xác minh email'
+                  : route.params?.mode === 'reset'
+                    ? 'Quên mật khẩu'
+                    : 'Đổi mật khẩu',
+          })}
+        />
+        <Stack.Screen
+          name="Login"
+          component={LoginScreen}
+          options={{ title: 'Đăng nhập', headerShown: false }}
+        />
         <Stack.Screen name="Listing" component={ListingScreen} options={{ title: 'Chi tiết tin' }} />
         <Stack.Screen
           name="CreateListing"
@@ -94,7 +114,12 @@ export default function AppNavigator() {
         <Stack.Screen
           name="Settings"
           component={SettingsScreen}
-          options={{ title: 'Cài đặt tài khoản' }}
+          options={{ title: 'Cài đặt tài khoản', headerShown: false }}
+        />
+        <Stack.Screen
+          name="HelpCenter"
+          component={HelpCenterScreen}
+          options={{ title: 'Trung tâm trợ giúp', headerShown: false }}
         />
         <Stack.Screen
           name="InventoryList"
@@ -147,6 +172,23 @@ export default function AppNavigator() {
           name="Chat"
           component={ChatScreen}
           options={{ title: 'Trò chuyện & Thương lượng' }}
+        />
+        <Stack.Screen
+          name="SellerReviews"
+          component={SellerReviewsScreen}
+          options={({ route }) => ({
+            title: route.params?.isOwnProfile ? 'Đánh giá nhận được' : 'Đánh giá người bán',
+          })}
+        />
+        <Stack.Screen
+          name="Report"
+          component={ReportScreen}
+          options={({ route }) => ({
+            title:
+              route.params?.targetType === 'NGUOI_DUNG'
+                ? 'Báo cáo người dùng'
+                : 'Báo cáo tin đăng',
+          })}
         />
       </Stack.Navigator>
     </NavigationContainer>

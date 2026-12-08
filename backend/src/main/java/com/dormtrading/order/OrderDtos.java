@@ -55,7 +55,12 @@ public final class OrderDtos {
         DISPUTE_EVIDENCE_REQUESTED,
         DISPUTE_EVIDENCE_SUBMITTED,
         DISPUTE_RESOLVED_COMPLETED,
-        DISPUTE_RESOLVED_CANCELLED
+        DISPUTE_RESOLVED_CANCELLED,
+        REVIEW_RECEIVED,
+        REVIEW_PENDING_MODERATION,
+        REVIEW_UPDATED,
+        REVIEW_DELETED,
+        ORDER_NO_REVIEW_BONUS
     }
 
     public record CreateOrderRequest(
@@ -106,8 +111,12 @@ public final class OrderDtos {
     public record PartySummaryDto(
             UUID id,
             String displayName,
-            int reputationScore
+            int reputationScore,
+            String avatarUrl
     ) {
+        public PartySummaryDto(UUID id, String displayName, int reputationScore) {
+            this(id, displayName, reputationScore, null);
+        }
     }
 
     public record OrderListingSummaryDto(
@@ -163,6 +172,23 @@ public final class OrderDtos {
     ) {
     }
 
+    public record OrderReviewSummaryDto(
+            boolean canReview,
+            boolean canEdit,
+            boolean canDelete,
+            boolean withinReviewWindow,
+            Instant reviewDeadlineAt,
+            int daysRemaining,
+            boolean noReviewBonusApplied,
+            String lockReason,
+            UUID reviewId,
+            Integer rating,
+            String reviewStatus,
+            Long reviewVersion,
+            boolean hasPendingModerationReview
+    ) {
+    }
+
     public record OrderSummaryDto(
             UUID id,
             OrderListingSummaryDto listing,
@@ -181,7 +207,10 @@ public final class OrderDtos {
             Instant reservedAt,
             Instant deliveryStartedAt,
             Instant reportedDeliveredAt,
+            Instant completedAt,
             Instant cancelledAt,
+            String reviewStatus,
+            Instant reviewDeadlineAt,
             long version
     ) {
     }
@@ -212,7 +241,8 @@ public final class OrderDtos {
             Instant cancelledAt,
             Instant updatedAt,
             long version,
-            OrderViewerFlagsDto viewer
+            OrderViewerFlagsDto viewer,
+            OrderReviewSummaryDto reviewSummary
     ) {
     }
 

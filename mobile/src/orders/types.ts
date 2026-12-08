@@ -1,5 +1,6 @@
 import type { InventoryItemStatus } from '../inventory/types';
 import type { CollapsibleAlertTone, StatusTone, StatusVariant } from '../components/ui';
+import type { OrderReviewSummary, ReviewStatus } from '../reviews/types';
 
 export type OrderStatus =
   | 'YEU_CAU'
@@ -22,6 +23,7 @@ export interface PartySummary {
   id: string;
   displayName: string;
   reputationScore: number;
+  avatarUrl?: string | null;
 }
 
 export interface OrderListingSummary {
@@ -93,7 +95,10 @@ export interface OrderSummary {
   reservedAt: string | null;
   deliveryStartedAt: string | null;
   reportedDeliveredAt: string | null;
+  completedAt?: string | null;
   cancelledAt: string | null;
+  reviewStatus?: ReviewStatus | null;
+  reviewDeadlineAt?: string | null;
   version: number;
 }
 
@@ -124,6 +129,7 @@ export interface OrderDetail {
   updatedAt: string;
   version: number;
   viewer: OrderViewerFlags;
+  reviewSummary?: OrderReviewSummary | null;
 }
 
 export interface OrderPage {
@@ -324,17 +330,26 @@ export function getNotificationTone(type: string): CollapsibleAlertTone {
   if (normalized === 'DISPUTE_EVIDENCE_REQUESTED') return 'warning';
   if (normalized === 'DISPUTE_EVIDENCE_SUBMITTED') return 'accent';
   if (normalized.startsWith('ORDER_ESCALATED_')) return 'warning';
-  if (normalized.includes('CANCEL') || normalized.includes('REJECT')) return 'danger';
+  if (
+    normalized.includes('CANCEL') ||
+    normalized.includes('REJECT') ||
+    normalized.includes('REVIEW_DELETED')
+  ) {
+    return 'danger';
+  }
   if (
     normalized.includes('ACCEPTED') ||
     normalized.includes('CONFIRMED') ||
-    normalized.includes('DELIVERY_STARTED')
+    normalized.includes('DELIVERY_STARTED') ||
+    normalized.includes('REVIEW_RECEIVED') ||
+    normalized.includes('NO_REVIEW_BONUS')
   ) {
     return 'success';
   }
   if (
     normalized.includes('UPDATED') ||
     normalized.includes('WARNING') ||
+    normalized.includes('PENDING_MODERATION') ||
     normalized.startsWith('DISPUTE_')
   ) {
     return 'warning';

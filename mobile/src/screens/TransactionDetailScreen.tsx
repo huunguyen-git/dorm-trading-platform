@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -48,6 +47,7 @@ import {
   Toast,
   TransactionDetailSkeleton,
   TransactionStepper,
+  UserAvatar,
   useReduceMotion,
   type OtpVisualStatus,
   type StatusTone,
@@ -87,14 +87,15 @@ function PartyIdentityRow({
   rowTestID?: string;
 }) {
   const rep = formatReputationSummary(party.reputationScore);
-  const initials = getInitialsFromName(party.displayName);
   const isHighTrust = party.reputationScore >= 120;
 
   return (
     <View style={styles.partyRow} testID={rowTestID}>
-      <View style={styles.partyAvatar}>
-        <Text style={styles.partyAvatarText}>{initials}</Text>
-      </View>
+      <UserAvatar
+        size={40}
+        uri={party.avatarUrl}
+        name={party.displayName}
+      />
       <View style={styles.partyBody}>
         <Text style={styles.partyEyebrow}>{roleLabel}</Text>
         <Text style={styles.partyName} numberOfLines={1} testID={nameTestID}>
@@ -506,10 +507,9 @@ export default function TransactionDetailScreen() {
   };
 
   const handleReviewCta = () => {
-    Alert.alert(
-      'Đánh giá người bán',
-      'Tính năng đánh giá sau giao dịch sẽ sớm có mặt.',
-    );
+    const targetOrderId = detail?.id ?? transactionId;
+    if (!targetOrderId) return;
+    navigation.navigate('OrderDetail', { id: targetOrderId });
   };
 
   const toggleCheckedItem = (itemId: string) => {

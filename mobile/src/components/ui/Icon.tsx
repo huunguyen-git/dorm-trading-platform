@@ -62,6 +62,8 @@ export type AppIconName =
   | 'list'
   | 'cpu'
   | 'shopping-bag'
+  | 'shopping-cart'
+  | 'help-circle'
   | 'zap'
   | 'maximize-2'
   | 'trending-up'

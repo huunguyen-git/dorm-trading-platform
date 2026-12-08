@@ -51,6 +51,7 @@ import {
   InlineBanner,
   SectionHeading,
   StatusIndicator,
+  UserAvatar,
   type ActionSheetOption,
   type StatusTone,
 } from '../components/ui';
@@ -354,7 +355,7 @@ export default function ListingScreen() {
   const offerDisabled = isAuthenticated ? offerDisabledForMember : reserveBlockedByListing;
   const messageDisabled =
     isAuthenticated && (!isActiveMember || (detail ? !detail.viewer.canMessage : false));
-  const reportDisabled = isRestrictedOrPending;
+  const reportDisabled = isRestrictedOrPending || isOwner;
 
   const showUpcomingFeatureNotice = (featureLabel: string) => {
     Alert.alert(
@@ -535,10 +536,37 @@ export default function ListingScreen() {
       navigation.navigate('Login');
       return;
     }
-    showUpcomingFeatureNotice('Báo cáo tin');
+    navigation.navigate('Report', {
+      targetType: 'TIN_DANG',
+      targetId: display.id,
+      targetOwnerId: display.seller.id,
+      targetTitle: display.title,
+      sellerName: display.seller.displayName,
+      listingId: display.id,
+      listingTitle: display.title,
+    });
   };
 
-  const sellerInitial = (display.seller.displayName.trim()[0] ?? 'T').toUpperCase();
+  const handleReportSellerPress = () => {
+    if (reportDisabled || !display.seller.id) return;
+    setReputationSheetOpen(false);
+    if (!isAuthenticated) {
+      navigation.navigate('Login');
+      return;
+    }
+    navigation.navigate('Report', {
+      targetType: 'NGUOI_DUNG',
+      targetId: display.seller.id,
+      targetTitle: display.seller.displayName,
+      listingId: display.id,
+      listingTitle: display.title,
+    });
+  };
+
+  const sellerAvatarUri =
+    user?.id && display.seller.id === user.id
+      ? (user.avatarUrl ?? display.seller.avatarUrl)
+      : display.seller.avatarUrl;
   const reputationSummary = formatReputationSummary(display.seller.reputationScore);
   const isHighTrustSeller = display.seller.reputationScore >= HIGH_TRUST_THRESHOLD;
   const ratingText =
@@ -664,6 +692,23 @@ export default function ListingScreen() {
           onPress: () => setReputationSheetOpen(true),
           testID: 'action-sheet-reputation',
         },
+        ...(display.seller.id
+          ? [
+              {
+                key: 'seller-reviews',
+                label: 'Xem đánh giá người bán',
+                icon: 'star' as const,
+                onPress: () =>
+                  navigation.navigate('SellerReviews', {
+                    sellerId: display.seller.id,
+                    sellerName: display.seller.displayName,
+                    reputationScore: display.seller.reputationScore,
+                    isOwnProfile: false,
+                  }),
+                testID: 'action-sheet-seller-reviews',
+              },
+            ]
+          : []),
         {
           key: 'refresh',
           label: 'Tải lại thông tin',
@@ -680,6 +725,19 @@ export default function ListingScreen() {
           onPress: handleReportPress,
           testID: 'action-sheet-report',
         },
+        ...(display.seller.id
+          ? [
+              {
+                key: 'report-seller',
+                label: 'Báo cáo người bán',
+                icon: 'flag' as const,
+                destructive: true,
+                disabled: reportDisabled,
+                onPress: handleReportSellerPress,
+                testID: 'action-sheet-report-seller',
+              },
+            ]
+          : []),
       ];
 
   const expiryChipText = formatListingExpiryChip(display.status, display.expiresAt);
@@ -1084,9 +1142,11 @@ export default function ListingScreen() {
           accessibilityLabel={`Xem thông tin uy tín của ${display.seller.displayName}`}
           style={({ pressed }) => [styles.sellerStrip, pressed && styles.rowPressed]}
         >
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{sellerInitial}</Text>
-          </View>
+          <UserAvatar
+            size={44}
+            uri={sellerAvatarUri}
+            name={display.seller.displayName}
+          />
 
           <View style={styles.sellerIdentity}>
             <View style={styles.sellerNameRow}>
@@ -1580,9 +1640,48 @@ export default function ListingScreen() {
         onClose={() => setReputationSheetOpen(false)}
         title="Điểm uy tín người bán"
         subtitle={display.seller.displayName}
-        footerLabel="Đã hiểu"
-        onFooterPress={() => setReputationSheetOpen(false)}
         testID="reputation-info-sheet"
+        footerSlot={
+          <View style={styles.reputationSheetFooter}>
+            <Pressable
+              testID="reputation-sheet-close-btn"
+              accessibilityRole="button"
+              accessibilityLabel="Đã hiểu"
+              onPress={() => setReputationSheetOpen(false)}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                styles.reputationSheetCloseBtn,
+                pressed && styles.secondaryBtnPressed,
+              ]}
+            >
+              <Text style={styles.secondaryBtnText}>Đã hiểu</Text>
+            </Pressable>
+            {display.seller.id ? (
+              <Pressable
+                testID="open-seller-reviews-from-sheet"
+                accessibilityRole="button"
+                accessibilityLabel="Xem đánh giá công khai"
+                onPress={() => {
+                  setReputationSheetOpen(false);
+                  navigation.navigate('SellerReviews', {
+                    sellerId: display.seller.id,
+                    sellerName: display.seller.displayName,
+                    reputationScore: display.seller.reputationScore,
+                    isOwnProfile: isOwner,
+                  });
+                }}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  styles.reputationSheetReviewsBtn,
+                  pressed && styles.primaryBtnPressed,
+                ]}
+              >
+                <Icon name="star" size={15} color={component.button.primaryFg} />
+                <Text style={styles.primaryBtnText}>Xem đánh giá ({display.seller.reviewCount})</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        }
       >
         <View style={styles.reputationSheetBody}>
           <View style={styles.reputationOverviewRow}>
@@ -1622,6 +1721,30 @@ export default function ListingScreen() {
               </Text>
             </View>
           </View>
+
+          {!isOwner && display.seller.id ? (
+            <>
+              <HairlineDivider />
+              <Pressable
+                testID="report-seller-button"
+                disabled={reportDisabled}
+                onPress={handleReportSellerPress}
+                accessibilityRole="button"
+                accessibilityLabel="Báo cáo người dùng này"
+                accessibilityState={{ disabled: reportDisabled }}
+                style={({ pressed }) => [
+                  styles.reportLink,
+                  reportDisabled && styles.disabledControl,
+                  pressed && !reportDisabled && styles.pressedControl,
+                ]}
+              >
+                <Icon name="flag" size={14} color={semantic.color.danger} />
+                <Text style={[styles.reportLinkText, { color: semantic.color.danger }]}>
+                  Báo cáo người dùng này
+                </Text>
+              </Pressable>
+            </>
+          ) : null}
         </View>
       </BottomSheet>
 
@@ -2296,5 +2419,18 @@ const styles = StyleSheet.create({
     ...semantic.type.caption,
     flex: 1,
     lineHeight: 19,
+  },
+  reputationSheetFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2.5],
+  },
+  reputationSheetCloseBtn: {
+    paddingHorizontal: primitive.space[4],
+  },
+  reputationSheetReviewsBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: primitive.space[1.5],
   },
 });

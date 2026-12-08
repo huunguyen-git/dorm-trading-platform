@@ -7,6 +7,7 @@ import java.time.*;
 import java.util.*;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import com.dormtrading.iam.profile.AvatarUrlHelper;
 import com.dormtrading.review.reputation.ReputationLedgerService;
 import com.nimbusds.jose.*;
 import com.nimbusds.jose.crypto.MACSigner;
@@ -53,7 +54,13 @@ public class AuthService {
     public record Restriction(String accountStatus, String lockType, String reason,
                               Instant lockedUntil, boolean appealable, int reputationScore) {}
     public record User(UUID id, String name, String email, String studentId, String role, List<String> roles,
-                       boolean emailVerified, boolean profileApproved, String accountStatus, Restriction restriction) {}
+                       boolean emailVerified, boolean profileApproved, String accountStatus, Restriction restriction,
+                       String avatarUrl) {
+        public User(UUID id, String name, String email, String studentId, String role, List<String> roles,
+                    boolean emailVerified, boolean profileApproved, String accountStatus, Restriction restriction) {
+            this(id, name, email, studentId, role, roles, emailVerified, profileApproved, accountStatus, restriction, null);
+        }
+    }
     public record Session(String token, String refreshToken, User user) {
         @Override public String toString() { return "Session[redacted]"; }
     }
@@ -289,8 +296,10 @@ public class AuthService {
                         ((Number) row.get("diem_uy_tin")).intValue()
                 )
                 : null;
-        return new User((UUID)row.get("user_id"),row.get("ho_ten").toString(),row.get("email").toString(),row.get("mssv").toString(),role,roles,
-                Boolean.TRUE.equals(row.get("email_verified")),Boolean.TRUE.equals(row.get("profile_approved")),status,restriction);
+        UUID userId = (UUID) row.get("user_id");
+        return new User(userId, row.get("ho_ten").toString(), row.get("email").toString(), row.get("mssv").toString(), role, roles,
+                Boolean.TRUE.equals(row.get("email_verified")), Boolean.TRUE.equals(row.get("profile_approved")), status, restriction,
+                AvatarUrlHelper.format(userId, instant(row, "avatar_updated_at")));
     }
     private Session tokens(UUID sid, int generation, User user, String client) {
         String refresh = randomToken();

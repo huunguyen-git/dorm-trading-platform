@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { profileApi } from '../profile/api';
 import { useSession, type User } from '../auth/session';
+import { usePreferences } from '../preferences/store';
 import SettingsScreen from './SettingsScreen';
 
 const mockReset = jest.fn();
@@ -48,6 +49,7 @@ const activeMember: User = {
 describe('UC-15 · Tự xóa tài khoản trên màn hình Cài đặt', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    usePreferences.getState().resetForTests();
     useSession.setState({
       token: 'member-jwt',
       user: activeMember,
@@ -114,5 +116,34 @@ describe('UC-15 · Tự xóa tài khoản trên màn hình Cài đặt', () => {
 
     expect(screen.queryByTestId('settings-delete')).toBeNull();
     expect(screen.getByText(/Tài khoản đang bị khóa nên không thể đổi email hay mật khẩu/)).toBeTruthy();
+  });
+
+  test('không còn mục thông tin thừa và các tùy chọn ứng dụng hoạt động thật', async () => {
+    render(<SettingsScreen />);
+
+    expect(screen.queryByText('Bảo vệ dữ liệu cá nhân')).toBeNull();
+    expect(screen.getByTestId('settings-header-email').props.children).toContain('***');
+
+    fireEvent.press(screen.getByTestId('settings-mask-pii-switch'));
+    expect(usePreferences.getState().maskSensitiveInfo).toBe(false);
+    expect(screen.getByTestId('settings-header-email').props.children).toBe('quan@uit.edu.vn');
+
+    fireEvent.press(screen.getByTestId('settings-haptics-switch'));
+    expect(usePreferences.getState().hapticsEnabled).toBe(false);
+
+    fireEvent.press(screen.getByTestId('settings-location-row'));
+    expect(screen.getByTestId('settings-location-sheet')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('settings-location-option-KTX_KHU_A'));
+    await waitFor(() => expect(usePreferences.getState().defaultLocationCode).toBe('KTX_KHU_A'));
+    expect(screen.getByTestId('settings-location-value').props.children).toBe('KTX Khu A');
+
+    fireEvent.press(screen.getByTestId('settings-safety-row'));
+    expect(screen.getByTestId('settings-safety-sheet')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('settings-help-center'));
+    expect(mockNavigate).toHaveBeenCalledWith('HelpCenter');
+
+    fireEvent.press(screen.getByTestId('settings-customer-care'));
+    expect(mockNavigate).toHaveBeenCalledWith('HelpCenter', { initialTab: 'support' });
   });
 });
