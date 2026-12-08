@@ -24,6 +24,7 @@ import { useSellerListings } from '../listings/sellerStore';
 import { useTransactions } from '../transactions/store';
 import { formatReputationSummary, formatShortDate } from '../listings/types';
 import { useOrders } from '../orders/store';
+import { useInboxUnreadCount } from '../chat/inboxRead';
 import { useReviews } from '../reviews/store';
 import { StarRatingRow } from '../components/reviews';
 import { Action, Field, Notice } from '../components/AuthUI';
@@ -103,6 +104,7 @@ export default function ProfileScreen() {
   const pendingTxCount = useTransactions((s) => s.pendingActionCount);
   const loadPendingTxCount = useTransactions((s) => s.loadPendingActionCount);
   const unreadOrderNotifications = useOrders((s) => s.unreadCount);
+  const unreadChats = useInboxUnreadCount();
   const myReceivedReviews = useReviews((s) => s.myReceivedReviews);
   const maskSensitiveInfo = usePreferences((s) => s.maskSensitiveInfo);
 
@@ -496,6 +498,9 @@ export default function ProfileScreen() {
               ]}
             >
               <Icon name="message-circle" size={18} color={semantic.color.textInverse} />
+              {isActiveMember && unreadChats > 0 ? (
+                <View style={styles.heroBadgeDot} testID="profile-header-chat-badge" />
+              ) : null}
             </Pressable>
           </View>
         </View>

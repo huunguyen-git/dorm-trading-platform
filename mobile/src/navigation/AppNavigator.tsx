@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { NavigationContainer, type NavigationState } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
@@ -25,6 +26,9 @@ import ConversationsScreen from '../screens/ConversationsScreen';
 import ChatScreen from '../screens/ChatScreen';
 import SellerReviewsScreen from '../screens/SellerReviewsScreen';
 import { semantic } from '../theme';
+import { useSession } from '../auth/session';
+import { useInboxRead } from '../chat/inboxRead';
+import { useChat } from '../chat/store';
 
 const Stack = createNativeStackNavigator<RootStack>();
 const TERRACOTTA_HEADER_ROUTES = new Set(['Listings', 'Profile', 'Login', 'HelpCenter']);
@@ -44,6 +48,60 @@ function getActiveRouteName(state: NavigationState | undefined): string {
 export default function AppNavigator() {
   const [activeRoute, setActiveRoute] = useState<string>('Listings');
   const hasTerracottaHeader = TERRACOTTA_HEADER_ROUTES.has(activeRoute);
+  const memberId = useSession((state) =>
+    state.token && state.user?.roles.includes('MEMBER') ? state.user.id : null,
+  );
+  const lastActivityRefresh = useRef<{ viewerId: string; time: number } | null>(null);
+
+  useEffect(() => {
+    if (memberId) {
+      void useInboxRead.getState().hydrate(memberId);
+    }
+  }, [memberId]);
+
+  useEffect(() => {
+    if (!memberId || (activeRoute !== 'Listings' && activeRoute !== 'Profile')) return;
+    const controller = new AbortController();
+    let loading = false;
+    const refreshActivity = async () => {
+      if (
+        controller.signal.aborted ||
+        loading ||
+        AppState.currentState === 'background' ||
+        AppState.currentState === 'inactive'
+      ) {
+        return;
+      }
+      const now = Date.now();
+      const last = lastActivityRefresh.current;
+      if (last?.viewerId === memberId && now - last.time < 4000) return;
+      lastActivityRefresh.current = { viewerId: memberId, time: now };
+      loading = true;
+      try {
+        await useInboxRead.getState().hydrate(memberId);
+        const rows = await useChat
+          .getState()
+          .loadConversations({ silent: true, signal: controller.signal });
+        if (!controller.signal.aborted && useSession.getState().user?.id === memberId) {
+          useInboxRead.getState().syncBaseline(memberId, rows);
+        }
+      } catch {
+        // Ignore transient background poll failures
+      } finally {
+        loading = false;
+      }
+    };
+    void refreshActivity();
+    const timer = setInterval(() => void refreshActivity(), 8000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshActivity();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+      controller.abort();
+    };
+  }, [activeRoute, memberId]);
 
   return (
     <NavigationContainer

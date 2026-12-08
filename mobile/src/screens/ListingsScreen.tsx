@@ -19,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../navigation';
 import { buildMediaImageSource, RestrictedAccountError } from '../api/client';
 import { resolveUserRestriction, useSession } from '../auth/session';
+import { useInboxUnreadCount } from '../chat/inboxRead';
 import {
   normalizeSearchTypeParam,
   type DiscoverySearchFilters,
@@ -138,6 +139,7 @@ export default function ListingsScreen() {
   );
   const isMember = Boolean(token && user?.roles.includes('MEMBER'));
   const inboxDisabled = Boolean(token && !isMember);
+  const unreadChats = useInboxUnreadCount();
 
   const legacyLoad = useListings((state) => state.load);
   const legacyListings = useListings((state) => state.listings);
@@ -910,7 +912,11 @@ export default function ListingsScreen() {
               }}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Hộp thư cá nhân"
+              accessibilityLabel={
+                unreadChats > 0
+                  ? `Hộp thư cá nhân, ${unreadChats} cuộc trò chuyện có tin mới`
+                  : 'Hộp thư cá nhân'
+              }
               accessibilityState={{ disabled: inboxDisabled }}
               style={({ pressed }) => [
                 styles.refreshBtn,
@@ -919,6 +925,13 @@ export default function ListingsScreen() {
               ]}
             >
               <Icon name="message-circle" size={16} color={semantic.color.textInverse} />
+              {unreadChats > 0 ? (
+                <View style={styles.headerBadge} testID="discovery-inbox-badge">
+                  <Text style={styles.headerBadgeText}>
+                    {unreadChats > 9 ? '9+' : unreadChats}
+                  </Text>
+                </View>
+              ) : null}
             </Pressable>
 
             <Pressable
@@ -1276,12 +1289,31 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   refreshBtn: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: primitive.radius.full,
     backgroundColor: semantic.color.inversePillBg,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -3,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  headerBadgeText: {
+    ...semantic.type.micro,
+    color: semantic.color.accent,
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: primitive.fontWeight.bold,
   },
   refreshBtnPressed: {
     opacity: primitive.opacity.pressed,

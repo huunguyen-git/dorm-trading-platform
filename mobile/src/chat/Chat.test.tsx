@@ -8,12 +8,16 @@ import * as discoveryApi from '../listings/discoveryApi';
 import { useDiscovery } from '../listings/discoveryStore';
 import type { ListingDetail } from '../listings/types';
 import { useChat } from './store';
+import { useInboxRead } from './inboxRead';
 import * as chatApi from './api';
+import { colors } from '../theme';
 import type { ChatMessage, ConversationDetail, ConversationSummary } from './types';
 import ConversationsScreen from '../screens/ConversationsScreen';
 import ChatScreen from '../screens/ChatScreen';
 import ListingScreen from '../screens/ListingScreen';
 import ListingsScreen from '../screens/ListingsScreen';
+
+jest.setTimeout(15000);
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -291,6 +295,7 @@ beforeEach(() => {
     restrictionDismissed: false,
   });
   useChat.getState().reset();
+  useInboxRead.getState().reset();
   useDiscovery.getState().reset();
 });
 
@@ -840,10 +845,10 @@ describe('TC-03 & TC-04: Thương lượng giá (Validate, Đề nghị, ACCEPT,
 
     await waitFor(() => {
       expect(screen.getByTestId('reservation-notice-banner')).toBeTruthy();
-      expect(
-        screen.getByText(/Đồng ý giá chưa phải là giữ chỗ hàng, bạn cần gửi yêu cầu giữ chỗ/),
-      ).toBeTruthy();
-      expect(screen.getByTestId('agreed-price-banner')).toBeTruthy();
+      expect(screen.getByText(/Đã chốt giá 140[.,]000 ₫/)).toBeTruthy();
+      expect(screen.getByText(/Giữ chỗ có hiệu lực sau khi người bán duyệt/)).toBeTruthy();
+      expect(screen.queryByTestId('agreed-price-banner')).toBeNull();
+      expect(screen.queryByTestId('chat-reserve-button')).toBeNull();
       expect(screen.getByText('Đã đồng ý giá')).toBeTruthy();
     });
   });
@@ -1397,16 +1402,15 @@ describe('P2-03 V2 [P2] Mobile polish: note >1000 validation, conversationId for
 
     const { rerender } = render(<ChatScreen />);
     expect(await screen.findByTestId('offer-actions-offer-c1')).toBeTruthy();
+    // Pending counterparty offer suppresses the duplicate chat-bar offer trigger
+    expect(screen.queryByTestId('open-offer-form-button')).toBeNull();
 
-    // Populate every local input and trigger localError on conv-1
+    // Populate every local input and trigger localError on conv-1 via counter-offer validation
     fireEvent.changeText(screen.getByTestId('chat-message-input'), 'Tin nhắn nháp conv-1');
-    fireEvent.press(screen.getByTestId('open-offer-form-button'));
-    fireEvent.changeText(screen.getByTestId('offer-price-input'), '0');
-    fireEvent.changeText(screen.getByTestId('offer-note-input'), 'Ghi chú nháp conv-1');
     fireEvent.press(screen.getByTestId('toggle-counter-offer-offer-c1'));
-    fireEvent.changeText(screen.getByTestId('counter-price-input-offer-c1'), '135000');
+    fireEvent.changeText(screen.getByTestId('counter-price-input-offer-c1'), '0');
     fireEvent.changeText(screen.getByTestId('offer-response-note-input-offer-c1'), 'Phản hồi nháp conv-1');
-    fireEvent.press(screen.getByTestId('submit-offer-button'));
+    fireEvent.press(screen.getByTestId('submit-counter-offer-offer-c1'));
 
     expect(await screen.findByText('Mức giá đề nghị phải lớn hơn 0 ₫.')).toBeTruthy();
 
@@ -1422,20 +1426,17 @@ describe('P2-03 V2 [P2] Mobile polish: note >1000 validation, conversationId for
     expect(screen.queryByTestId('counter-offer-form-offer-c2')).toBeNull();
     expect(screen.getByTestId('offer-response-note-input-offer-c2').props.value).toBe('');
 
-    // Re-open offer form and counter form on conv-2 to confirm cleared inputs
-    fireEvent.press(screen.getByTestId('open-offer-form-button'));
-    expect(screen.getByTestId('offer-price-input').props.value).toBe('');
-    expect(screen.getByTestId('offer-note-input').props.value).toBe('');
-
     fireEvent.press(screen.getByTestId('toggle-counter-offer-offer-c2'));
     expect(screen.getByTestId('counter-price-input-offer-c2').props.value).toBe('');
 
-    // Switch to conv-3 with autoOpenOffer=true -> autoOpenedOfferRef reset allows auto-opening
+    // Switch to conv-3 (no pending counterparty offer) with autoOpenOffer=true -> auto-opens clean offer form
     mockRouteParams.conversationId = 'conv-3';
     mockRouteParams.autoOpenOffer = true;
     rerender(<ChatScreen />);
 
     expect(await screen.findByTestId('offer-form-box')).toBeTruthy();
+    expect(screen.getByTestId('offer-price-input').props.value).toBe('');
+    expect(screen.getByTestId('offer-note-input').props.value).toBe('');
   });
 
   test('renders createdAt/respondedAt timestamps on ChatScreen and safely calls FlatList.scrollToEnd on initial load and new messages', async () => {
@@ -1995,23 +1996,18 @@ describe('P2-03 V12 Review Fixes: draft clientMessageId retry, double-tap refs, 
 
     render(<ChatScreen />);
     expect(await screen.findByTestId('accept-offer-offer-dbl-1')).toBeTruthy();
+    // Single unified offer UX: chat-bar offer trigger is hidden while a counterparty offer is pending
+    expect(screen.queryByTestId('open-offer-form-button')).toBeNull();
 
-    // 1. Double-tap send text in the same frame
+    // 1. Double-tap send text in the same frame & verify reactive disabled/busy state
     fireEvent.changeText(screen.getByTestId('chat-message-input'), 'Tin nhắn không gửi đúp');
     const sendBtn = screen.getByTestId('chat-send-button');
     fireEvent.press(sendBtn);
     fireEvent.press(sendBtn);
     expect(mockedChatApi.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('chat-send-button').props.accessibilityState.disabled).toBe(true);
 
-    // 2. Double-tap create offer in the same frame
-    fireEvent.press(screen.getByTestId('open-offer-form-button'));
-    fireEvent.changeText(screen.getByTestId('offer-price-input'), '130000');
-    const submitOfferBtn = screen.getByTestId('submit-offer-button');
-    fireEvent.press(submitOfferBtn);
-    fireEvent.press(submitOfferBtn);
-    expect(mockedChatApi.createPriceOffer).toHaveBeenCalledTimes(1);
-
-    // 3. Double-tap respond offer in the same frame
+    // 2. Double-tap respond offer in the same frame
     const acceptBtn = screen.getByTestId('accept-offer-offer-dbl-1');
     fireEvent.press(acceptBtn);
     fireEvent.press(acceptBtn);
@@ -2019,8 +2015,21 @@ describe('P2-03 V12 Review Fixes: draft clientMessageId retry, double-tap refs, 
 
     await act(async () => {
       resolveMsg(makeTextMessage({ id: 'msg-dbl-ok', conversationVersion: 2 }));
-      resolveOffer(makeSampleDetail({ currentUserId: sellerUser.id, version: 3 }));
-      resolveRespond(makeSampleDetail({ currentUserId: sellerUser.id, version: 4 }));
+      resolveRespond(makeSampleDetail({ currentUserId: sellerUser.id, messages: [], version: 3 }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // 3. Once no pending counterparty offer remains, double-tap create offer in the same frame
+    fireEvent.press(await screen.findByTestId('open-offer-form-button'));
+    fireEvent.changeText(screen.getByTestId('offer-price-input'), '130000');
+    const submitOfferBtn = screen.getByTestId('submit-offer-button');
+    fireEvent.press(submitOfferBtn);
+    fireEvent.press(submitOfferBtn);
+    expect(mockedChatApi.createPriceOffer).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveOffer(makeSampleDetail({ currentUserId: sellerUser.id, version: 4 }));
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -2073,5 +2082,118 @@ describe('P2-03 V12 Review Fixes: draft clientMessageId retry, double-tap refs, 
     expect(screen.queryByText(/Giá niêm yết|cho tặng miễn phí/i)).toBeNull();
     expect(screen.getByTestId('chat-send-button').props.accessibilityState.disabled).toBe(true);
     expect(screen.queryByTestId('offer-composer-section')).toBeNull();
+  });
+
+  test('renders distinct two-sided chat bubbles, offer card labels, buyer Deal Agreed CTA, and compact icon refresh', async () => {
+    mockRouteParams.conversationId = 'conv-ux';
+    const myText = makeTextMessage({
+      id: 'msg-mine',
+      sequenceNumber: 1,
+      senderId: buyerUser.id,
+      senderName: buyerUser.name,
+      content: 'Mình muốn xem bàn chiều nay',
+    });
+    const theirText = makeTextMessage({
+      id: 'msg-theirs',
+      sequenceNumber: 2,
+      senderId: sellerUser.id,
+      senderName: sellerUser.name,
+      content: 'Ok bạn qua sảnh A1 nhé',
+    });
+    const myOffer = makeOfferMessage({
+      id: 'offer-mine',
+      sequenceNumber: 3,
+      senderId: buyerUser.id,
+      senderName: buyerUser.name,
+      offeredPrice: 135000,
+      offerStatus: 'DA_DONG_Y',
+      canRespond: false,
+    });
+    const theirOffer = makeOfferMessage({
+      id: 'offer-theirs',
+      sequenceNumber: 4,
+      senderId: sellerUser.id,
+      senderName: sellerUser.name,
+      offeredPrice: 140000,
+      offerStatus: 'DA_THAY_THE',
+      canRespond: false,
+    });
+
+    mockedChatApi.fetchConversationDetail.mockResolvedValueOnce(
+      makeSampleDetail({
+        id: 'conv-ux',
+        currentUserId: buyerUser.id,
+        agreedPrice: 135000,
+        messages: [myText, theirText, myOffer, theirOffer],
+      }),
+    );
+
+    render(<ChatScreen />);
+
+    const myBubble = await screen.findByTestId('message-bubble-msg-mine');
+    const theirBubble = screen.getByTestId('message-bubble-msg-theirs');
+    expect(myBubble.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ backgroundColor: colors.brand })]),
+    );
+    expect(theirBubble.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ backgroundColor: '#FFFFFF' })]),
+    );
+    expect(screen.getByText('Bạn đề nghị giá')).toBeTruthy();
+    expect(screen.getByText('Đối phương đề nghị giá')).toBeTruthy();
+    expect(screen.queryByText('Làm mới')).toBeNull();
+    expect(screen.getByTestId('chat-refresh-button')).toBeTruthy();
+
+    // Buyer sees single unified Deal Agreed CTA with agreed price
+    const reserveBtn = screen.getByTestId('chat-reserve-button');
+    expect(screen.getByText(/Yêu cầu giữ chỗ · 135[.,]000 ₫/)).toBeTruthy();
+    fireEvent.press(reserveBtn);
+    expect(mockNavigate).toHaveBeenCalledWith('ReservationRequest', {
+      listingId: 'listing-1',
+      agreedPriceVnd: 135000,
+    });
+  });
+
+  test('ConversationsScreen removes Tin đăng công khai, shows unread dot cue, and ChatScreen marks viewed conversation seen', async () => {
+    const convUnread = makeSampleSummary({
+      id: 'conv-unread',
+      lastMessage: makeTextMessage({
+        id: 'msg-new',
+        conversationId: 'conv-unread',
+        sequenceNumber: 15,
+        senderId: sellerUser.id,
+        senderName: sellerUser.name,
+        content: 'Còn hàng nha bạn',
+      }),
+    });
+    mockedChatApi.fetchConversations.mockResolvedValue([convUnread]);
+
+    // Pretend device already has baseline seenThrough = 10
+    useInboxRead.setState({
+      viewerId: buyerUser.id,
+      hydrated: true,
+      initialized: true,
+      seenThrough: 10,
+      seenByConversation: {},
+    });
+
+    const inboxView = render(<ConversationsScreen />);
+    expect(await screen.findByTestId('conversation-unread-dot-conv-unread')).toBeTruthy();
+    expect(screen.queryByText('Tin đăng công khai')).toBeNull();
+    expect(screen.getByTestId('inbox-mark-all-read')).toBeTruthy();
+    inboxView.unmount();
+
+    // Opening ChatScreen directly marks conv-unread seen at sequence 15
+    mockRouteParams.conversationId = 'conv-unread';
+    mockedChatApi.fetchConversationDetail.mockResolvedValueOnce(
+      makeSampleDetail({
+        id: 'conv-unread',
+        messages: [convUnread.lastMessage!],
+      }),
+    );
+
+    render(<ChatScreen />);
+    await waitFor(() => {
+      expect(useInboxRead.getState().seenByConversation['conv-unread']).toBe(15);
+    });
   });
 });

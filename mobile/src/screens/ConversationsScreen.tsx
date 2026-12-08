@@ -1,22 +1,29 @@
+import { useCallback } from 'react';
 import {
   FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../navigation';
 import { resolveUserRestriction, useSession } from '../auth/session';
+import {
+  isConversationUnread,
+  useInboxRead,
+  useInboxUnreadCount,
+} from '../chat/inboxRead';
 import { useChat } from '../chat/store';
 import { useConversationRefresh } from '../chat/useConversationRefresh';
-import type { ConversationSummary } from '../chat/types';
-import { Action, Notice, ui } from '../components/AuthUI';
+import type { ConversationLoadOptions, ConversationSummary } from '../chat/types';
+import { Notice, ui } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
+import { Icon } from '../components/ui/Icon';
 import { UserAvatar } from '../components/ui/UserAvatar';
-import { colors, radius, space, text } from '../theme';
+import { colors, primitive, radius, semantic, space } from '../theme';
 
 function formatConversationTime(iso?: string | null): string | null {
   if (!iso) {
@@ -43,8 +50,41 @@ export default function ConversationsScreen() {
   const hasVisibleRestriction = Boolean(
     restriction ?? (restrictionDismissed ? null : resolveUserRestriction(user)),
   );
-  const { conversations, error, loadConversations, clearError } = useChat();
-  const { refreshing, refresh } = useConversationRefresh(loadConversations, clearError);
+  const conversations = useChat((s) => s.conversations);
+  const error = useChat((s) => s.error);
+  const loadConversations = useChat((s) => s.loadConversations);
+  const clearError = useChat((s) => s.clearError);
+  const seenThrough = useInboxRead((s) =>
+    s.viewerId === user?.id && s.initialized ? s.seenThrough : null,
+  );
+  const seenByConversation = useInboxRead((s) =>
+    s.viewerId === user?.id ? s.seenByConversation : EMPTY_SEEN_MAP,
+  );
+  const unreadCount = useInboxUnreadCount();
+
+  const loadInbox = useCallback(
+    async (options: ConversationLoadOptions) => {
+      const rows = await loadConversations(options);
+      const viewerId = user?.id;
+      if (!viewerId || options.signal?.aborted) return;
+      await useInboxRead.getState().hydrate(viewerId);
+      if (options.signal?.aborted || useSession.getState().user?.id !== viewerId) return;
+      useInboxRead.getState().syncBaseline(viewerId, rows);
+    },
+    [loadConversations, user?.id],
+  );
+  const { refreshing, refresh } = useConversationRefresh(loadInbox, clearError);
+  const canRefresh = Boolean(token && user?.roles.includes('MEMBER'));
+
+  const handleMarkAllRead = () => {
+    const viewerId = user?.id;
+    if (!viewerId) return;
+    const newest = conversations.reduce(
+      (maxSeq, row) => Math.max(maxSeq, row.lastMessage?.sequenceNumber ?? 0),
+      0,
+    );
+    useInboxRead.getState().markSeen(viewerId, newest);
+  };
 
   const renderConversationCard = ({ item }: { item: ConversationSummary }) => {
     const listingTitle =
@@ -72,14 +112,19 @@ export default function ConversationsScreen() {
     const isBuyerRole = Boolean(user?.id && item.buyerId === user.id);
     const counterpartyAvatar = isBuyerRole ? item.seller?.avatarUrl : item.buyer?.avatarUrl;
     const updatedTime = formatConversationTime(item.lastMessage?.createdAt ?? item.updatedAt);
+    const unread = isConversationUnread(item, user?.id, seenThrough, seenByConversation);
 
     return (
       <Pressable
         testID={`conversation-item-${item.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`Hội thoại với ${item.counterpartyName}`}
+        accessibilityLabel={`Hội thoại với ${item.counterpartyName}${unread ? ', có tin mới' : ''}`}
         onPress={() => navigation.navigate('Chat', { conversationId: item.id })}
-        style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}
+        style={({ pressed }) => [
+          styles.card,
+          unread && styles.cardUnread,
+          pressed && { opacity: primitive.opacity.pressed },
+        ]}
       >
         <View style={styles.cardHeader}>
           <UserAvatar
@@ -90,11 +135,23 @@ export default function ConversationsScreen() {
           <Text style={styles.counterpartyName} numberOfLines={1}>
             {item.counterpartyName}
           </Text>
-          {updatedTime ? (
-            <Text style={styles.updatedTime} testID={`conversation-time-${item.id}`}>
-              {updatedTime}
-            </Text>
-          ) : null}
+          <View style={styles.timeUnreadGroup}>
+            {updatedTime ? (
+              <Text
+                style={[styles.updatedTime, unread && styles.updatedTimeUnread]}
+                testID={`conversation-time-${item.id}`}
+              >
+                {updatedTime}
+              </Text>
+            ) : null}
+            {unread ? (
+              <View
+                testID={`conversation-unread-dot-${item.id}`}
+                accessibilityLabel="Tin nhắn chưa đọc"
+                style={styles.unreadDot}
+              />
+            ) : null}
+          </View>
         </View>
 
         {roleLabel || isCounterpartyRestricted ? (
@@ -152,7 +209,11 @@ export default function ConversationsScreen() {
           ) : null}
         </View>
 
-        <Text style={styles.lastMessage} numberOfLines={2}>
+        <Text
+          testID={`conversation-preview-${item.id}`}
+          style={[styles.lastMessage, unread && styles.lastMessageUnread]}
+          numberOfLines={2}
+        >
           {lastMessagePreview}
         </Text>
       </Pressable>
@@ -160,28 +221,43 @@ export default function ConversationsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={ui.brand}>DORM TRADING</Text>
-        <Text style={[text.title, { marginTop: space.xs }]}>Hộp thư cá nhân</Text>
-        <Text style={ui.caption}>
-          Trao đổi trực tiếp về tình trạng đồ, địa điểm hẹn gặp và thương lượng mức giá.
-        </Text>
-        <View style={styles.actionsBar}>
-          <Action
-            secondary
-            title="Làm mới"
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      {canRefresh ? (
+        <View style={styles.toolbar}>
+          <View style={styles.toolbarLeft}>
+            {conversations.length > 0 ? (
+              <Text style={ui.caption}>{conversations.length} cuộc trò chuyện</Text>
+            ) : null}
+            {unreadCount > 0 ? (
+              <Pressable
+                testID="inbox-mark-all-read"
+                accessibilityRole="button"
+                accessibilityLabel="Đánh dấu tất cả đã đọc"
+                onPress={handleMarkAllRead}
+                style={({ pressed }) => [styles.markAllBtn, pressed && styles.pressed]}
+              >
+                <Icon name="check" size={12} color={semantic.color.accent} />
+                <Text style={styles.markAllText}>Đánh dấu đã đọc</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Làm mới hộp thư"
+            accessibilityState={{ disabled: refreshing, busy: refreshing }}
             testID="refresh-conversations-button"
-            disabled={!token || Boolean(user && !user.roles.includes('MEMBER'))}
+            disabled={refreshing}
+            style={({ pressed }) => [
+              styles.refreshButton,
+              refreshing && styles.disabled,
+              pressed && !refreshing && styles.pressed,
+            ]}
             onPress={refresh}
-          />
-          <Action
-            secondary
-            title="Tin đăng công khai"
-            onPress={() => navigation.navigate('Listings')}
-          />
+          >
+            <Icon name="refresh-cw" size={18} color={colors.brand} />
+          </Pressable>
         </View>
-      </View>
+      ) : null}
 
       {hasVisibleRestriction ? (
         <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
@@ -199,7 +275,12 @@ export default function ConversationsScreen() {
         data={conversations}
         keyExtractor={(item) => item.id}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={semantic.color.accent}
+            colors={[semantic.color.accent]}
+          />
         }
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
@@ -218,23 +299,57 @@ export default function ConversationsScreen() {
   );
 }
 
+const EMPTY_SEEN_MAP: Record<string, number> = {};
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f4ef',
+    backgroundColor: semantic.color.bgPage,
   },
-  header: {
-    padding: space.lg,
-    paddingBottom: space.sm,
-  },
-  actionsBar: {
+  toolbar: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space.lg,
+    paddingTop: space.sm,
+    paddingBottom: space.xs,
+    gap: space.sm,
+  },
+  toolbarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
     flexWrap: 'wrap',
     gap: space.sm,
-    marginTop: space.md,
+    flex: 1,
+  },
+  markAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accentSoft,
+  },
+  markAllText: {
+    ...semantic.type.micro,
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  refreshButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
   },
   listContent: {
-    padding: space.lg,
+    paddingHorizontal: space.lg,
+    paddingTop: space.sm,
+    paddingBottom: space.lg,
     gap: space.md,
     flexGrow: 1,
   },
@@ -245,6 +360,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.line,
     gap: space.xs,
+  },
+  cardUnread: {
+    backgroundColor: semantic.color.bgWarmTint,
+    borderColor: semantic.color.accentBorder,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -258,9 +377,24 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.ink,
   },
+  timeUnreadGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   updatedTime: {
     fontSize: 12,
     color: colors.muted,
+  },
+  updatedTimeUnread: {
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: semantic.color.accent,
   },
   metaBadgeRow: {
     flexDirection: 'row',
@@ -287,6 +421,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.muted,
     marginTop: 2,
+  },
+  lastMessageUnread: {
+    color: semantic.color.textPrimary,
+    fontWeight: primitive.fontWeight.semibold,
   },
   badge: {
     paddingHorizontal: space.sm,
@@ -353,5 +491,11 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: colors.ink,
+  },
+  disabled: {
+    opacity: primitive.opacity.disabled,
+  },
+  pressed: {
+    opacity: primitive.opacity.pressed,
   },
 });
