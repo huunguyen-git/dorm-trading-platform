@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef, ty
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -199,6 +200,7 @@ export default function ListingFormContent({
   );
   const [inventoryImages, setInventoryImages] = useState<string[]>([]);
   const images = customImages ?? inventoryImages;
+  const [expandedCategoryId, setExpandedCategoryId] = useState<string | null>();
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
   const [activeSubmitAction, setActiveSubmitAction] = useState<'PUBLISH' | 'DRAFT' | 'KEEP' | null>(null);
@@ -217,22 +219,12 @@ export default function ListingFormContent({
     }
   }, [submitError, conflictState]);
 
-  const hasInitialTextbookData = Boolean(
-    initialValues?.courseCode || initialValues?.courseName || initialValues?.author,
-  );
   const isTextbookSelected = useMemo(
     () => isTextbookCategory(categoryId, categories),
     [categoryId, categories],
   );
-  const [textbookExpanded, setTextbookExpanded] = useState<boolean>(
-    hasInitialTextbookData || isTextbookSelected,
-  );
-
-  useEffect(() => {
-    if (isTextbookSelected) {
-      setTextbookExpanded(true);
-    }
-  }, [isTextbookSelected]);
+  const keepsCourseData =
+    isTextbookSelected || (mode === 'edit' && categoryId === initialValues?.categoryId);
 
   const effectiveTree = useMemo<CategoryTreeNode[]>(() => {
     if (categoryTree.length > 0) return categoryTree;
@@ -364,7 +356,7 @@ export default function ListingFormContent({
       }
 
       if (!locationCode && !trimmedLocationText) {
-        errors.location = 'Vui lòng chọn khu vực ĐHQG-HCM hoặc nhập điểm hẹn chi tiết.';
+        errors.location = 'Vui lòng chọn khu vực ĐHQG-HCM hoặc nhập gợi ý giao nhận.';
       }
 
       if (!trimmedDescription) {
@@ -400,9 +392,9 @@ export default function ListingFormContent({
       locationText: trimmedLocationText || null,
       latitude: selectedZone ? selectedZone.latitude : latitude,
       longitude: selectedZone ? selectedZone.longitude : longitude,
-      courseCode: courseCode.trim() ? courseCode.trim().toUpperCase() : null,
-      courseName: courseName.trim() || null,
-      author: author.trim() || null,
+      courseCode: keepsCourseData ? courseCode.trim().toUpperCase() || null : null,
+      courseName: keepsCourseData ? courseName.trim() || null : null,
+      author: keepsCourseData ? author.trim() || null : null,
       images: [...images],
       itemIds: [...selectedItemIds],
     };
@@ -905,35 +897,66 @@ export default function ListingFormContent({
               <View style={styles.categoryTreeWrap}>
                 {effectiveTree.map((parent) => {
                   const parentSelected = categoryId === parent.id;
+                  const hasChildren = parent.children.length > 0;
+                  const expanded =
+                    expandedCategoryId === undefined
+                      ? parent.children.some((child) => child.id === categoryId)
+                      : expandedCategoryId === parent.id;
                   return (
                     <View key={parent.id} style={styles.categoryGroup}>
-                      <Pressable
-                        testID={`category-chip-${parent.id}`}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: parentSelected, disabled: formDisabled }}
-                        disabled={formDisabled}
-                        onPress={() => {
-                          clearFieldError('categoryId');
-                          setCategoryId(parent.id);
-                        }}
-                        style={({ pressed }) => [
-                          styles.chip,
-                          parentSelected && styles.chipSelected,
-                          formDisabled && styles.disabledState,
-                          pressed && !formDisabled && styles.pressedState,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            parentSelected && styles.chipTextSelected,
+                      <View style={styles.categoryGroupHeader}>
+                        <Pressable
+                          testID={`category-chip-${parent.id}`}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: parentSelected, disabled: formDisabled }}
+                          disabled={formDisabled}
+                          onPress={() => {
+                            clearFieldError('categoryId');
+                            setCategoryId(parent.id);
+                            setExpandedCategoryId(hasChildren ? parent.id : null);
+                          }}
+                          style={({ pressed }) => [
+                            styles.chip,
+                            parentSelected && styles.chipSelected,
+                            formDisabled && styles.disabledState,
+                            pressed && !formDisabled && styles.pressedState,
                           ]}
                         >
-                          {parent.name}
-                        </Text>
-                      </Pressable>
+                          <Text
+                            style={[
+                              styles.chipText,
+                              parentSelected && styles.chipTextSelected,
+                            ]}
+                          >
+                            {parent.name}
+                          </Text>
+                        </Pressable>
+                        {hasChildren ? (
+                          <Pressable
+                            testID={`toggle-category-${parent.id}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${expanded ? 'Thu gọn' : 'Mở'} danh mục ${parent.name}`}
+                            accessibilityState={{ expanded, disabled: formDisabled }}
+                            disabled={formDisabled}
+                            onPress={() => setExpandedCategoryId(expanded ? null : parent.id)}
+                            style={({ pressed }) => [
+                              styles.categoryToggle,
+                              formDisabled && styles.disabledState,
+                              pressed && !formDisabled && styles.pressedState,
+                            ]}
+                          >
+                            <Icon
+                              name={expanded ? 'chevron-up' : 'chevron-down'}
+                              size={18}
+                              color={
+                                expanded ? semantic.color.accent : semantic.color.textSecondary
+                              }
+                            />
+                          </Pressable>
+                        ) : null}
+                      </View>
 
-                      {parent.children.length > 0 ? (
+                      {hasChildren && expanded ? (
                         <View style={styles.childCategoryRow}>
                           {parent.children.map((child) => {
                             const childSelected = categoryId === child.id;
@@ -982,51 +1005,25 @@ export default function ListingFormContent({
             ) : null}
           </View>
 
-          {/* Textbook Metadata (auto-expanded when textbook category selected) */}
-          <View
-            style={[
-              styles.textbookPanel,
-              isTextbookSelected && styles.textbookPanelAccent,
-            ]}
-            testID="textbook-fields-section"
-          >
-            <Pressable
-              testID="toggle-textbook-section"
-              accessibilityRole="button"
-              accessibilityState={{ expanded: textbookExpanded }}
-              onPress={() => setTextbookExpanded((prev) => !prev)}
-              style={styles.textbookHeader}
+          {/* Textbook Metadata (only shown when textbook category is selected) */}
+          {isTextbookSelected ? (
+            <View
+              style={[styles.textbookPanel, styles.textbookPanelAccent]}
+              testID="textbook-fields-section"
             >
-              <View style={styles.textbookHeaderLeft}>
-                <Icon
-                  name="book-open"
-                  size={16}
-                  color={isTextbookSelected ? semantic.color.accent : semantic.color.textSecondary}
-                />
-                <Text style={styles.textbookTitle}>Thông tin giáo trình</Text>
-                {isTextbookSelected ? (
+              <View style={styles.textbookHeader}>
+                <View style={styles.textbookHeaderLeft}>
+                  <Icon name="book-open" size={16} color={semantic.color.accent} />
+                  <Text style={styles.textbookTitle}>Thông tin giáo trình</Text>
                   <StatusIndicator
                     testID="textbook-recommended-badge"
                     label="Khuyên nhập"
                     tone="accent"
                     variant="soft"
                   />
-                ) : null}
+                </View>
               </View>
 
-              <View style={styles.textbookToggleRight}>
-                <Text style={styles.toggleLabel}>
-                  {textbookExpanded ? 'Thu gọn' : 'Mở rộng'}
-                </Text>
-                <Icon
-                  name={textbookExpanded ? 'chevron-up' : 'chevron-down'}
-                  size={16}
-                  color={semantic.color.textSecondary}
-                />
-              </View>
-            </Pressable>
-
-            {textbookExpanded ? (
               <View style={styles.textbookFields}>
                 <Text style={styles.caption}>
                   Giúp sinh viên cùng trường tìm nhanh giáo trình theo mã môn học.
@@ -1057,8 +1054,8 @@ export default function ListingFormContent({
                   editable={!formDisabled}
                 />
               </View>
-            ) : null}
-          </View>
+            </View>
+          ) : null}
 
           {/* Description */}
           <FormField
@@ -1085,7 +1082,7 @@ export default function ListingFormContent({
         <View style={styles.section} testID="listing-location-picker">
           <SectionHeading
             title="Khu vực giao nhận"
-            subtitle="Chọn khu vực gần bạn để sinh viên dễ tìm và hẹn giao nhận."
+            subtitle="Chọn khu vực để người mua dễ tìm tin. Hai bên có thể thống nhất điểm hẹn cụ thể khi trao đổi."
           />
 
           {loadingReferences && groupedLocations.length === 0 ? (
@@ -1134,18 +1131,37 @@ export default function ListingFormContent({
           )}
 
           {selectedZone ? (
-            <View style={styles.selectedZoneRow}>
+            <Pressable
+              accessibilityRole="link"
+              testID="listing-open-zone-map"
+              onPress={() => {
+                const hasCoords =
+                  typeof selectedZone.latitude === 'number' &&
+                  Number.isFinite(selectedZone.latitude) &&
+                  typeof selectedZone.longitude === 'number' &&
+                  Number.isFinite(selectedZone.longitude);
+                const query = hasCoords
+                  ? `${selectedZone.latitude},${selectedZone.longitude}`
+                  : `${selectedZone.name}, ĐHQG-HCM`;
+                void Linking.openURL(
+                  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`,
+                ).catch(() => setFormBannerError('Không mở được bản đồ trên thiết bị này.'));
+              }}
+              style={({ pressed }) => [styles.selectedZoneRow, pressed && styles.pressedState]}
+            >
               <Icon name="map-pin" size={14} color={semantic.color.accent} />
               <Text style={styles.selectedZoneText} testID="selected-zone-summary">
-                Khu vực đã chọn: {selectedZone.name}
+                Xem {selectedZone.name} trên bản đồ
               </Text>
-            </View>
+              <Icon name="chevron-right" size={14} color={semantic.color.accent} />
+            </Pressable>
           ) : null}
 
           <FormField
-            label="Điểm hẹn chi tiết"
+            label="Gợi ý giao nhận (tùy chọn)"
             testID="listing-location-text-input"
             placeholder="VD: Sảnh tòa A1 KTX Khu A, Cổng chính UIT..."
+            helperText="Có thể để trống — hai bên sẽ chốt điểm hẹn cụ thể khi trao đổi trong Hộp thư."
             value={locationText}
             onChangeText={(value) => {
               clearFieldError('location');
@@ -1494,6 +1510,18 @@ const styles = StyleSheet.create({
   categoryGroup: {
     gap: primitive.space[2],
   },
+  categoryGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
+  },
+  categoryToggle: {
+    width: 40,
+    height: 40,
+    borderRadius: primitive.radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   childCategoryRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1563,15 +1591,6 @@ const styles = StyleSheet.create({
   textbookTitle: {
     ...semantic.type.label,
     color: semantic.color.textPrimary,
-  },
-  textbookToggleRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: primitive.space[1],
-  },
-  toggleLabel: {
-    ...semantic.type.micro,
-    color: semantic.color.textSecondary,
   },
   textbookFields: {
     gap: primitive.space[3],

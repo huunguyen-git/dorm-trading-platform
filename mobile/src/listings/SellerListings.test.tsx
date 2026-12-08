@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { RestrictedAccountError } from '../api/client';
@@ -522,7 +522,10 @@ describe('UC-10: CreateListingScreen', () => {
     expect(screen.getByText('Đã chọn 1 món · Tin đơn')).toBeTruthy();
     expect(screen.getByText('1/5 ảnh thực tế')).toBeTruthy();
 
-    // Select child textbook category -> auto-highlights textbook fields
+    // Child categories & textbook fields stay hidden until parent is opened / textbook selected
+    expect(screen.queryByTestId('category-chip-GT_DAI_CUONG')).toBeNull();
+    expect(screen.queryByTestId('textbook-fields-section')).toBeNull();
+    fireEvent.press(screen.getByTestId('toggle-category-GIAO_TRINH'));
     fireEvent.press(screen.getByTestId('category-chip-GT_DAI_CUONG'));
     expect(screen.getByTestId('textbook-recommended-badge')).toBeTruthy();
     expect(screen.getByTestId('selected-category-path').props.children).toBe(
@@ -537,7 +540,7 @@ describe('UC-10: CreateListingScreen', () => {
     fireEvent.changeText(screen.getByTestId('listing-condition-input'), 'Mới 95%, không ghi chú');
     fireEvent.changeText(screen.getByTestId('listing-price-input'), '120000');
     fireEvent.press(screen.getByTestId('location-chip-KTX_KHU_A'));
-    expect(screen.getByText('Khu vực đã chọn: KTX Khu A')).toBeTruthy();
+    expect(screen.getByText('Xem KTX Khu A trên bản đồ')).toBeTruthy();
     expect(screen.queryByText(/10\.8782/)).toBeNull();
     expect(screen.queryByText(/FR-05/)).toBeNull();
     expect(screen.queryByText('DORM TRADING')).toBeNull();
@@ -1553,5 +1556,52 @@ describe('UC-18 & FR-13: MyListingsScreen', () => {
 
     expect(screen.getByText('1/5 ảnh thực tế')).toBeTruthy();
     expect(screen.queryByTestId('restore-inventory-images-btn')).toBeNull();
+  });
+
+  test('CreateListingScreen opens Google Maps deep link for selected zone and uses updated location validation text', async () => {
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined);
+
+    render(<CreateListingScreen />);
+    await screen.findByTestId('inventory-picker-item-item-1');
+
+    // Submitting without location displays updated copy ("gợi ý giao nhận", not stale "điểm hẹn chi tiết")
+    fireEvent.press(screen.getByTestId('submit-publish-listing'));
+    expect(
+      screen.getByText('Vui lòng chọn khu vực ĐHQG-HCM hoặc nhập gợi ý giao nhận.'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/điểm hẹn chi tiết/i)).toBeNull();
+
+    // Selecting zone shows Google Maps deep link with encoded coordinates
+    fireEvent.press(screen.getByTestId('location-chip-KTX_KHU_A'));
+    fireEvent.press(screen.getByTestId('listing-open-zone-map'));
+    expect(openUrlSpy).toHaveBeenCalledWith(
+      'https://www.google.com/maps/search/?api=1&query=10.8782%2C106.8063',
+    );
+    openUrlSpy.mockRestore();
+  });
+
+  test('EditListingScreen disables category accordion toggle in read-only mode', async () => {
+    mockRouteParams.id = 'tin-readonly-cat';
+    mockedSellerApi.fetchSellerListingDetail.mockResolvedValueOnce(
+      makeListingDetail({
+        id: 'tin-readonly-cat',
+        status: 'GIU_CHO',
+        viewer: {
+          isOwner: true,
+          canEdit: false,
+          canPublish: false,
+          canWithdraw: false,
+          canRenew: false,
+          canDelete: false,
+          canReserve: false,
+          canMakeOffer: false,
+          canMessage: false,
+        },
+      }),
+    );
+
+    render(<EditListingScreen />);
+    const toggle = await screen.findByTestId('toggle-category-GIAO_TRINH');
+    expect(toggle.props.accessibilityState?.disabled).toBe(true);
   });
 });
