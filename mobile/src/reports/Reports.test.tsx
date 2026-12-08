@@ -1,7 +1,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { api, ApiError } from '../api/client';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { api, apiMultipart, ApiError } from '../api/client';
 import { useSession, type User } from '../auth/session';
 import * as imagePicker from '../media/imagePicker';
 import ReportScreen from '../screens/ReportScreen';
@@ -35,6 +35,7 @@ jest.mock('../api/client', () => {
   return {
     ...actual,
     api: jest.fn(),
+    apiMultipart: jest.fn(),
   };
 });
 
@@ -48,6 +49,7 @@ jest.mock('../media/imagePicker', () => {
 });
 
 const mockedApi = api as unknown as jest.Mock<(path: string, init?: RequestInit) => Promise<unknown>>;
+const mockUpload = jest.mocked(apiMultipart);
 const mockedPickLibrary = imagePicker.pickImagesFromLibrary as unknown as jest.Mock<
   (remaining: number) => Promise<imagePicker.PickableImageAsset[]>
 >;
@@ -176,6 +178,45 @@ describe('P2-06 Báo cáo Người dùng (UC-35) & Báo cáo Tin đăng (UC-36)'
     mockRouteParams = {};
   });
 
+  test('Blocks a guest, a locked user even after dismissing the notice, and self-report', () => {
+    setReportParams({ targetType: 'NGUOI_DUNG', targetId: 'seller-88' });
+    useSession.setState({ token: null, user: null });
+    const { rerender } = render(<ReportScreen />);
+    expect(screen.getByTestId('report-login-button')).toBeTruthy();
+    act(() => useSession.setState({ token: 'jwt', user: { ...activeMember, accountStatus: 'BI_KHOA' }, restrictionDismissed: true }));
+    expect(screen.getByTestId('report-submit-button').props.accessibilityState.disabled).toBe(true);
+    act(() => useSession.setState({ user: { ...activeMember, accountStatus: 'CHO_KICH_HOAT' } }));
+    expect(screen.getByTestId('report-submit-button').props.accessibilityState.disabled).toBe(true);
+    setReportParams({ targetType: 'NGUOI_DUNG', targetId: activeMember.id });
+    rerender(<ReportScreen />);
+    act(() => useSession.setState({ user: activeMember }));
+    expect(screen.getByText('Không thể tự báo cáo')).toBeTruthy();
+    expect(mockedApi).not.toHaveBeenCalled();
+  });
+
+  test('Changing the target clears the draft and drops an open picker result', async () => {
+    setReportParams({ targetType: 'TIN_DANG', targetId: 'listing-99' });
+    mockedApi.mockResolvedValueOnce({ items: listingCategories }).mockResolvedValueOnce({ conversations: [] })
+      .mockResolvedValueOnce({ items: userCategories }).mockResolvedValueOnce({ conversations: [] });
+    let finishPick!: (assets: imagePicker.PickableImageAsset[]) => void;
+    mockedPickLibrary.mockImplementationOnce(() => new Promise((resolve) => { finishPick = resolve; }));
+    const { rerender } = render(<ReportScreen />);
+    fireEvent.press(await screen.findByTestId('report-category-TIN_DANG_HANG_CAM'));
+    fireEvent.changeText(screen.getByTestId('report-description-input'), 'Draft for old listing');
+    fireEvent.press(screen.getByTestId('report-pick-image-button'));
+    fireEvent.press(screen.getByTestId('report-camera-button'));
+    expect(mockedTakePhoto).not.toHaveBeenCalled();
+    setReportParams({ targetType: 'NGUOI_DUNG', targetId: 'seller-88' });
+    rerender(<ReportScreen />);
+    await screen.findByTestId('report-category-NGUOI_DUNG_LUA_DAO');
+    await act(async () => finishPick([{ uri: 'file:///old.jpg', fileName: 'old.jpg', mimeType: 'image/jpeg' }]));
+    expect(screen.queryByDisplayValue('Draft for old listing')).toBeNull();
+    expect(mockUpload).not.toHaveBeenCalled();
+    setReportParams({ targetType: 'NGUOI_DUNG', targetId: '' });
+    rerender(<ReportScreen />);
+    expect(screen.getByText('Thiếu đối tượng báo cáo')).toBeTruthy();
+  });
+
   test('UC-36: Validates missing category and missing description/evidence before submitting', async () => {
     setReportParams({
       targetType: 'TIN_DANG',
@@ -215,9 +256,7 @@ describe('P2-06 Báo cáo Người dùng (UC-35) & Báo cáo Tin đăng (UC-36)'
     mockedApi
       .mockResolvedValueOnce({ items: listingCategories })
       .mockResolvedValueOnce({ conversations: [] })
-      .mockResolvedValueOnce({
-        items: [{ id: 'ev-1', originalFilename: 'proof.jpg', contentType: 'image/jpeg', sizeBytes: 12000 }],
-      })
+
       .mockResolvedValueOnce({
         id: 'rep-1',
         groupId: 'grp-1',
@@ -235,6 +274,9 @@ describe('P2-06 Báo cáo Người dùng (UC-35) & Báo cáo Tin đăng (UC-36)'
         idempotentReplay: false,
       });
 
+    mockUpload.mockResolvedValueOnce({
+      items: [{ id: 'ev-1', originalFilename: 'proof.jpg', contentType: 'image/jpeg', sizeBytes: 12000 }],
+    });
     mockedPickLibrary.mockResolvedValueOnce([
       { uri: 'file:///proof.jpg', fileName: 'proof.jpg', mimeType: 'image/jpeg', fileSize: 12000 },
     ]);
@@ -366,6 +408,7 @@ describe('P2-06 Báo cáo Người dùng (UC-35) & Báo cáo Tin đăng (UC-36)'
     await screen.findByTestId('report-submit-error');
     expect(screen.getByDisplayValue('Bỏ hẹn 2 lần liên tiếp.')).toBeTruthy();
 
+    act(() => useSession.setState({ token: 'refreshed-jwt' }));
     // Retry submit -> must send exact same clientRequestId
     fireEvent.press(screen.getByTestId('report-submit-button'));
     await screen.findByTestId('report-success-view');
@@ -375,6 +418,8 @@ describe('P2-06 Báo cáo Người dùng (UC-35) & Báo cáo Tin đăng (UC-36)'
     const req1 = JSON.parse(String(postCalls[0][1]?.body));
     const req2 = JSON.parse(String(postCalls[1][1]?.body));
     expect(req1.clientRequestId).toBe(req2.clientRequestId);
+    act(() => useSession.setState({ token: 'second-refresh' }));
+    expect(screen.getByTestId('report-success-view')).toBeTruthy();
   });
 
   test('UC-35/36 §3.3: Shows duplicate report warning and invalid evidence error cleanly', async () => {

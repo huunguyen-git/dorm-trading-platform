@@ -15,7 +15,7 @@ import {
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
-import { resolveUserRestriction, useSession } from '../auth/session';
+import { resolveUserRestriction, useSession, type User } from '../auth/session';
 import { pickImagesFromLibrary, takePhotoWithCamera } from '../media/imagePicker';
 import {
   extractReportApiError,
@@ -64,30 +64,42 @@ function formatMessageTime(iso: string): string {
 }
 
 export default function ReportScreen() {
-  const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'Report'>>();
+  const signedIn = useSession((s) => Boolean(s.token));
+  const user = useSession((s) => s.user);
+  return <ReportForm key={JSON.stringify([signedIn, user?.id, params?.targetType, params?.targetId])}
+    params={params} signedIn={signedIn} user={user} />;
+}
+
+function ReportForm({ params, signedIn, user }: {
+  params: RootStack['Report']; signedIn: boolean; user: User | null;
+}) {
+  const navigation = useNavigation<Nav>();
   const insets = useContext(SafeAreaInsetsContext);
   const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[4]);
-
-  const token = useSession((s) => s.token);
-  const user = useSession((s) => s.user);
   const restriction = useSession((s) => s.restriction);
   const dismissed = useSession((s) => s.restrictionDismissed);
-  const hasVisibleRestriction = Boolean(
-    restriction ?? (dismissed ? null : resolveUserRestriction(user)),
-  );
-
+  const hasVisibleRestriction = !dismissed && Boolean(restriction ?? resolveUserRestriction(user));
   const targetType = params?.targetType ?? 'TIN_DANG';
   const targetId = params?.targetId ?? '';
+  const isSelfReport = Boolean(user && (targetType === 'NGUOI_DUNG' ? targetId : params?.targetOwnerId) === user.id);
+  const canReport = signedIn && Boolean(targetId) && !isSelfReport && !restriction
+    && user?.accountStatus === 'HOAT_DONG' && user.emailVerified && user.profileApproved;
   const targetTitle = params?.targetTitle?.trim() || (targetType === 'NGUOI_DUNG' ? 'Người dùng' : 'Tin đăng');
   const sellerName = params?.sellerName?.trim() || null;
   const preselectedConversationId = params?.conversationId ?? null;
 
   const isListingReport = targetType === 'TIN_DANG';
-  const clientRequestIdRef = useRef<string>(generateClientRequestId());
+  const [clientRequestId] = useState(generateClientRequestId);
+  const busy = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const [categories, setCategories] = useState<ReportCategory[]>([]);
-  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesLoading, setCategoriesLoading] = useState(canReport);
   const [categoriesError, setCategoriesError] = useState('');
 
   const [chatConversations, setChatConversations] = useState<ChatEvidenceConversation[]>([]);
@@ -113,14 +125,17 @@ export default function ReportScreen() {
   const [submittedResult, setSubmittedResult] = useState<ReportSubmissionResult | null>(null);
 
   const loadReferenceData = useCallback(async () => {
-    if (!token || !targetId) return;
+    if (!canReport) {
+      setCategoriesLoading(false);
+      return;
+    }
     setCategoriesLoading(true);
     setCategoriesError('');
     try {
       const items = await fetchReportCategories(targetType);
-      setCategories(items);
+      if (mounted.current) setCategories(items);
     } catch (err) {
-      if (!isReportRestrictedError(err)) {
+      if (mounted.current && !isReportRestrictedError(err)) {
         const parsed = extractReportApiError(err, 'Không thể tải danh mục báo cáo. Vui lòng thử lại.');
         setCategoriesError(parsed.message);
       }
@@ -128,9 +143,11 @@ export default function ReportScreen() {
       setCategoriesLoading(false);
     }
 
+    if (!mounted.current) return;
     setChatLoading(true);
     try {
       const conversations = await fetchChatEvidenceOptions(targetType, targetId);
+      if (!mounted.current) return;
       setChatConversations(conversations);
       if (preselectedConversationId) {
         const matched = conversations.find((c) => c.conversationId === preselectedConversationId);
@@ -148,11 +165,9 @@ export default function ReportScreen() {
     } finally {
       setChatLoading(false);
     }
-  }, [token, targetId, targetType, preselectedConversationId]);
+  }, [canReport, targetId, targetType, preselectedConversationId]);
 
   useEffect(() => {
-    clientRequestIdRef.current = generateClientRequestId();
-    setSubmittedResult(null);
     void loadReferenceData();
   }, [loadReferenceData]);
 
@@ -176,55 +191,30 @@ export default function ReportScreen() {
     setSubmitError('');
   };
 
-  const handlePickFromLibrary = async () => {
-    if (uploadingEvidence || submitting) return;
+  const handlePickEvidence = async (camera: boolean) => {
+    if (!canReport || busy.current) return;
     const remaining = MAX_REPORT_IMAGES - evidences.length;
-    if (remaining <= 0) {
-      setEvidenceError(`Bạn chỉ có thể đính kèm tối đa ${MAX_REPORT_IMAGES} ảnh bằng chứng.`);
-      return;
-    }
+    if (remaining <= 0) return;
+    busy.current = true;
+    setUploadingEvidence(true);
     setEvidenceError('');
     try {
-      const picked = await pickImagesFromLibrary(remaining);
-      if (picked.length === 0) return;
-      setUploadingEvidence(true);
-      const uploaded = await uploadReportEvidenceImages(picked);
-      setEvidences((prev) => [...prev, ...uploaded].slice(0, MAX_REPORT_IMAGES));
+      const picked = camera ? [await takePhotoWithCamera()] : await pickImagesFromLibrary(remaining);
+      const assets = picked.filter((asset) => asset !== null).slice(0, remaining);
+      const state = useSession.getState();
+      if (!mounted.current || assets.length === 0 || state.user?.id !== user?.id || !state.token
+        || state.restriction || state.user?.accountStatus !== 'HOAT_DONG') return;
+      const uploaded = await uploadReportEvidenceImages(assets);
+      if (!mounted.current) return;
+      setEvidences((prev) => [...prev, ...uploaded]);
       setContentError('');
     } catch (err) {
-      if (!isReportRestrictedError(err)) {
-        const parsed = extractReportApiError(
-          err,
-          'Không thể tải lên tệp bằng chứng. Vui lòng chọn tệp JPEG, PNG hoặc WebP tối đa 5MB.',
-        );
-        setEvidenceError(parsed.message);
+      if (mounted.current && !isReportRestrictedError(err)) {
+        setEvidenceError(extractReportApiError(err, 'Không thể tải ảnh bằng chứng. Vui lòng thử lại.').message);
       }
     } finally {
-      setUploadingEvidence(false);
-    }
-  };
-
-  const handleTakePhoto = async () => {
-    if (uploadingEvidence || submitting) return;
-    if (evidences.length >= MAX_REPORT_IMAGES) {
-      setEvidenceError(`Bạn chỉ có thể đính kèm tối đa ${MAX_REPORT_IMAGES} ảnh bằng chứng.`);
-      return;
-    }
-    setEvidenceError('');
-    try {
-      const photo = await takePhotoWithCamera();
-      if (!photo) return;
-      setUploadingEvidence(true);
-      const uploaded = await uploadReportEvidenceImages([photo]);
-      setEvidences((prev) => [...prev, ...uploaded].slice(0, MAX_REPORT_IMAGES));
-      setContentError('');
-    } catch (err) {
-      if (!isReportRestrictedError(err)) {
-        const parsed = extractReportApiError(err, 'Không thể tải ảnh chụp làm bằng chứng. Vui lòng thử lại.');
-        setEvidenceError(parsed.message);
-      }
-    } finally {
-      setUploadingEvidence(false);
+      busy.current = false;
+      if (mounted.current) setUploadingEvidence(false);
     }
   };
 
@@ -277,7 +267,7 @@ export default function ReportScreen() {
   };
 
   const handleSubmit = async () => {
-    if (submitting || uploadingEvidence) return;
+    if (!canReport || busy.current) return;
     setSubmitError('');
     setSubmitErrorCode(undefined);
 
@@ -305,6 +295,7 @@ export default function ReportScreen() {
       return;
     }
 
+    busy.current = true;
     setSubmitting(true);
     try {
       const result = await submitReport({
@@ -316,11 +307,11 @@ export default function ReportScreen() {
         chatConversationId: hasChatAttachment ? activeConversation?.conversationId ?? null : null,
         chatMessageIds: hasChatAttachment ? selectedMessageIds : [],
         attachChatLog: hasChatAttachment,
-        clientRequestId: clientRequestIdRef.current,
+        clientRequestId,
       });
-      setSubmittedResult(result);
+      if (mounted.current) setSubmittedResult(result);
     } catch (err) {
-      if (!isReportRestrictedError(err)) {
+      if (mounted.current && !isReportRestrictedError(err)) {
         const parsed = extractReportApiError(
           err,
           'Gửi báo cáo thất bại. Dữ liệu bạn nhập vẫn được giữ lại để gửi lại.',
@@ -329,11 +320,12 @@ export default function ReportScreen() {
         setSubmitErrorCode(parsed.code);
       }
     } finally {
-      setSubmitting(false);
+      busy.current = false;
+      if (mounted.current) setSubmitting(false);
     }
   };
 
-  if (!token) {
+  if (!signedIn) {
     return (
       <SafeAreaView style={styles.centerPage}>
         <View style={styles.centerCard}>
@@ -433,6 +425,19 @@ export default function ReportScreen() {
           {hasVisibleRestriction ? (
             <View style={styles.bannerWrap}>
               <RestrictedAccountNotice />
+            </View>
+          ) : null}
+
+          {!canReport && !hasVisibleRestriction ? (
+            <View style={styles.bannerWrap}>
+              <InlineBanner
+                tone="warning"
+                title={isSelfReport ? 'Không thể tự báo cáo' :
+                  !targetId ? 'Thiếu đối tượng báo cáo' : 'Tài khoản chưa thể gửi báo cáo'}
+                message={isSelfReport ? 'Hãy chọn người dùng hoặc tin đăng khác.' :
+                  !targetId ? 'Vui lòng mở lại biểu mẫu từ đối tượng cần báo cáo.' :
+                    'Cần tài khoản sinh viên đang hoạt động để gửi báo cáo.'}
+              />
             </View>
           ) : null}
 
@@ -598,13 +603,13 @@ export default function ReportScreen() {
             <View style={styles.evidenceActionRow}>
               <Pressable
                 testID="report-pick-image-button"
-                disabled={uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES}
-                onPress={() => void handlePickFromLibrary()}
+                disabled={!canReport || uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES}
+                onPress={() => void handlePickEvidence(false)}
                 accessibilityRole="button"
                 accessibilityLabel="Chọn ảnh bằng chứng từ thư viện"
                 style={({ pressed }) => [
                   styles.secondaryActionBtn,
-                  (uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES) &&
+                  (!canReport || uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES) &&
                     styles.disabledControl,
                   pressed && styles.pressedControl,
                 ]}
@@ -615,13 +620,13 @@ export default function ReportScreen() {
 
               <Pressable
                 testID="report-camera-button"
-                disabled={uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES}
-                onPress={() => void handleTakePhoto()}
+                disabled={!canReport || uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES}
+                onPress={() => void handlePickEvidence(true)}
                 accessibilityRole="button"
                 accessibilityLabel="Chụp ảnh bằng chứng"
                 style={({ pressed }) => [
                   styles.secondaryActionBtn,
-                  (uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES) &&
+                  (!canReport || uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES) &&
                     styles.disabledControl,
                   pressed && styles.pressedControl,
                 ]}
@@ -792,18 +797,18 @@ export default function ReportScreen() {
 
           <Pressable
             testID="report-submit-button"
-            disabled={submitting || uploadingEvidence || hasVisibleRestriction}
+            disabled={submitting || uploadingEvidence || !canReport}
             onPress={() => void handleSubmit()}
             accessibilityRole="button"
             accessibilityLabel="Gửi báo cáo"
             accessibilityState={{
-              disabled: submitting || uploadingEvidence || hasVisibleRestriction,
+              disabled: submitting || uploadingEvidence || !canReport,
               busy: submitting,
             }}
             style={({ pressed }) => [
               styles.primaryBtn,
               styles.submitBtn,
-              (submitting || uploadingEvidence || hasVisibleRestriction) && styles.disabledControl,
+              (submitting || uploadingEvidence || !canReport) && styles.disabledControl,
               pressed && styles.primaryBtnPressed,
             ]}
           >

@@ -29,9 +29,11 @@ import org.springframework.core.io.Resource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -55,10 +57,21 @@ public class ReportService {
     private static final Set<String> VALID_TARGET_TYPES = Set.of(TARGET_USER, TARGET_LISTING);
     private static final Set<String> VALID_GROUP_STATUSES = Set.of("CHO_XU_LY", "DANG_XU_LY", "DA_XU_LY");
 
+    private static final String MAY_VIEW_GROUP = """
+            NOT (g.loai_doi_tuong = 'NGUOI_DUNG' AND g.doi_tuong_id = ?)
+            AND NOT (g.loai_doi_tuong = 'TIN_DANG' AND EXISTS (
+                SELECT 1 FROM tin_dangs t2 WHERE t2.ma_tin = g.doi_tuong_id AND t2.nguoi_dang_id = ?
+            ))
+            AND NOT EXISTS (
+                SELECT 1 FROM bao_caos b2 WHERE b2.ma_nhom_bao_cao = g.ma_nhom AND b2.nguoi_bao_cao_id = ?
+            )
+            """;
+
     private final JdbcTemplate db;
     private final ReportEvidenceStorage storage;
     private final ObjectMapper json;
     private final Clock clock;
+    private final TransactionTemplate transactions;
     private final long maxEvidenceSizeBytes;
     private final int maxEvidencePerReport;
     private final int maxEvidenceFilesPerUser;
@@ -70,12 +83,14 @@ public class ReportService {
             ReportEvidenceStorage storage,
             ObjectMapper json,
             Clock clock,
+            PlatformTransactionManager transactionManager,
             @Value("${app.reports.max-evidence-size-bytes:5242880}") long maxEvidenceSizeBytes,
             @Value("${app.reports.max-evidence-per-report:5}") int maxEvidencePerReport,
             @Value("${app.reports.max-evidence-files-per-user:50}") int maxEvidenceFilesPerUser,
             @Value("${app.reports.max-evidence-bytes-per-user:52428800}") long maxEvidenceBytesPerUser
     ) {
         this.db = db;
+        this.transactions = new TransactionTemplate(transactionManager);
         this.storage = storage;
         this.json = json;
         this.clock = clock != null ? clock : Clock.systemUTC();
@@ -140,6 +155,7 @@ public class ReportService {
         return new ReportDtos.ReportCategoryListResponse(List.copyOf(items));
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ReportDtos.EvidenceUploadResponse uploadEvidence(Jwt jwt, List<MultipartFile> files) {
         UUID uploaderId = requireUserId(jwt);
         if (files == null || files.isEmpty()) {
@@ -213,61 +229,51 @@ public class ReportService {
             ));
         }
 
-        lockAndVerifyEvidenceQuota(uploaderId, validated.size(), batchTotalBytes);
+        long bytesToReserve = batchTotalBytes;
+        List<UUID> ids = validated.stream().map(ValidatedEvidenceUpload::id).toList();
+        // Reserve quota and record the storage keys before I/O, so abandoned uploads can be cleaned up.
+        transactions.executeWithoutResult(status -> {
+            lockAndVerifyEvidenceQuota(uploaderId, validated.size(), bytesToReserve);
+            for (ValidatedEvidenceUpload item : validated) {
+                db.update("""
+                        INSERT INTO bao_cao_bang_chungs(
+                            id, uploader_id, loai_bang_chung, storage_key, original_filename,
+                            content_type, size_bytes, sha256, created_at, upload_ready
+                        ) VALUES (?, ?, 'HINH_ANH', ?, ?, ?, ?, ?, ?, FALSE)
+                        """, item.id(), uploaderId, item.storageKey(), item.originalFilename(),
+                        item.contentType(), item.sizeBytes(), item.sha256(), Timestamp.from(createdAt));
+            }
+        });
 
-        List<String> storedKeys = new ArrayList<>(validated.size());
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED) {
-                        for (String key : storedKeys) {
-                            storage.deleteQuietly(key);
-                        }
+        try {
+            for (ValidatedEvidenceUpload item : validated) {
+                storage.store(item.storageKey(), item.bytes());
+            }
+            transactions.executeWithoutResult(status -> {
+                for (UUID id : ids) {
+                    if (db.update("UPDATE bao_cao_bang_chungs SET upload_ready = TRUE, created_at = ? "
+                            + "WHERE id = ? AND NOT upload_ready", Timestamp.from(now()), id) != 1) {
+                        throw new GovernanceFailure(503, "EVIDENCE_STORAGE_UNAVAILABLE",
+                                "Không thể lưu tệp bằng chứng lúc này. Vui lòng thử lại.");
                     }
                 }
             });
+        } catch (RuntimeException failure) {
+            try {
+                transactions.executeWithoutResult(status -> {
+                    for (UUID id : ids) {
+                        db.update("DELETE FROM bao_cao_bang_chungs WHERE id = ? AND NOT upload_ready", id);
+                    }
+                });
+            } catch (RuntimeException cleanupFailure) {
+                failure.addSuppressed(cleanupFailure); // Reservations remain eligible for scheduled cleanup.
+            }
+            throw failure;
         }
 
-        List<ReportDtos.UploadedEvidenceDto> uploaded = new ArrayList<>(validated.size());
-        try {
-            Timestamp createdTs = Timestamp.from(createdAt);
-            for (ValidatedEvidenceUpload item : validated) {
-                storage.store(item.storageKey(), item.bytes());
-                storedKeys.add(item.storageKey());
-
-                db.update(
-                        """
-                        INSERT INTO bao_cao_bang_chungs(
-                            id, ma_bao_cao, uploader_id, loai_bang_chung,
-                            storage_key, original_filename, content_type, size_bytes, sha256, created_at
-                        ) VALUES (?, NULL, ?, 'HINH_ANH', ?, ?, ?, ?, ?, ?)
-                        """,
-                        item.id(),
-                        uploaderId,
-                        item.storageKey(),
-                        item.originalFilename(),
-                        item.contentType(),
-                        item.sizeBytes(),
-                        item.sha256(),
-                        createdTs
-                );
-
-                uploaded.add(new ReportDtos.UploadedEvidenceDto(
-                        item.id(),
-                        item.originalFilename(),
-                        item.contentType(),
-                        item.sizeBytes()
-                ));
-            }
-        } catch (RuntimeException e) {
-            for (String key : storedKeys) {
-                storage.deleteQuietly(key);
-            }
-            throw e;
-        }
-
-        return new ReportDtos.EvidenceUploadResponse(List.copyOf(uploaded));
+        return new ReportDtos.EvidenceUploadResponse(validated.stream().map(item ->
+                new ReportDtos.UploadedEvidenceDto(item.id(), item.originalFilename(), item.contentType(),
+                        item.sizeBytes())).toList());
     }
 
     @Transactional(readOnly = true)
@@ -672,12 +678,11 @@ public class ReportService {
 
     /**
      * Moderator/Senior Admin read-only queue of grouped reports (supports UC-37 / P3-06).
-     * Excludes groups where a non-senior moderator is the reporter, reported user, or reported listing owner (UC-37 §4).
+     * Excludes groups where the actor is the reporter, reported user, or reported listing owner (UC-37 §4).
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public GovernanceService.Page<ReportDtos.AdminReportGroupDto> listAdminReportGroups(
             Jwt actor,
-            boolean isSeniorAdmin,
             String statusFilter,
             String targetTypeFilter,
             int page,
@@ -699,21 +704,8 @@ public class ReportService {
             where.append(" AND g.loai_doi_tuong = ?");
             params.add(normalizedType);
         }
-        if (!isSeniorAdmin) {
-            // UC-37 §4 conflict-of-interest exclusion
-            where.append("""
-                     AND NOT (g.loai_doi_tuong = 'NGUOI_DUNG' AND g.doi_tuong_id = ?)
-                     AND NOT (g.loai_doi_tuong = 'TIN_DANG' AND EXISTS (
-                         SELECT 1 FROM tin_dangs t2 WHERE t2.ma_tin = g.doi_tuong_id AND t2.nguoi_dang_id = ?
-                     ))
-                     AND NOT EXISTS (
-                         SELECT 1 FROM bao_caos b2 WHERE b2.ma_nhom_bao_cao = g.ma_nhom AND b2.nguoi_bao_cao_id = ?
-                     )
-                    """);
-            params.add(actorId);
-            params.add(actorId);
-            params.add(actorId);
-        }
+        where.append(" AND ").append(MAY_VIEW_GROUP);
+        params.addAll(List.of(actorId, actorId, actorId));
 
         long total = Objects.requireNonNullElse(
                 db.queryForObject("SELECT COUNT(*) FROM nhom_bao_caos g " + where, Long.class, params.toArray()),
@@ -770,7 +762,7 @@ public class ReportService {
      * Only Moderators and Senior Admins may access attached report evidence or chat logs.
      */
     @Transactional(readOnly = true)
-    public ReportDtos.EvidenceDownloadResult loadEvidenceForAdmin(Jwt actor, UUID evidenceId, boolean isSeniorAdmin) {
+    public ReportDtos.EvidenceDownloadResult loadEvidenceForAdmin(Jwt actor, UUID evidenceId) {
         UUID actorId = requireUserId(actor);
         if (evidenceId == null) {
             throw new GovernanceFailure(400, "INVALID_INPUT", "Mã bằng chứng không hợp lệ.");
@@ -780,36 +772,21 @@ public class ReportService {
                 """
                 SELECT e.id, e.ma_bao_cao, e.loai_bang_chung, e.storage_key, e.content_type,
                        e.size_bytes, e.chat_log_snapshot::text AS chat_log_json,
-                       b.nguoi_bao_cao_id, b.loai_doi_tuong, b.doi_tuong_id,
-                       t.nguoi_dang_id AS listing_owner_id
+                       (%s) AS may_view
                 FROM bao_cao_bang_chungs e
-                LEFT JOIN bao_caos b ON b.ma_bao_cao = e.ma_bao_cao
-                LEFT JOIN tin_dangs t ON b.loai_doi_tuong = 'TIN_DANG' AND t.ma_tin = b.doi_tuong_id
+                JOIN bao_caos b ON b.ma_bao_cao = e.ma_bao_cao
+                JOIN nhom_bao_caos g ON g.ma_nhom = b.ma_nhom_bao_cao
                 WHERE e.id = ?
-                """,
-                evidenceId
+                """.formatted(MAY_VIEW_GROUP),
+                actorId, actorId, actorId, evidenceId
         );
         if (rows.isEmpty()) {
             throw new GovernanceFailure(404, "EVIDENCE_NOT_FOUND", "Không tìm thấy tệp bằng chứng.");
         }
         Map<String, Object> row = rows.getFirst();
-        UUID reportId = (UUID) row.get("ma_bao_cao");
-        if (reportId == null) {
-            throw new GovernanceFailure(404, "EVIDENCE_NOT_FOUND", "Không tìm thấy tệp bằng chứng.");
-        }
-
-        if (!isSeniorAdmin) {
-            UUID reporterId = (UUID) row.get("nguoi_bao_cao_id");
-            String targetType = String.valueOf(row.get("loai_doi_tuong"));
-            UUID targetId = (UUID) row.get("doi_tuong_id");
-            UUID listingOwnerId = (UUID) row.get("listing_owner_id");
-            boolean conflict = actorId.equals(reporterId)
-                    || (TARGET_USER.equals(targetType) && actorId.equals(targetId))
-                    || (TARGET_LISTING.equals(targetType) && actorId.equals(listingOwnerId));
-            if (conflict) {
-                throw new GovernanceFailure(403, "CONFLICT_OF_INTEREST",
-                        "Bạn không có quyền xem bằng chứng của báo cáo liên quan đến chính mình.");
-            }
+        if (!Boolean.TRUE.equals(row.get("may_view"))) {
+            throw new GovernanceFailure(403, "CONFLICT_OF_INTEREST",
+                    "Bạn không có quyền xem bằng chứng của nhóm báo cáo liên quan đến chính mình.");
         }
 
         String evidenceType = String.valueOf(row.get("loai_bang_chung"));
@@ -1002,12 +979,12 @@ public class ReportService {
     }
 
     private void validatePendingImageEvidences(UUID reporterId, List<UUID> evidenceIds) {
-        for (UUID eid : evidenceIds) {
+        for (UUID eid : evidenceIds.stream().sorted().toList()) {
             List<Map<String, Object>> rows = db.queryForList(
                     """
                     SELECT id, uploader_id, ma_bao_cao, loai_bang_chung
                     FROM bao_cao_bang_chungs
-                    WHERE id = ?
+                    WHERE id = ? AND upload_ready
                     FOR UPDATE
                     """,
                     eid

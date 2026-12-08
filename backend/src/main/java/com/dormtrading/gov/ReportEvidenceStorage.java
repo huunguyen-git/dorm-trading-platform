@@ -12,5 +12,5 @@ public interface ReportEvidenceStorage {
 
     Resource loadAsResource(String storageKey);
 
-    void deleteQuietly(String storageKey);
+    void delete(String storageKey);
 }

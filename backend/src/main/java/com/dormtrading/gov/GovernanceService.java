@@ -115,7 +115,14 @@ public class GovernanceService {
                 db.update("update vai_tro_quan_tri set trang_thai_hieu_luc=false,ket_thuc=? where id=?", time, role.get("id"));
         }
         db.update("update bao_caos set trang_thai='CHO_XU_LY',nguoi_xu_ly_id=null where nguoi_xu_ly_id=? and trang_thai='DANG_XU_LY'", userId);
-        db.update("update nhom_bao_caos set trang_thai='CHO_XU_LY',nguoi_xu_ly_id=null,version=version+1 where nguoi_xu_ly_id=? and trang_thai='DANG_XU_LY'", userId);
+        db.update("""
+                UPDATE nhom_bao_caos g SET (trang_thai, nguoi_xu_ly_id, version) = (
+                    SELECT CASE WHEN COUNT(*) > 0 THEN 'DANG_XU_LY' ELSE 'CHO_XU_LY' END,
+                           (ARRAY_AGG(b.nguoi_xu_ly_id ORDER BY b.thoi_diem_tao DESC, b.ma_bao_cao)
+                               FILTER (WHERE b.nguoi_xu_ly_id IS NOT NULL))[1], g.version + 1
+                    FROM bao_caos b WHERE b.ma_nhom_bao_cao = g.ma_nhom AND b.trang_thai = 'DANG_XU_LY'
+                ) WHERE g.nguoi_xu_ly_id = ? AND g.trang_thai = 'DANG_XU_LY'
+                """, userId);
         audit(actor, "REVOKE_MODERATOR", "MODERATOR", userId.toString(), before, null);
     }
 

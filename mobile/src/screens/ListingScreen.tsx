@@ -355,7 +355,7 @@ export default function ListingScreen() {
   const offerDisabled = isAuthenticated ? offerDisabledForMember : reserveBlockedByListing;
   const messageDisabled =
     isAuthenticated && (!isActiveMember || (detail ? !detail.viewer.canMessage : false));
-  const reportDisabled = isRestrictedOrPending;
+  const reportDisabled = isRestrictedOrPending || isOwner;
 
   const showUpcomingFeatureNotice = (featureLabel: string) => {
     Alert.alert(
@@ -539,6 +539,7 @@ export default function ListingScreen() {
     navigation.navigate('Report', {
       targetType: 'TIN_DANG',
       targetId: display.id,
+      targetOwnerId: display.seller.id,
       targetTitle: display.title,
       sellerName: display.seller.displayName,
       listingId: display.id,

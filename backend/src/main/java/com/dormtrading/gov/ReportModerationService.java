@@ -89,12 +89,12 @@ public class ReportModerationService {
 
         where.append(" AND NOT (b.loai_doi_tuong = 'NGUOI_DUNG' AND b.doi_tuong_id = ?)");
         args.add(moderatorId);
-        where.append(" AND NOT (b.loai_doi_tuong = 'TIN_DANG' AND t.nguoi_dang_id = ?)");
+        where.append(" AND NOT (b.loai_doi_tuong = 'TIN_DANG' AND COALESCE(t.nguoi_dang_id = ?, FALSE))");
         args.add(moderatorId);
 
         if (category != null && !category.isBlank()) {
             where.append(" AND b.danh_muc_vi_pham = ?");
-            args.add(category.strip());
+            args.add(ReportService.normalizeCategoryCode(category));
         }
         if (targetType != null && !targetType.isBlank()) {
             where.append(" AND b.loai_doi_tuong = ?");
@@ -176,7 +176,7 @@ public class ReportModerationService {
         UUID moderatorId = actorId(jwt);
         String cleanType = requireTargetType(targetType);
         if (targetId == null) throw invalid("Thiếu mã đối tượng báo cáo.");
-        String cleanCategory = requireText(category, 100, "Danh mục vi phạm không hợp lệ.");
+        String cleanCategory = requireText(category, 100, "Danh mục vi phạm không hợp lệ.").toUpperCase(Locale.ROOT);
         String effectiveStatus = (status == null || status.isBlank()) ? "CHO_XU_LY" : status.strip();
         if (!STATUS_FILTERS.contains(effectiveStatus)) {
             throw invalid("Trạng thái nhóm báo cáo không hợp lệ.");
@@ -272,7 +272,7 @@ public class ReportModerationService {
         if (input == null) throw invalid("Thiếu thông tin quyết định xử lý.");
         String targetType = requireTargetType(input.targetType());
         if (input.targetId() == null) throw invalid("Thiếu mã đối tượng báo cáo.");
-        String category = requireText(input.category(), 100, "Danh mục vi phạm không hợp lệ.");
+        String category = requireText(input.category(), 100, "Danh mục vi phạm không hợp lệ.").toUpperCase(Locale.ROOT);
         String conclusion = requireText(input.conclusion(), 40, "Kết luận xử lý không hợp lệ.");
         if (!CONCLUSIONS.contains(conclusion)) {
             throw invalid("Kết luận xử lý không hợp lệ.");

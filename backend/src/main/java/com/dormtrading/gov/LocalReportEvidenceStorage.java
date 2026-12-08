@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
  * Enforces strict path-traversal validation on every key.
  */
 @Component
+@ConditionalOnProperty(name = "storage.backend", havingValue = "local", matchIfMissing = true)
 public class LocalReportEvidenceStorage implements ReportEvidenceStorage {
 
     private final Path rootDir;
@@ -22,18 +24,22 @@ public class LocalReportEvidenceStorage implements ReportEvidenceStorage {
         this.rootDir = Paths.get(storageDir).toAbsolutePath().normalize();
     }
 
-    public Path resolveSafePath(String storageKey) {
+    static void validateSafeKey(String storageKey) {
         if (storageKey == null || storageKey.isBlank()
                 || storageKey.contains("\\")
                 || storageKey.startsWith("/")
                 || storageKey.contains("\0")) {
             throw new GovernanceFailure(400, "INVALID_MEDIA", "Đường dẫn tệp bằng chứng không hợp lệ.");
         }
-        for (String segment : storageKey.split("/")) {
+        for (String segment : storageKey.split("/", -1)) {
             if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
                 throw new GovernanceFailure(400, "INVALID_MEDIA", "Đường dẫn tệp bằng chứng không hợp lệ.");
             }
         }
+    }
+
+    public Path resolveSafePath(String storageKey) {
+        validateSafeKey(storageKey);
         Path resolved = rootDir.resolve(storageKey).normalize();
         if (!resolved.startsWith(rootDir) || resolved.equals(rootDir)) {
             throw new GovernanceFailure(400, "INVALID_MEDIA", "Đường dẫn tệp bằng chứng không hợp lệ.");
@@ -66,12 +72,11 @@ public class LocalReportEvidenceStorage implements ReportEvidenceStorage {
     }
 
     @Override
-    public void deleteQuietly(String storageKey) {
+    public void delete(String storageKey) {
         try {
-            Path target = resolveSafePath(storageKey);
-            Files.deleteIfExists(target);
-        } catch (RuntimeException | IOException ignored) {
-            // Best-effort cleanup on rollback
+            Files.deleteIfExists(resolveSafePath(storageKey));
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot delete report evidence", e);
         }
     }
 }

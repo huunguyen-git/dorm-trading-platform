@@ -1,4 +1,5 @@
-import { api, ApiError, RestrictedAccountError } from '../api/client';
+import { api, apiMultipart, ApiError, RestrictedAccountError } from '../api/client';
+import { appendMultipartFile } from '../api/multipart';
 import {
   validateImageAsset,
   type AllowedImageMimeType,
@@ -93,33 +94,24 @@ export async function uploadReportEvidenceImages(
     validated.push({ asset, mimeType: check.mimeType });
   }
 
-  const formData = new FormData();
-  validated.forEach(({ asset, mimeType }, index) => {
-    const fileName = resolveEvidenceFilename(asset, mimeType, index);
-    if (asset.file) {
-      formData.append('files', asset.file, fileName);
-    } else {
-      formData.append(
-        'files',
-        {
-          uri: asset.uri,
-          name: fileName,
-          type: mimeType,
-        } as unknown as Blob,
-      );
-    }
-  });
-
-  const response = await api<{
+  const response = await apiMultipart<{
     items?: Array<{
       id: string;
       originalFilename?: string | null;
       contentType?: string;
       sizeBytes?: number;
     }>;
-  }>('/reports/evidence', {
-    method: 'POST',
-    body: formData,
+  }>('/reports/evidence', async () => {
+    const form = new FormData();
+    for (const [index, { asset, mimeType }] of validated.entries()) {
+      await appendMultipartFile(form, 'files', {
+        uri: asset.uri,
+        name: resolveEvidenceFilename(asset, mimeType, index),
+        type: mimeType,
+        file: asset.file,
+      });
+    }
+    return form;
   });
 
   const items = Array.isArray(response?.items) ? response.items : [];

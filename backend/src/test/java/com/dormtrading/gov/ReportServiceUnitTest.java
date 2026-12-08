@@ -72,7 +72,7 @@ class ReportServiceUnitTest {
         var resource = storage.loadAsResource("2026/11/sample.jpg");
         assertThat(resource.getContentAsByteArray()).isEqualTo(payload);
 
-        storage.deleteQuietly("2026/11/sample.jpg");
+        storage.delete("2026/11/sample.jpg");
         assertThatThrownBy(() -> storage.loadAsResource("2026/11/sample.jpg"))
                 .isInstanceOf(GovernanceFailure.class)
                 .satisfies(err -> assertThat(((GovernanceFailure) err).status).isEqualTo(404));

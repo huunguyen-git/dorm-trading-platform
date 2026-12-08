@@ -4,7 +4,6 @@ import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,22 +31,20 @@ public class AdminReportController {
     @GetMapping("/evidence-groups")
     public GovernanceService.Page<ReportDtos.AdminReportGroupDto> listGroups(
             @AuthenticationPrincipal Jwt actor,
-            Authentication authentication,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String targetType,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return reportService.listAdminReportGroups(actor, isSeniorAdmin(authentication), status, targetType, page, size);
+        return reportService.listAdminReportGroups(actor, status, targetType, page, size);
     }
 
     @GetMapping("/evidence/{id}")
     public ResponseEntity<?> getEvidence(
             @AuthenticationPrincipal Jwt actor,
-            Authentication authentication,
             @PathVariable UUID id
     ) {
-        ReportDtos.EvidenceDownloadResult result = reportService.loadEvidenceForAdmin(actor, id, isSeniorAdmin(authentication));
+        ReportDtos.EvidenceDownloadResult result = reportService.loadEvidenceForAdmin(actor, id);
         if (ReportService.EVIDENCE_CHAT_LOG.equals(result.evidenceType())) {
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
@@ -61,10 +58,5 @@ public class AdminReportController {
                 .cacheControl(PRIVATE_NO_STORE)
                 .header("X-Content-Type-Options", "nosniff")
                 .body(result.imageResource());
-    }
-
-    private static boolean isSeniorAdmin(Authentication authentication) {
-        return authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_SENIOR_ADMIN".equals(a.getAuthority()));
     }
 }

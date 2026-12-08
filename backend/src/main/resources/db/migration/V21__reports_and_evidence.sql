@@ -61,7 +61,8 @@ CREATE INDEX IF NOT EXISTS idx_nhom_bao_caos_assignee
 -- 3. Mở rộng bảng bao_caos (giữ tương thích ngược hoàn toàn với V1 & V6)
 ALTER TABLE bao_caos
     ADD COLUMN IF NOT EXISTS ma_nhom_bao_cao UUID REFERENCES nhom_bao_caos(ma_nhom),
-    ADD COLUMN IF NOT EXISTS client_request_id VARCHAR(100);
+    ADD COLUMN IF NOT EXISTS client_request_id VARCHAR(100),
+    ADD COLUMN legacy_duplicate BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE bao_caos
     ADD CONSTRAINT ck_bao_caos_loai_doi_tuong
@@ -69,10 +70,40 @@ ALTER TABLE bao_caos
     ADD CONSTRAINT ck_bao_caos_trang_thai
         CHECK (trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY', 'DA_XU_LY'));
 
+-- The original moderation queue grouped these reports by target and category.
+-- Preserve that history (including duplicate rows) while canonicalizing the group key.
+UPDATE bao_caos SET danh_muc_vi_pham = UPPER(BTRIM(danh_muc_vi_pham))
+WHERE danh_muc_vi_pham <> UPPER(BTRIM(danh_muc_vi_pham));
+
+INSERT INTO nhom_bao_caos (loai_doi_tuong, doi_tuong_id, danh_muc_vi_pham, trang_thai,
+                           so_luong_bao_cao, thoi_diem_tao, thoi_diem_gui_gan_nhat, nguoi_xu_ly_id)
+SELECT loai_doi_tuong, doi_tuong_id, danh_muc_vi_pham,
+       CASE WHEN BOOL_OR(trang_thai = 'DANG_XU_LY') THEN 'DANG_XU_LY' ELSE 'CHO_XU_LY' END,
+       COUNT(*)::INT, MIN(thoi_diem_tao), MAX(thoi_diem_tao),
+       (ARRAY_AGG(nguoi_xu_ly_id ORDER BY thoi_diem_tao DESC, ma_bao_cao)
+           FILTER (WHERE trang_thai = 'DANG_XU_LY' AND nguoi_xu_ly_id IS NOT NULL))[1]
+FROM bao_caos
+WHERE trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY')
+GROUP BY loai_doi_tuong, doi_tuong_id, danh_muc_vi_pham;
+
+UPDATE bao_caos b SET ma_nhom_bao_cao = g.ma_nhom
+FROM nhom_bao_caos g
+WHERE b.loai_doi_tuong = g.loai_doi_tuong AND b.doi_tuong_id = g.doi_tuong_id
+  AND b.danh_muc_vi_pham = g.danh_muc_vi_pham AND b.trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY');
+
+WITH ranked AS (
+    SELECT ma_bao_cao, ROW_NUMBER() OVER (
+        PARTITION BY ma_nhom_bao_cao, nguoi_bao_cao_id ORDER BY thoi_diem_tao, ma_bao_cao
+    ) AS position
+    FROM bao_caos WHERE ma_nhom_bao_cao IS NOT NULL
+)
+UPDATE bao_caos b SET legacy_duplicate = TRUE
+FROM ranked r WHERE r.ma_bao_cao = b.ma_bao_cao AND r.position > 1;
+
 -- Một người dùng không thể gửi trùng báo cáo đang mở cùng đối tượng và danh mục (UC-35 §3.3, UC-36 §3.3)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_bao_caos_active_reporter_target_category
     ON bao_caos (nguoi_bao_cao_id, loai_doi_tuong, doi_tuong_id, danh_muc_vi_pham)
-    WHERE ma_nhom_bao_cao IS NOT NULL AND trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY');
+    WHERE ma_nhom_bao_cao IS NOT NULL AND NOT legacy_duplicate AND trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY');
 
 -- Chống tạo trùng báo cáo khi bấm gửi lặp lại hoặc retry mạng (UC-35 §4, UC-36 §4, NFR-03)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_bao_caos_reporter_client_req
@@ -97,6 +128,7 @@ CREATE TABLE IF NOT EXISTS bao_cao_bang_chungs (
     content_type VARCHAR(50),
     size_bytes BIGINT,
     sha256 CHAR(64),
+    upload_ready BOOLEAN NOT NULL DEFAULT TRUE,
     ma_hoi_thoai UUID REFERENCES hoi_thoais(ma_hoi_thoai) ON DELETE SET NULL,
     chat_log_snapshot JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -121,3 +153,24 @@ CREATE INDEX IF NOT EXISTS idx_bao_cao_bang_chungs_report
 
 CREATE INDEX IF NOT EXISTS idx_bao_cao_bang_chungs_uploader
     ON bao_cao_bang_chungs (uploader_id, created_at DESC);
+
+CREATE INDEX idx_report_evidence_expiring ON bao_cao_bang_chungs (created_at, id)
+    WHERE ma_bao_cao IS NULL AND loai_bang_chung = 'HINH_ANH';
+
+-- A durable deletion queue also covers aborted uploads and report/member cascades.
+CREATE TABLE report_evidence_deletions (
+    storage_key VARCHAR(255) PRIMARY KEY,
+    retry_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_report_evidence_deletions_retry ON report_evidence_deletions (retry_at, storage_key);
+
+CREATE FUNCTION enqueue_report_evidence_deletion() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO report_evidence_deletions (storage_key) VALUES (OLD.storage_key)
+    ON CONFLICT (storage_key) DO NOTHING;
+    RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER report_evidence_after_delete AFTER DELETE ON bao_cao_bang_chungs
+FOR EACH ROW WHEN (OLD.storage_key IS NOT NULL) EXECUTE FUNCTION enqueue_report_evidence_deletion();

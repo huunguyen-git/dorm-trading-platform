@@ -9,6 +9,8 @@ import static org.hamcrest.Matchers.hasSize;
 import com.dormtrading.common.BaseIntegrationTest;
 import com.dormtrading.config.PostgresTestContainer;
 import com.dormtrading.iam.auth.AuthService;
+import com.dormtrading.gov.ReportEvidenceCleanup;
+import com.dormtrading.gov.ReportEvidenceStorage;
 import io.restassured.response.Response;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -44,6 +46,10 @@ class ReportIntegrationTest extends BaseIntegrationTest {
     AuthService auth;
     @Autowired
     PasswordEncoder encoder;
+    @Autowired
+    ReportEvidenceStorage storage;
+    @Autowired
+    ReportEvidenceCleanup evidenceCleanup;
 
     private final List<UUID> createdUsers = new ArrayList<>();
     private final List<UUID> createdListings = new ArrayList<>();
@@ -62,7 +68,10 @@ class ReportIntegrationTest extends BaseIntegrationTest {
         }
         for (UUID userId : createdUsers) {
             db.update("DELETE FROM bao_cao_bang_chungs WHERE uploader_id = ?", userId);
+            db.update("UPDATE bao_caos SET quyet_dinh_id = NULL WHERE nguoi_bao_cao_id = ?", userId);
+            db.update("DELETE FROM quyet_dinhs WHERE ma_bao_cao IN (SELECT ma_bao_cao FROM bao_caos WHERE nguoi_bao_cao_id = ?)", userId);
             db.update("DELETE FROM bao_caos WHERE nguoi_bao_cao_id = ?", userId);
+            db.update("DELETE FROM governance_audit WHERE actor_id = ?", userId);
         }
         for (UUID listingId : createdListings) {
             db.update("DELETE FROM nhom_bao_caos WHERE loai_doi_tuong = 'TIN_DANG' AND doi_tuong_id = ?", listingId);
@@ -411,9 +420,27 @@ class ReportIntegrationTest extends BaseIntegrationTest {
         // Moderator queue lists the grouped report
         given().auth().oauth2(webModToken)
                 .queryParam("status", "CHO_XU_LY")
-                .get("/api/v1/admin/reports/groups")
+                .get("/api/v1/admin/reports/evidence-groups")
                 .then().statusCode(200)
-                .body("items[0].reportCount", equalTo(1));
+                .body("items.find { it.groupId == '" + reportRes.jsonPath().getString("groupId") + "' }.reportCount", equalTo(1));
+
+        given().auth().oauth2(outsiderToken).contentType("application/json")
+                .body(Map.of("targetType", "NGUOI_DUNG", "targetId", seller.toString(),
+                        "categoryCode", "NGUOI_DUNG_LUA_DAO", "description", "Báo cáo độc lập"))
+                .post("/api/v1/reports").then().statusCode(201)
+                .body("groupId", equalTo(reportRes.jsonPath().getString("groupId")));
+        grantRole(outsider, "KIEM_DUYET_VIEN");
+        grantRole(seller, "QUAN_TRI_VIEN_CAP_CAO");
+        for (UUID conflicted : List.of(outsider, seller)) {
+            String token = login(conflicted, "admin-web");
+            given().auth().oauth2(token).get("/api/v1/admin/reports/evidence-groups").then()
+                    .statusCode(200).body("items.groupId", org.hamcrest.Matchers.not(
+                            org.hamcrest.Matchers.hasItem(reportRes.jsonPath().getString("groupId"))));
+            for (UUID evidence : List.of(imgEvidenceId, chatEvidenceId)) {
+                given().auth().oauth2(token).get("/api/v1/admin/reports/evidence/" + evidence)
+                        .then().statusCode(403).body("code", equalTo("CONFLICT_OF_INTEREST"));
+            }
+        }
 
         // Conflict of interest (UC-37 §4): if reporter is granted moderator role, they still cannot read evidence of their own report
         grantRole(reporter, "KIEM_DUYET_VIEN");
@@ -422,6 +449,82 @@ class ReportIntegrationTest extends BaseIntegrationTest {
                 .get("/api/v1/admin/reports/evidence/" + imgEvidenceId)
                 .then().statusCode(403)
                 .body("code", equalTo("CONFLICT_OF_INTEREST"));
+    }
+
+    @Test
+    void resolvesAndReleasesSameGroupAcrossModerationEndpoints() {
+        UUID reporter = createMember("HOAT_DONG", true, true, 100);
+        UUID reported = createMember("HOAT_DONG", true, true, 100);
+        UUID moderator = createMember("HOAT_DONG", true, true, 100);
+        UUID assignee = createMember("HOAT_DONG", true, true, 100);
+        UUID senior = createMember("HOAT_DONG", true, true, 100);
+        grantRole(moderator, "KIEM_DUYET_VIEN");
+        grantRole(assignee, "KIEM_DUYET_VIEN");
+        grantRole(senior, "QUAN_TRI_VIEN_CAP_CAO");
+        String modToken = login(moderator, "admin-web");
+        String seniorToken = login(senior, "admin-web");
+        String reporterToken = login(reporter, "mobile");
+        var ids = given().auth().oauth2(reporterToken).contentType("application/json")
+                .body(Map.of("targetType", "NGUOI_DUNG", "targetId", reported,
+                        "categoryCode", "nguoi_dung_spam", "description", "Báo cáo thử đồng bộ nhóm"))
+                .post("/api/v1/reports").then().statusCode(201).extract().jsonPath();
+        UUID group = UUID.fromString(ids.getString("groupId"));
+        UUID report = UUID.fromString(ids.getString("id"));
+        db.update("UPDATE bao_caos SET trang_thai = 'DANG_XU_LY', nguoi_xu_ly_id = ? WHERE ma_bao_cao = ?", assignee, report);
+        db.update("UPDATE nhom_bao_caos SET trang_thai = 'DANG_XU_LY', nguoi_xu_ly_id = ? WHERE ma_nhom = ?", assignee, group);
+        UUID assignment = db.queryForObject("SELECT id FROM vai_tro_quan_tri WHERE user_id = ?", UUID.class, assignee);
+        given().auth().oauth2(seniorToken).queryParam("assignmentId", assignment)
+                .delete("/api/v1/admin/senior/moderators/" + assignee).then().statusCode(204);
+        assertThat(db.queryForMap("SELECT trang_thai, nguoi_xu_ly_id FROM bao_caos WHERE ma_bao_cao = ?", report))
+                .containsEntry("trang_thai", "CHO_XU_LY").containsEntry("nguoi_xu_ly_id", null);
+        given().auth().oauth2(modToken).queryParam("status", "CHO_XU_LY")
+                .get("/api/v1/admin/reports/evidence-groups").then().statusCode(200)
+                .body("items.groupId", org.hamcrest.Matchers.hasItem(group.toString()));
+        given().auth().oauth2(modToken).contentType("application/json")
+                .body(Map.of("targetType", "NGUOI_DUNG", "targetId", reported, "category", " nguoi_dung_spam ",
+                        "conclusion", "KHONG_VI_PHAM", "basis", "Không có dấu hiệu vi phạm"))
+                .post("/api/v1/admin/reports/groups/resolve").then().statusCode(200)
+                .body("updatedReportCount", equalTo(1));
+        given().auth().oauth2(modToken).queryParam("status", "DA_XU_LY")
+                .get("/api/v1/admin/reports/evidence-groups").then().statusCode(200)
+                .body("items.find { it.groupId == '" + group + "' }.status", equalTo("DA_XU_LY"));
+    }
+
+    @Test
+    void quotaReturns413AndExpiredDraftCleanupKeepsAttachedEvidence() throws Exception {
+        UUID reporter = createMember("HOAT_DONG", true, true, 100);
+        UUID target = createMember("HOAT_DONG", true, true, 100);
+        String token = login(reporter, "mobile");
+        byte[] png = createSamplePng();
+        UUID attached = uploadPng(token, png);
+        UUID expired = uploadPng(token, png);
+        given().auth().oauth2(token).contentType("application/json")
+                .body(Map.of("targetType", "NGUOI_DUNG", "targetId", target,
+                        "categoryCode", "NGUOI_DUNG_SPAM", "evidenceIds", List.of(attached)))
+                .post("/api/v1/reports").then().statusCode(201);
+        db.update("UPDATE bao_cao_bang_chungs SET created_at = CURRENT_TIMESTAMP - INTERVAL '3 days' WHERE uploader_id = ?", reporter);
+        for (int i = 0; i < 48; i++) {
+            db.update("""
+                    INSERT INTO bao_cao_bang_chungs(uploader_id,loai_bang_chung,storage_key,content_type,size_bytes,sha256)
+                    VALUES (?, 'HINH_ANH', ?, 'image/png', 10, ?)
+                    """, reporter, "fixture/" + UUID.randomUUID() + ".png", "0".repeat(64));
+        }
+        given().auth().oauth2(token).multiPart("files", "proof.png", png, "image/png")
+                .post("/api/v1/reports/evidence").then().statusCode(413)
+                .body("code", equalTo("EVIDENCE_QUOTA_EXCEEDED"));
+        String expiredKey = db.queryForObject("SELECT storage_key FROM bao_cao_bang_chungs WHERE id = ?", String.class, expired);
+        String attachedKey = db.queryForObject("SELECT storage_key FROM bao_cao_bang_chungs WHERE id = ?", String.class, attached);
+        evidenceCleanup.cleanup();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM bao_cao_bang_chungs WHERE id = ?", Long.class, expired)).isZero();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> storage.loadAsResource(expiredKey))
+                .hasMessageContaining("Không tìm thấy tệp bằng chứng");
+        assertThat(storage.loadAsResource(attachedKey).contentLength()).isPositive();
+        uploadPng(token, png);
+    }
+
+    private UUID uploadPng(String token, byte[] png) {
+        return UUID.fromString(given().auth().oauth2(token).multiPart("files", "proof.png", png, "image/png")
+                .post("/api/v1/reports/evidence").then().statusCode(201).extract().jsonPath().getString("items[0].id"));
     }
 
     @Test
@@ -443,6 +546,7 @@ class ReportIntegrationTest extends BaseIntegrationTest {
             UUID reporterId = UUID.randomUUID();
             UUID targetId = UUID.randomUUID();
             UUID legacyReportId = UUID.randomUUID();
+            UUID duplicateReportId = UUID.randomUUID();
             try (var conn = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
                  var stmt = conn.createStatement()) {
                 stmt.execute("SET search_path TO " + schema);
@@ -450,7 +554,8 @@ class ReportIntegrationTest extends BaseIntegrationTest {
                         + "('" + reporterId + "','r@uit.edu.vn','hash','Reporter','22521001','HOAT_DONG',true,true),"
                         + "('" + targetId + "','t@uit.edu.vn','hash','Target','22521002','HOAT_DONG',true,true)");
                 stmt.execute("INSERT INTO bao_caos(ma_bao_cao,nguoi_bao_cao_id,loai_doi_tuong,doi_tuong_id,danh_muc_vi_pham,noi_dung,trang_thai) VALUES "
-                        + "('" + legacyReportId + "','" + reporterId + "','NGUOI_DUNG','" + targetId + "','SPAM','Legacy report','CHO_XU_LY')");
+                        + "('" + legacyReportId + "','" + reporterId + "','NGUOI_DUNG','" + targetId + "','SPAM','Legacy report','CHO_XU_LY'),"
+                        + "('" + duplicateReportId + "','" + reporterId + "','NGUOI_DUNG','" + targetId + "',' spam ','Second report','CHO_XU_LY')");
             }
 
             config.target("21").load().migrate();
@@ -464,8 +569,19 @@ class ReportIntegrationTest extends BaseIntegrationTest {
                 }
                 try (var rs = stmt.executeQuery("SELECT ma_nhom_bao_cao, trang_thai FROM bao_caos WHERE ma_bao_cao = '" + legacyReportId + "'")) {
                     assertThat(rs.next()).isTrue();
-                    assertThat(rs.getObject("ma_nhom_bao_cao")).isNull();
+                        assertThat(rs.getObject("ma_nhom_bao_cao")).isNotNull();
                     assertThat(rs.getString("trang_thai")).isEqualTo("CHO_XU_LY");
+                }
+                try (var rs = stmt.executeQuery("""
+                        SELECT count(*) AS rows, count(DISTINCT b.ma_nhom_bao_cao) AS groups,
+                               max(g.so_luong_bao_cao) AS report_count
+                        FROM bao_caos b JOIN nhom_bao_caos g ON b.ma_nhom_bao_cao = g.ma_nhom
+                        WHERE b.danh_muc_vi_pham = 'SPAM'
+                        """)) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getInt("rows")).isEqualTo(2);
+                    assertThat(rs.getInt("groups")).isEqualTo(1);
+                    assertThat(rs.getInt("report_count")).isEqualTo(2);
                 }
             }
         } finally {

@@ -68,6 +68,7 @@ export interface ReportSubmissionResult {
 export interface ReportRouteParams {
   targetType: ReportTargetType;
   targetId: string;
+  targetOwnerId?: string | null;
   targetTitle?: string;
   sellerName?: string;
   listingId?: string;
