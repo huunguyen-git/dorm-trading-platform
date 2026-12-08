@@ -55,6 +55,10 @@ Thumbs.db
 !.env.demo.example
 __pycache__/
 
+# Media lưu cục bộ khi storage.backend=local (thay cho MinIO/S3)
+# Chỉ là dữ liệu chạy, không phải mã nguồn.
+backend/data/
+
 # AI agents
 .github/agents/
 
