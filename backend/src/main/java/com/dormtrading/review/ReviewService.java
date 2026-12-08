@@ -4,6 +4,7 @@ import com.dormtrading.catalog.ListingDtos;
 import com.dormtrading.catalog.ListingValidation;
 import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AuthFailure;
+import com.dormtrading.iam.profile.AvatarUrlHelper;
 import com.dormtrading.order.OrderDtos;
 import com.dormtrading.order.OrderNotificationService;
 import com.dormtrading.review.reputation.ReputationLedgerEntry;
@@ -761,7 +762,7 @@ public class ReviewService {
 
         List<Map<String, Object>> sellerRows = db.queryForList(
                 """
-                SELECT user_id, ho_ten, diem_uy_tin, trang_thai_tai_khoan
+                SELECT user_id, ho_ten, diem_uy_tin, trang_thai_tai_khoan, avatar_updated_at
                 FROM thanh_viens
                 WHERE user_id = ?
                 """,
@@ -810,7 +811,8 @@ public class ReviewService {
                 String.valueOf(sellerRow.get("ho_ten")),
                 ((Number) sellerRow.get("diem_uy_tin")).intValue(),
                 averageRating,
-                (int) Math.min(Integer.MAX_VALUE, totalAccepted)
+                (int) Math.min(Integer.MAX_VALUE, totalAccepted),
+                AvatarUrlHelper.format(sellerId, (Timestamp) sellerRow.get("avatar_updated_at"))
         );
 
         StringBuilder where = new StringBuilder(
@@ -837,7 +839,8 @@ public class ReviewService {
         List<ReviewDtos.PublicSellerReviewItemDto> items = db.query(
                 """
                 SELECT d.ma_danh_gia, g.ma_tin, t.tieu_de AS listing_title,
-                       b.ho_ten AS buyer_name, d.so_sao, d.nhan_xet, d.phien_ban_hien_tai,
+                       d.nguoi_danh_gia_id AS buyer_id, b.ho_ten AS buyer_name, b.avatar_updated_at AS buyer_avatar_updated_at,
+                       d.so_sao, d.nhan_xet, d.phien_ban_hien_tai,
                        COALESCE(d.thoi_diem_cong_khai, d.thoi_diem_tao) AS published_at,
                        d.thoi_diem_tao, d.updated_at
                 FROM danh_gias d
@@ -857,7 +860,8 @@ public class ReviewService {
                         rs.getInt("phien_ban_hien_tai") > 1,
                         toInstant(rs.getTimestamp("published_at")),
                         toInstant(rs.getTimestamp("thoi_diem_tao")),
-                        toInstant(rs.getTimestamp("updated_at"))
+                        toInstant(rs.getTimestamp("updated_at")),
+                        AvatarUrlHelper.format(rs.getObject("buyer_id", UUID.class), rs.getTimestamp("buyer_avatar_updated_at"))
                 ),
                 pageParams.toArray()
         );
@@ -887,8 +891,8 @@ public class ReviewService {
         List<Map<String, Object>> orderRows = db.queryForList(
                 """
                 SELECT g.ma_giao_dich, g.ma_tin, t.tieu_de AS listing_title, g.trang_thai,
-                       g.nguoi_ban_id, s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score,
-                       g.nguoi_mua_id, b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score,
+                       g.nguoi_ban_id, s.ho_ten AS seller_name, s.diem_uy_tin AS seller_score, s.avatar_updated_at AS seller_avatar_updated_at,
+                       g.nguoi_mua_id, b.ho_ten AS buyer_name, b.diem_uy_tin AS buyer_score, b.avatar_updated_at AS buyer_avatar_updated_at,
                        b.trang_thai_tai_khoan AS buyer_account_status,
                        b.email_verified AS buyer_email_verified,
                        b.profile_approved AS buyer_profile_approved,
@@ -982,12 +986,14 @@ public class ReviewService {
                 new OrderDtos.PartySummaryDto(
                         sellerId,
                         String.valueOf(order.get("seller_name")),
-                        ((Number) order.get("seller_score")).intValue()
+                        ((Number) order.get("seller_score")).intValue(),
+                        AvatarUrlHelper.format(sellerId, (Timestamp) order.get("seller_avatar_updated_at"))
                 ),
                 new OrderDtos.PartySummaryDto(
                         buyerId,
                         String.valueOf(order.get("buyer_name")),
-                        ((Number) order.get("buyer_score")).intValue()
+                        ((Number) order.get("buyer_score")).intValue(),
+                        AvatarUrlHelper.format(buyerId, (Timestamp) order.get("buyer_avatar_updated_at"))
                 ),
                 completedAt,
                 caps.reviewDeadlineAt(),

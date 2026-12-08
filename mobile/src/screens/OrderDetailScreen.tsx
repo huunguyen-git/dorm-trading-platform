@@ -53,6 +53,7 @@ import {
   SectionHeading,
   StatusIndicator,
 } from '../components/ui';
+import { UserAvatar } from '../components/ui/UserAvatar';
 import { component, primitive, semantic } from '../theme';
 
 export default function OrderDetailScreen() {
@@ -664,9 +665,11 @@ export default function OrderDetailScreen() {
             <HairlineDivider />
 
             <View style={styles.counterpartyRow} testID="order-counterparty-strip">
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{counterpartyInitial}</Text>
-              </View>
+              <UserAvatar
+                size={42}
+                uri={counterparty.avatarUrl}
+                name={counterparty.displayName}
+              />
 
               <View style={styles.flex}>
                 <View style={styles.counterpartyNameRow}>

@@ -26,6 +26,7 @@ import com.dormtrading.chat.ChatDtos.SendMessageRequest;
 import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AccountRestrictedFailure.RestrictionPayload;
 import com.dormtrading.iam.auth.AuthFailure;
+import com.dormtrading.iam.profile.AvatarUrlHelper;
 import com.dormtrading.review.reputation.ReputationLedgerService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -136,9 +137,11 @@ public class ChatService {
             UUID buyerId,
             String buyerName,
             String buyerStatus,
+            String buyerAvatarUrl,
             UUID sellerId,
             String sellerName,
             String sellerStatus,
+            String sellerAvatarUrl,
             Integer agreedPrice,
             UUID agreedOfferId,
             UUID pendingOfferId,
@@ -253,8 +256,8 @@ public class ChatService {
                        t.hinh_thuc AS listing_type,
                        t.trang_thai AS listing_status,
                        t.expires_at AS listing_expires_at,
-                       h.nguoi_mua_id, bm.ho_ten AS buyer_name, bm.trang_thai_tai_khoan AS buyer_status,
-                       h.nguoi_ban_id, sm.ho_ten AS seller_name, sm.trang_thai_tai_khoan AS seller_status,
+                       h.nguoi_mua_id, bm.ho_ten AS buyer_name, bm.trang_thai_tai_khoan AS buyer_status, bm.avatar_updated_at AS buyer_avatar_updated_at,
+                       h.nguoi_ban_id, sm.ho_ten AS seller_name, sm.trang_thai_tai_khoan AS seller_status, sm.avatar_updated_at AS seller_avatar_updated_at,
                        h.gia_thoa_thuan, h.de_nghi_da_dong_y_id, h.version, h.thoi_diem_tao, h.updated_at,
                        lm.ma_tin_nhan AS lm_id, lm.sequence_no AS lm_seq, lm.nguoi_gui_id AS lm_sender_id,
                        lm.sender_name AS lm_sender_name, lm.loai_tin_nhan AS lm_type, lm.noi_dung AS lm_content,
@@ -896,9 +899,11 @@ public class ChatService {
                 base.buyerId(),
                 base.buyerName(),
                 base.buyerStatus(),
+                base.buyerAvatarUrl(),
                 base.sellerId(),
                 base.sellerName(),
                 base.sellerStatus(),
+                base.sellerAvatarUrl(),
                 agreedPrice,
                 agreedOfferId,
                 pendingOfferId,
@@ -1095,8 +1100,8 @@ public class ChatService {
                        t.hinh_thuc AS listing_type,
                        t.trang_thai AS listing_status,
                        t.expires_at AS listing_expires_at,
-                       h.nguoi_mua_id, bm.ho_ten AS buyer_name, bm.trang_thai_tai_khoan AS buyer_status,
-                       h.nguoi_ban_id, sm.ho_ten AS seller_name, sm.trang_thai_tai_khoan AS seller_status,
+                       h.nguoi_mua_id, bm.ho_ten AS buyer_name, bm.trang_thai_tai_khoan AS buyer_status, bm.avatar_updated_at AS buyer_avatar_updated_at,
+                       h.nguoi_ban_id, sm.ho_ten AS seller_name, sm.trang_thai_tai_khoan AS seller_status, sm.avatar_updated_at AS seller_avatar_updated_at,
                        h.gia_thoa_thuan, h.de_nghi_da_dong_y_id,
                        po.ma_tin_nhan AS po_id, po.gia_de_nghi AS po_price, po.nguoi_gui_id AS po_sender_id,
                        h.version, h.thoi_diem_tao, h.updated_at
@@ -1126,6 +1131,8 @@ public class ChatService {
         UUID pendingOfferId = rs.getObject("po_id", UUID.class);
         Integer pendingOfferPrice = (Integer) rs.getObject("po_price");
         UUID pendingOfferSenderId = rs.getObject("po_sender_id", UUID.class);
+        UUID buyerId = rs.getObject("nguoi_mua_id", UUID.class);
+        UUID sellerId = rs.getObject("nguoi_ban_id", UUID.class);
         return new ConversationRow(
                 rs.getObject("ma_hoi_thoai", UUID.class),
                 listingId,
@@ -1134,12 +1141,14 @@ public class ChatService {
                 listingPrice,
                 rs.getString("listing_type"),
                 effectiveListingStatus,
-                rs.getObject("nguoi_mua_id", UUID.class),
+                buyerId,
                 rs.getString("buyer_name"),
                 rs.getString("buyer_status"),
-                rs.getObject("nguoi_ban_id", UUID.class),
+                AvatarUrlHelper.format(buyerId, rs.getTimestamp("buyer_avatar_updated_at")),
+                sellerId,
                 rs.getString("seller_name"),
                 rs.getString("seller_status"),
+                AvatarUrlHelper.format(sellerId, rs.getTimestamp("seller_avatar_updated_at")),
                 agreedPrice,
                 rs.getObject("de_nghi_da_dong_y_id", UUID.class),
                 pendingOfferId,
@@ -1222,10 +1231,10 @@ public class ChatService {
                 row.listingPrice(),
                 row.listingType(),
                 row.listingStatus(),
-                new ParticipantDto(row.buyerId(), row.buyerName()),
+                new ParticipantDto(row.buyerId(), row.buyerName(), row.buyerAvatarUrl()),
                 row.buyerId(),
                 row.buyerName(),
-                new ParticipantDto(row.sellerId(), row.sellerName()),
+                new ParticipantDto(row.sellerId(), row.sellerName(), row.sellerAvatarUrl()),
                 row.sellerId(),
                 row.sellerName(),
                 counterpartyId,
@@ -1294,10 +1303,10 @@ public class ChatService {
                 row.listingPrice(),
                 row.listingType(),
                 row.listingStatus(),
-                new ParticipantDto(row.buyerId(), row.buyerName()),
+                new ParticipantDto(row.buyerId(), row.buyerName(), row.buyerAvatarUrl()),
                 row.buyerId(),
                 row.buyerName(),
-                new ParticipantDto(row.sellerId(), row.sellerName()),
+                new ParticipantDto(row.sellerId(), row.sellerName(), row.sellerAvatarUrl()),
                 row.sellerId(),
                 row.sellerName(),
                 counterpartyId,

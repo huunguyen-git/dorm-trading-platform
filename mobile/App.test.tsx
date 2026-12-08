@@ -1,8 +1,9 @@
 import React from 'react';
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as ImagePicker from 'expo-image-picker';
 import App from './App';
-import { api, RestrictedAccountError } from './src/api/client';
+import { api, apiMultipart, RestrictedAccountError } from './src/api/client';
 import { resolveUserRestriction, useSession, type AccountRestriction, type User } from './src/auth/session';
 import { useChat } from './src/chat/store';
 import { useListings } from './src/listings/store';
@@ -13,6 +14,7 @@ jest.mock('./src/api/client', () => {
     ...actual,
     api: jest.fn(async () => []),
     upload: jest.fn(async () => undefined),
+    apiMultipart: jest.fn(async () => ({})),
   };
 });
 
@@ -153,7 +155,10 @@ test('reloading the profile clears a stale restriction banner (UC-03)', async ()
     });
   });
   routes({ '/profile/me': { ...profile, profileApproved: true, profileStatus: 'DA_DUYET', accountStatus: 'HOAT_DONG' } });
-  fireEvent.press(screen.getByRole('button', { name: 'Tải lại hồ sơ' }));
+  const scrollView = screen.getByTestId('profile-scroll');
+  await act(async () => {
+    await scrollView.props.refreshControl.props.onRefresh();
+  });
   await waitFor(() => expect(screen.queryByTestId('restricted-account-notice')).toBeNull());
   expect(useSession.getState().restriction).toBeNull();
 });
@@ -164,6 +169,7 @@ test('changes email after verifying the OTP and reports a wrong code', async () 
   render(<App />);
   fireEvent.press(screen.getByRole('button', { name: 'Hồ sơ' }));
   fireEvent.press(await screen.findByRole('button', { name: 'Cài đặt tài khoản' }));
+  fireEvent.press(await screen.findByTestId('settings-change-email-row'));
   fireEvent.changeText(await screen.findByTestId('settings-password'), 'mat khau hien tai');
   fireEvent.changeText(screen.getByTestId('settings-email'), 'moi@uni.edu.vn');
   jest.mocked(api).mockResolvedValueOnce({ challengeId: 'c1', expiresIn: 300, resendAfter: 60, message: 'Đã gửi mã tới email mới.' });
@@ -298,7 +304,7 @@ test('locked BI_KHOA account can sign in with limited permissions on listings an
     screen.queryByText('Bạn vẫn xem được mặt hàng và sửa hồ sơ. Cần được duyệt trước khi giao dịch.'),
   ).toBeNull();
   expect(screen.getByRole('button', { name: 'Cập nhật hồ sơ' }).props.accessibilityState.disabled).toBe(true);
-  expect(screen.getByRole('button', { name: 'Tải lại hồ sơ' }).props.accessibilityState.disabled).toBe(false);
+  expect(screen.getByRole('button', { name: 'Trung tâm trợ giúp' }).props.accessibilityState?.disabled).not.toBe(true);
 
   // Tài khoản bị khóa vẫn phải mở được Cài đặt để đăng xuất thiết bị này.
   expect(screen.getByRole('button', { name: 'Cài đặt tài khoản' }).props.accessibilityState.disabled).toBe(false);
@@ -626,4 +632,149 @@ test('clears useChat cache when useSession logs out or switches accounts', async
   expect(useChat.getState().conversations).toEqual([]);
   expect(useChat.getState().detailsById).toEqual({});
   expect(useChat.getState().pendingMessagesByConversation).toEqual({});
+});
+
+test('allows quick logout directly from Profile header with confirmation sheet', async () => {
+  routes({ '/profile/me': { ...profile, profileApproved: true, profileStatus: 'DA_DUYET', accountStatus: 'HOAT_DONG' } });
+  useSession.setState({
+    token: 'active-token',
+    user: {
+      id: '1',
+      name: 'Active User',
+      role: 'member',
+      email: 'active@uni.edu.vn',
+      studentId: '22120001',
+      roles: ['MEMBER'],
+      emailVerified: true,
+      profileApproved: true,
+      accountStatus: 'HOAT_DONG',
+    },
+    loading: false,
+  });
+
+  render(<App />);
+  fireEvent.press(await screen.findByRole('button', { name: 'Hồ sơ' }));
+  fireEvent.press(await screen.findByTestId('profile-header-logout'));
+  expect(await screen.findByTestId('profile-logout-confirm')).toBeTruthy();
+
+  fireEvent.press(screen.getByTestId('profile-logout-confirm'));
+  await waitFor(() => expect(useSession.getState().token).toBeNull());
+  expect(await screen.findByRole('button', { name: 'Đăng nhập' })).toBeTruthy();
+});
+
+test('masks sensitive PII on Profile by default and toggles reveal', async () => {
+  routes({
+    '/profile/me': {
+      ...profile,
+      email: 'an.seller@gm.uit.edu.vn',
+      studentId: '22520001',
+      phone: '0901234589',
+      profileApproved: true,
+      profileStatus: 'DA_DUYET',
+      accountStatus: 'HOAT_DONG',
+    },
+  });
+  useSession.setState({
+    token: 'active-token',
+    user: {
+      id: '1',
+      name: 'Nguyễn Văn An',
+      role: 'member',
+      email: 'an.seller@gm.uit.edu.vn',
+      studentId: '22520001',
+      roles: ['MEMBER'],
+      emailVerified: true,
+      profileApproved: true,
+      accountStatus: 'HOAT_DONG',
+    },
+    loading: false,
+  });
+
+  render(<App />);
+  fireEvent.press(await screen.findByRole('button', { name: 'Hồ sơ' }));
+  expect(await screen.findByTestId('profile-email-value')).toHaveTextContent('an*****@gm.uit.edu.vn');
+  expect(screen.getByTestId('profile-student-id-value')).toHaveTextContent('2252••••');
+  expect(screen.getByTestId('profile-phone-value')).toHaveTextContent('090•••••89');
+
+  fireEvent.press(screen.getByTestId('profile-privacy-toggle'));
+  expect(screen.getByTestId('profile-email-value')).toHaveTextContent('an.seller@gm.uit.edu.vn');
+  expect(screen.getByTestId('profile-student-id-value')).toHaveTextContent('22520001');
+  expect(screen.getByTestId('profile-phone-value')).toHaveTextContent('0901234589');
+});
+
+test('tapping avatar opens crop picker, uploads immediately, and supports removal', async () => {
+  routes({
+    '/profile/me': {
+      ...profile,
+      profileApproved: true,
+      profileStatus: 'DA_DUYET',
+      accountStatus: 'HOAT_DONG',
+    },
+  });
+  useSession.setState({
+    token: 'active-token',
+    user: {
+      id: '1',
+      name: 'Active User',
+      role: 'member',
+      email: 'active@uni.edu.vn',
+      studentId: '22120001',
+      roles: ['MEMBER'],
+      emailVerified: true,
+      profileApproved: true,
+      accountStatus: 'HOAT_DONG',
+    },
+    loading: false,
+  });
+
+  const permSpy = jest
+    .spyOn(ImagePicker, 'requestMediaLibraryPermissionsAsync')
+    .mockResolvedValueOnce({
+      granted: true,
+      status: 'granted',
+      canAskAgain: true,
+      expires: 'never',
+      accessPrivileges: 'all',
+    } as ImagePicker.MediaLibraryPermissionResponse);
+  const libSpy = jest.spyOn(ImagePicker, 'launchImageLibraryAsync').mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      {
+        uri: 'file:///cropped-avatar.jpg',
+        fileName: 'cropped-avatar.jpg',
+        mimeType: 'image/jpeg',
+        fileSize: 25000,
+        width: 400,
+        height: 400,
+      },
+    ],
+  });
+  jest.mocked(apiMultipart).mockResolvedValueOnce({
+    avatarUrl: '/api/v1/avatars/1?v=12345',
+    updatedAt: '2026-12-06T16:00:00Z',
+  });
+
+  try {
+    render(<App />);
+    fireEvent.press(await screen.findByRole('button', { name: 'Hồ sơ' }));
+    fireEvent.press(await screen.findByTestId('profile-avatar-btn'));
+    fireEvent.press(await screen.findByTestId('avatar-option-library'));
+
+    await waitFor(() =>
+      expect(libSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ allowsEditing: true, aspect: [1, 1] }),
+      ),
+    );
+    expect(await screen.findByText('Đã cập nhật ảnh đại diện.')).toBeTruthy();
+    expect(useSession.getState().user?.avatarUrl).toBe('/api/v1/avatars/1?v=12345');
+
+    // Removing avatar clears session avatarUrl immediately
+    fireEvent.press(screen.getByTestId('profile-avatar-btn'));
+    fireEvent.press(await screen.findByTestId('avatar-option-remove'));
+    expect(await screen.findByText('Đã gỡ ảnh đại diện.')).toBeTruthy();
+    expect(useSession.getState().user?.avatarUrl).toBeNull();
+  } finally {
+    permSpy.mockRestore();
+    libSpy.mockRestore();
+  }
 });

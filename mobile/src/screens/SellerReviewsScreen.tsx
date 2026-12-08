@@ -12,6 +12,7 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
+import { useSession } from '../auth/session';
 import { formatReputationSummary, formatShortDate } from '../listings/types';
 import { useReviews } from '../reviews/store';
 import type { PublicReviewItem } from '../reviews/types';
@@ -22,6 +23,7 @@ import {
   Icon,
   InlineBanner,
   StatusIndicator,
+  UserAvatar,
 } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
 
@@ -37,6 +39,7 @@ const RATING_FILTERS: Array<{ value: number | null; label: string; testID: strin
 export default function SellerReviewsScreen() {
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'SellerReviews'>>();
+  const sessionUser = useSession((s) => s.user);
   const insets = useContext(SafeAreaInsetsContext);
   const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[6]);
 
@@ -89,7 +92,10 @@ export default function SellerReviewsScreen() {
   };
 
   const sellerName = activeData?.seller.displayName ?? params.sellerName ?? 'Người bán';
-  const sellerInitial = (sellerName.trim()[0] ?? 'T').toUpperCase();
+  const sellerAvatarUri =
+    sessionUser?.id && sellerId === sessionUser.id
+      ? (sessionUser.avatarUrl ?? activeData?.seller.avatarUrl)
+      : activeData?.seller.avatarUrl;
   const reputationScore =
     activeData?.seller.reputationScore ?? params.reputationScore ?? 100;
   const repSummary = formatReputationSummary(reputationScore);
@@ -99,15 +105,17 @@ export default function SellerReviewsScreen() {
   const starDist = activeData?.starDistribution ?? { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
 
   const renderReviewRow = ({ item }: { item: PublicReviewItem }) => {
-    const buyerInitial = (item.buyerDisplayName.trim()[0] ?? 'N').toUpperCase();
     const dateText = formatShortDate(item.publishedAt ?? item.createdAt);
 
     return (
       <View style={styles.reviewRow} testID={`public-review-card-${item.id}`}>
         <View style={styles.reviewRowHeader}>
-          <View style={styles.buyerAvatar}>
-            <Text style={styles.buyerAvatarText}>{buyerInitial}</Text>
-          </View>
+          <UserAvatar
+            size={36}
+            tone="subtle"
+            uri={item.buyerAvatarUrl}
+            name={item.buyerDisplayName}
+          />
           <View style={styles.flex}>
             <Text style={styles.buyerName} numberOfLines={1}>
               {item.buyerDisplayName}
@@ -184,9 +192,11 @@ export default function SellerReviewsScreen() {
             {/* Seller Summary & Distribution Card */}
             <View style={styles.summarySection} testID="seller-reviews-summary">
               <View style={styles.sellerHeaderRow}>
-                <View style={styles.sellerAvatar}>
-                  <Text style={styles.sellerAvatarText}>{sellerInitial}</Text>
-                </View>
+                <UserAvatar
+                  size={48}
+                  uri={sellerAvatarUri}
+                  name={sellerName}
+                />
                 <View style={styles.flex}>
                   <View style={styles.sellerNameRow}>
                     <Text style={styles.sellerName} numberOfLines={1}>

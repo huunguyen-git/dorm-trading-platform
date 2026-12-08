@@ -125,6 +125,7 @@ class SecurityConfig {
                                 "/api/v1/categories",
                                 "/api/v1/locations",
                                 "/api/v1/media/{id}",
+                                "/api/v1/avatars/{userId:[0-9a-fA-F-]{36}}",
                                 "/api/v1/listings",
                                 "/api/v1/listings/{id:[0-9a-fA-F-]{36}}",
                                 "/api/v1/sellers/{sellerId}/reviews")

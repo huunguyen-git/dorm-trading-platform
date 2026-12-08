@@ -117,7 +117,14 @@ function mapPickerAsset(asset: ImagePicker.ImagePickerAsset): PickableImageAsset
   };
 }
 
-export function validateImageAsset(asset: PickableImageAsset | null | undefined): ImageValidationResult {
+export interface ImageValidationOptions {
+  fallbackToJpeg?: boolean;
+}
+
+export function validateImageAsset(
+  asset: PickableImageAsset | null | undefined,
+  options?: ImageValidationOptions,
+): ImageValidationResult {
   if (!asset || typeof asset.uri !== 'string' || !asset.uri.trim()) {
     return { valid: false, error: 'Ảnh không hợp lệ hoặc thiếu đường dẫn.' };
   }
@@ -132,7 +139,13 @@ export function validateImageAsset(asset: PickableImageAsset | null | undefined)
     }
   }
 
-  const mimeType = resolveAssetMimeType(asset);
+  let mimeType = resolveAssetMimeType(asset);
+  if (
+    options?.fallbackToJpeg &&
+    (mimeType === null || mimeType === 'image/heic' || mimeType === 'image/heif')
+  ) {
+    mimeType = 'image/jpeg';
+  }
   if (!isAllowedMimeType(mimeType)) {
     return {
       valid: false,
@@ -248,6 +261,92 @@ export async function takePhotoWithCamera(): Promise<PickableImageAsset | null> 
     throw new Error(check.error ?? 'Ảnh chụp không hợp lệ.');
   }
   return asset;
+}
+
+function buildAvatarPickerOptions(): ImagePicker.ImagePickerOptions {
+  const compatMode = (
+    ImagePicker as {
+      UIImagePickerPreferredAssetRepresentationMode?: { Compatible?: unknown };
+    }
+  ).UIImagePickerPreferredAssetRepresentationMode?.Compatible;
+
+  return {
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.8,
+    exif: false,
+    ...(Platform.OS === 'ios' && compatMode !== undefined
+      ? { preferredAssetRepresentationMode: compatMode as never }
+      : {}),
+  };
+}
+
+function finalizeAvatarAsset(
+  rawAsset: ImagePicker.ImagePickerAsset,
+  fallbackError: string,
+): { asset: PickableImageAsset; mimeType: AllowedImageMimeType } {
+  const mapped = mapPickerAsset(rawAsset);
+  const check = validateImageAsset(mapped, { fallbackToJpeg: true });
+  if (!check.valid || !check.mimeType) {
+    throw new Error(check.error ?? fallbackError);
+  }
+  const rawName = (mapped.fileName ?? '').trim();
+  const safeName =
+    rawName && !/\.(heic|heif)$/i.test(rawName)
+      ? rawName
+      : `avatar.${MIME_TO_EXTENSION[check.mimeType]}`;
+  return {
+    asset: {
+      ...mapped,
+      mimeType: check.mimeType,
+      fileName: safeName,
+    },
+    mimeType: check.mimeType,
+  };
+}
+
+export async function pickAvatarFromLibrary(): Promise<{ asset: PickableImageAsset; mimeType: AllowedImageMimeType } | null> {
+  if (typeof ImagePicker.launchImageLibraryAsync !== 'function') {
+    throw new Error('Thiết bị hiện tại chưa hỗ trợ chọn ảnh từ thư viện.');
+  }
+  if (Platform.OS !== 'web' && typeof ImagePicker.requestMediaLibraryPermissionsAsync === 'function') {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const granted = Boolean(permission?.granted || permission?.accessPrivileges === 'limited');
+    if (!granted) {
+      throw new Error('Ứng dụng chưa có quyền truy cập thư viện ảnh. Vui lòng cấp quyền trong cài đặt.');
+    }
+  }
+  const result = await ImagePicker.launchImageLibraryAsync(buildAvatarPickerOptions());
+  if (result.canceled || !Array.isArray(result.assets) || result.assets.length === 0) {
+    return null;
+  }
+  return finalizeAvatarAsset(result.assets[0], 'Ảnh đại diện không hợp lệ.');
+}
+
+export async function takeAvatarPhoto(): Promise<{ asset: PickableImageAsset; mimeType: AllowedImageMimeType } | null> {
+  if (typeof ImagePicker.launchCameraAsync !== 'function') {
+    throw new Error('Thiết bị hiện tại chưa hỗ trợ chụp ảnh.');
+  }
+  if (Platform.OS !== 'web' && typeof ImagePicker.requestCameraPermissionsAsync === 'function') {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission?.granted) {
+      throw new Error('Ứng dụng chưa có quyền truy cập camera. Vui lòng cấp quyền trong cài đặt.');
+    }
+  }
+  let result: ImagePicker.ImagePickerResult;
+  try {
+    result = await ImagePicker.launchCameraAsync(buildAvatarPickerOptions());
+  } catch (err) {
+    if (Platform.OS === 'web') {
+      throw new Error('Trình duyệt hiện chưa hỗ trợ chụp ảnh trực tiếp. Hãy chọn ảnh từ thư viện.');
+    }
+    throw err;
+  }
+  if (result.canceled || !Array.isArray(result.assets) || result.assets.length === 0) {
+    return null;
+  }
+  return finalizeAvatarAsset(result.assets[0], 'Ảnh chụp không hợp lệ.');
 }
 
 export async function uploadListingImages(assets: PickableImageAsset[]): Promise<UploadedMediaItem[]> {
