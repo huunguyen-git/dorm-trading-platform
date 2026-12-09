@@ -250,14 +250,30 @@ export default function InventoryPickerSection({
   const selectableItems = searchedItems.filter((item) => item.trangThai === 'KHA_DUNG');
   const unavailableItems = searchedItems.filter((item) => item.trangThai !== 'KHA_DUNG');
 
-  // Lỗi #25: chỉ dựng một trang món khả dụng; đổi từ khóa hoặc tải lại kho thì
-  // quay về trang đầu để không giữ trạng thái mở rộng của danh sách cũ.
+  // Lỗi #25: chỉ dựng một trang món khả dụng. Chỉ đổi từ khóa mới quay về trang
+  // đầu — pull-to-refresh/tải lại kho không được nuốt trạng thái "Xem thêm" (F-04).
   const [visibleCount, setVisibleCount] = useState(PICKER_PAGE_SIZE);
   useEffect(() => {
     setVisibleCount(PICKER_PAGE_SIZE);
-  }, [normalizedQuery, items]);
+  }, [normalizedQuery]);
   const visibleSelectableItems = selectableItems.slice(0, visibleCount);
   const remainingSelectableCount = selectableItems.length - visibleSelectableItems.length;
+
+  /**
+   * F-03: món đang chọn phải luôn nhìn thấy được để bỏ chọn, kể cả khi nó nằm
+   * ngoài trang đang mở (preselect, hoặc sửa tin gắn món thứ 7 trở đi).
+   */
+  const visibleSelectableIds = new Set(visibleSelectableItems.map((item) => item.id));
+  const pinnedSelectedItems = selectableItems.filter(
+    (item) => selectedItemIds.includes(item.id) && !visibleSelectableIds.has(item.id),
+  );
+  const renderedSelectableItems = [...pinnedSelectedItems, ...visibleSelectableItems];
+  // Món không khả dụng chỉ hiện khi đã gắn sẵn vào tin (để còn bỏ chọn được).
+  const renderedUnavailableItems = unavailableItems.filter((item) =>
+    selectedItemIds.includes(item.id),
+  );
+  // F-05/F-06: empty state dựa trên số dòng thực sự render, không dựa `searchedItems`.
+  const renderedRowCount = renderedSelectableItems.length + renderedUnavailableItems.length;
 
   const availableCount = items.filter((item) => item.trangThai === 'KHA_DUNG').length;
   /** Audit #11: tình trạng dài bị cắt 2 dòng, mở rộng được tại chỗ. */
@@ -483,7 +499,21 @@ export default function InventoryPickerSection({
         />
       ) : (
         <View style={styles.listWrap}>
-          {availableCount === 0 ? (
+          {/* F-06: chỉ một empty state — ưu tiên "không tìm thấy" khi có từ khóa. */}
+          {renderedRowCount === 0 && normalizedQuery.length > 0 ? (
+            <EmptyState
+              testID="inventory-picker-search-empty"
+              icon="search"
+              title="Không tìm thấy đồ vật phù hợp"
+              subtitle={`Không có đồ vật nào có tên chứa "${search.trim()}" có thể chọn. Thử từ khóa khác hoặc xóa bộ lọc.`}
+              primaryActionLabel="Xóa từ khóa"
+              onPrimaryAction={() => setSearch('')}
+              primaryActionTestID="inventory-picker-search-reset"
+              style={styles.emptyStateFlush}
+            />
+          ) : null}
+
+          {renderedRowCount === 0 && normalizedQuery.length === 0 && availableCount === 0 ? (
             <EmptyState
               testID="inventory-picker-no-available"
               icon="package"
@@ -499,31 +529,16 @@ export default function InventoryPickerSection({
             />
           ) : null}
 
-          {searchedItems.length === 0 ? (
-            <EmptyState
-              testID="inventory-picker-search-empty"
-              icon="search"
-              title="Không tìm thấy đồ vật phù hợp"
-              subtitle={`Không có đồ vật nào có tên chứa "${search.trim()}". Thử từ khóa khác hoặc xóa bộ lọc.`}
-              primaryActionLabel="Xóa từ khóa"
-              onPrimaryAction={() => setSearch('')}
-              primaryActionTestID="inventory-picker-search-reset"
-              style={styles.emptyStateFlush}
-            />
-          ) : null}
-
-          {visibleSelectableItems.map(renderItemRow)}
+          {renderedSelectableItems.map(renderItemRow)}
 
           {/*
             Lỗi #6: không hiển thị đồ vật không chọn được nữa.
             Ngoại lệ: đồ vật đã gắn sẵn vào tin (khi sửa tin) vẫn phải hiện để
             người dùng còn bỏ chọn được.
           */}
-          {unavailableItems
-            .filter((item) => selectedItemIds.includes(item.id))
-            .map((item, index) =>
-              renderItemRow(item, visibleSelectableItems.length + index),
-            )}
+          {renderedUnavailableItems.map((item, index) =>
+            renderItemRow(item, renderedSelectableItems.length + index),
+          )}
 
           {/* Lỗi #25: phần còn lại của kho mở dần, không dựng sẵn toàn bộ. */}
           {remainingSelectableCount > 0 ? (
