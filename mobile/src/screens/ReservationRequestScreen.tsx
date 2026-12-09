@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -81,11 +81,11 @@ export default function ReservationRequestScreen() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [timeError, setTimeError] = useState('');
   const [keyboardOffset, setKeyboardOffset] = useState(0);
-  const shellRef = useRef<View | null>(null);
+  const shellRef = useRef<ComponentRef<typeof View> | null>(null);
 
   const measureShellOffset = useCallback(() => {
     if (Platform.OS === 'ios') return;
-    shellRef.current?.measureInWindow?.((_x, y) => {
+    shellRef.current?.measureInWindow?.((_x: number, y: number) => {
       if (typeof y === 'number' && Number.isFinite(y) && y >= 0) {
         setKeyboardOffset(Math.round(y));
       }
@@ -141,6 +141,7 @@ export default function ReservationRequestScreen() {
   }, [isListingFree, params?.agreedPriceVnd, preview, serverAgreedPriceVnd]);
 
   const existingPendingOrderId = detail?.viewer.pendingOrderId ?? null;
+  const conversationId = detail?.viewer.conversationId ?? null;
   const isCombo = Boolean(preview?.isCombo || (detail && detail.items.length >= 2));
   const hasPriceDiff = Boolean(
     preview && appliedPriceVnd !== null && appliedPriceVnd !== preview.priceVnd,
@@ -443,6 +444,22 @@ export default function ReservationRequestScreen() {
                           Tiết kiệm {formatExactVnd(negotiatedSavings)}
                         </Text>
                       </View>
+                    ) : null}
+                    {conversationId ? (
+                      <Pressable
+                        testID="reservation-open-chat-link"
+                        accessibilityRole="button"
+                        accessibilityLabel="Mở hội thoại"
+                        onPress={() =>
+                          navigation.navigate('Chat', { conversationId })
+                        }
+                        style={({ pressed }) => [
+                          styles.negotiatedChatLink,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.negotiatedChatLinkText}>Mở hội thoại</Text>
+                      </Pressable>
                     ) : null}
                   </View>
                 ) : null}
@@ -799,6 +816,19 @@ const styles = StyleSheet.create({
     fontWeight: primitive.fontWeight.bold,
     color: semantic.color.success,
     fontVariant: ['tabular-nums'],
+  },
+  negotiatedChatLink: {
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: 3,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+    borderWidth: 1,
+    borderColor: semantic.color.success,
+  },
+  negotiatedChatLinkText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.success,
   },
   comboBox: {
     backgroundColor: semantic.color.bgSubtle,

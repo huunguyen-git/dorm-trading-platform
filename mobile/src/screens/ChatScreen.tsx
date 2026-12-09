@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   FlatList,
   Keyboard,
@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
 import { MediaImage } from '../components/MediaImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
@@ -28,7 +28,7 @@ import type {
 } from '../chat/types';
 import { Action, Notice, ui } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
-import { Icon, StatusIndicator, UserAvatar, type StatusTone } from '../components/ui';
+import { Icon, StatusIndicator, Toast, UserAvatar, type StatusTone, type ToastTone } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
 
 const EMPTY_PENDING: PendingOutgoingMessage[] = [];
@@ -253,6 +253,38 @@ function computeCounterQuickOffers(
   return result;
 }
 
+function formatOfferDeltaHint(
+  rawInput: string,
+  listingPrice: number | null | undefined,
+): { text: string; tone: 'success' | 'warning' | 'neutral' } | null {
+  const parsed = parsePositiveIntegerPrice(rawInput);
+  if (
+    parsed === null ||
+    parsed <= 0 ||
+    typeof listingPrice !== 'number' ||
+    !Number.isFinite(listingPrice) ||
+    listingPrice <= 0 ||
+    parsed > listingPrice
+  ) {
+    return null;
+  }
+  if (parsed === listingPrice) {
+    return { text: 'Bằng giá niêm yết', tone: 'neutral' };
+  }
+  const diff = listingPrice - parsed;
+  const pct = Math.round((diff / listingPrice) * 100);
+  if (pct >= 50) {
+    return {
+      text: `Thấp hơn giá niêm yết ${diff.toLocaleString('vi-VN')} ₫ (-${pct}%) · Kiểm tra lại số 0 nếu nhập nhầm`,
+      tone: 'warning',
+    };
+  }
+  return {
+    text: `Thấp hơn giá niêm yết ${diff.toLocaleString('vi-VN')} ₫ (-${pct}%)`,
+    tone: 'success',
+  };
+}
+
 export default function ChatScreen() {
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'Chat'>>();
@@ -290,9 +322,16 @@ export default function ChatScreen() {
   const [submittingOffer, setSubmittingOffer] = useState(false);
   const [respondingMessageId, setRespondingMessageId] = useState<string | null>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const [toast, setToast] = useState<{ message: string; tone: ToastTone; seq: number } | null>(
+    null,
+  );
 
-  const shellRef = useRef<View | null>(null);
+  const shellRef = useRef<ComponentRef<typeof View> | null>(null);
   const autoOpenedOfferRef = useRef(false);
+
+  const showToast = useCallback((message: string, tone: ToastTone = 'success') => {
+    setToast((prev) => ({ message, tone, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
   const sendingTextRef = useRef(false);
   const submittingOfferRef = useRef(false);
   const respondingOfferRef = useRef(false);
@@ -396,11 +435,20 @@ export default function ChatScreen() {
     setCounterPriceInput('');
     setResponseNoteInput('');
     setLocalError('');
+    setToast(null);
   }, [conversationId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setToast(null);
+      };
+    }, []),
+  );
 
   const measureShellOffset = useCallback(() => {
     if (Platform.OS === 'ios') return;
-    shellRef.current?.measureInWindow?.((_x, y) => {
+    shellRef.current?.measureInWindow?.((_x: number, y: number) => {
       if (typeof y === 'number' && Number.isFinite(y) && y >= 0) {
         setKeyboardOffset(Math.round(y));
       }
@@ -539,6 +587,7 @@ export default function ChatScreen() {
       setOfferPriceInput('');
       setOfferNoteInput('');
       setShowOfferForm(false);
+      showToast(`Đã gửi đề nghị giá ${validation.price.toLocaleString('vi-VN')} ₫`, 'info');
     } catch (err: any) {
       setLocalError(err?.message || 'Không thể gửi đề nghị giá.');
     } finally {
@@ -550,6 +599,7 @@ export default function ChatScreen() {
   const handleRespondOffer = async (
     messageId: string,
     action: 'ACCEPT' | 'REJECT' | 'COUNTER',
+    targetOfferPrice?: number | null,
   ) => {
     if (respondingOfferRef.current || respondingMessageId !== null) return;
     setLocalError('');
@@ -580,6 +630,18 @@ export default function ChatScreen() {
       setActiveCounterMessageId(null);
       setCounterPriceInput('');
       setResponseNoteInput('');
+      if (action === 'ACCEPT') {
+        showToast(
+          targetOfferPrice
+            ? `Đã chốt giá ${targetOfferPrice.toLocaleString('vi-VN')} ₫!`
+            : 'Đã chấp nhận mức giá thỏa thuận!',
+          'success',
+        );
+      } else if (action === 'REJECT') {
+        showToast('Đã từ chối đề nghị giá.', 'info');
+      } else if (counterPrice != null) {
+        showToast(`Đã gửi đề xuất giá mới ${counterPrice.toLocaleString('vi-VN')} ₫`, 'info');
+      }
     } catch (err: any) {
       setLocalError(err?.message || 'Không thể phản hồi đề nghị giá.');
     } finally {
@@ -656,6 +718,9 @@ export default function ChatScreen() {
       const counterQuickOffers = isCounterOpen
         ? computeCounterQuickOffers(msg.offeredPrice, detail?.listingPrice)
         : [];
+      const counterDeltaHint = isCounterOpen
+        ? formatOfferDeltaHint(counterPriceInput, detail?.listingPrice)
+        : null;
 
       return (
         <View
@@ -753,7 +818,7 @@ export default function ChatScreen() {
                   testID={`accept-offer-${msg.id}`}
                   busy={isResponding}
                   disabled={isResponding}
-                  onPress={() => void handleRespondOffer(msg.id, 'ACCEPT')}
+                  onPress={() => void handleRespondOffer(msg.id, 'ACCEPT', msg.offeredPrice)}
                 />
                 <Action
                   secondary
@@ -817,6 +882,18 @@ export default function ChatScreen() {
                     onChangeText={setCounterPriceInput}
                     style={styles.smallInput}
                   />
+                  {counterDeltaHint ? (
+                    <Text
+                      testID={`counter-price-preview-${msg.id}`}
+                      style={[
+                        styles.deltaHintText,
+                        counterDeltaHint.tone === 'success' && styles.deltaHintSuccess,
+                        counterDeltaHint.tone === 'warning' && styles.deltaHintWarning,
+                      ]}
+                    >
+                      {counterDeltaHint.text}
+                    </Text>
+                  ) : null}
                   <Action
                     compact
                     title="Gửi đề xuất lại"
@@ -852,6 +929,11 @@ export default function ChatScreen() {
       </View>
     );
   };
+
+  const offerDeltaHint = useMemo(
+    () => formatOfferDeltaHint(offerPriceInput, detail?.listingPrice),
+    [offerPriceInput, detail?.listingPrice],
+  );
 
   const listingTitle =
     detail?.listingTitle ??
@@ -1193,6 +1275,18 @@ export default function ChatScreen() {
                   onChangeText={setOfferPriceInput}
                   style={styles.smallInput}
                 />
+                {offerDeltaHint ? (
+                  <Text
+                    testID="offer-price-preview"
+                    style={[
+                      styles.deltaHintText,
+                      offerDeltaHint.tone === 'success' && styles.deltaHintSuccess,
+                      offerDeltaHint.tone === 'warning' && styles.deltaHintWarning,
+                    ]}
+                  >
+                    {offerDeltaHint.text}
+                  </Text>
+                ) : null}
                 <TextInput
                   testID="offer-note-input"
                   accessibilityLabel="Ghi chú đề nghị giá"
@@ -1259,6 +1353,15 @@ export default function ChatScreen() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      <Toast
+        visible={Boolean(toast)}
+        message={toast?.message ?? ''}
+        tone={toast?.tone ?? 'success'}
+        triggerKey={toast?.seq}
+        onDismiss={() => setToast(null)}
+        bottomOffset={bottomPad + 72}
+        testID="chat-action-toast"
+      />
       </View>
     </SafeAreaView>
   );
@@ -1782,6 +1885,19 @@ const styles = StyleSheet.create({
   },
   quickOfferChipTextActive: {
     color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  deltaHintText: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  deltaHintSuccess: {
+    color: semantic.color.success,
+    fontWeight: primitive.fontWeight.medium,
+  },
+  deltaHintWarning: {
+    color: semantic.color.warning,
     fontWeight: primitive.fontWeight.semibold,
   },
   smallInput: {

@@ -159,6 +159,15 @@ export default function ConversationsScreen() {
                   </Text>
                 </View>
               ) : null}
+              {item.agreedPrice != null &&
+              item.listingPrice != null &&
+              item.agreedPrice < item.listingPrice ? (
+                <View style={[styles.badge, styles.badgeNeutral]}>
+                  <Text style={styles.badgeNeutralText}>
+                    -{(item.listingPrice - item.agreedPrice).toLocaleString('vi-VN')} ₫
+                  </Text>
+                </View>
+              ) : null}
               {item.pendingOfferPrice != null ? (
                 <View style={[styles.badge, styles.badgePending]}>
                   <Text style={styles.badgePendingText}>
