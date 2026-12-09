@@ -14,7 +14,7 @@ import {
   upload,
 } from './client';
 import { reportDelivered } from '../transactions/api';
-import { uploadReviewEvidence } from '../reviews/api';
+import { uploadComplaintEvidenceImages, uploadReviewEvidence } from '../reviews/api';
 import { uploadReportEvidenceImages } from '../reports/api';
 import * as multipart from './multipart';
 import {
@@ -1143,6 +1143,50 @@ test('resolveReviewEvidenceUrl and buildReviewEvidenceImageSource attach Bearer 
   ).toEqual({
     uri: '/api/v1/reviews/evidence/../../admin/secret',
   });
+});
+
+test('retries scoped complaint evidence with a refreshed locked session without clearing the restriction', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://api.dormtrading.vn/api/v1';
+  let token = 'expired-locked-access';
+  const lockedUser = { ...activeUser, roles: [], accountStatus: 'BI_KHOA' };
+  useSession.setState({ token, user: lockedUser });
+  store.get.mockImplementation(async () => token);
+  store.getRefresh.mockResolvedValue('valid-refresh');
+  store.save.mockImplementation(async (value) => { token = value; });
+
+  const reviewId = '33333333-3333-4333-8333-333333333333';
+  fetchMock
+    .mockResolvedValueOnce({
+      status: 401,
+      ok: false,
+      headers: { get: () => 'Bearer error="invalid_token"' },
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => ({ token: 'fresh-locked-access', refreshToken: 'rotated', user: lockedUser }),
+    })
+    .mockResolvedValueOnce({
+      status: 201,
+      ok: true,
+      json: async () => ({ items: [{ id: 'approved-evidence', originalFilename: 'proof.jpg' }] }),
+    });
+
+  await expect(uploadComplaintEvidenceImages(reviewId, [
+    { uri: 'file:///proof.jpg', fileName: 'proof.jpg', mimeType: 'image/jpeg', fileSize: 1024 },
+  ])).resolves.toEqual([expect.objectContaining({ id: 'approved-evidence' })]);
+
+  const [retryUrl, retry] = fetchMock.mock.calls[2] as [string, RequestInit];
+  expect(retryUrl).toBe('https://api.dormtrading.vn/api/v1/review-complaints/evidence');
+  expect(retry.headers).toEqual({ Authorization: 'Bearer fresh-locked-access' });
+  const body = retry.body as FormData & { getParts?: () => Array<{ fieldName: string; string?: string }> };
+  const scopedReviewId = body.getParts
+    ? body.getParts().find((part) => part.fieldName === 'reviewId')?.string
+    : body.get('reviewId');
+  expect(scopedReviewId).toBe(reviewId);
+  expect(useSession.getState().restriction?.accountStatus).toBe('BI_KHOA');
+  expect(useSession.getState().user?.roles).toEqual([]);
+  expect(store.clear).not.toHaveBeenCalled();
 });
 
 test('apiMultipart and uploadReviewEvidence build a fresh FormData instance on 401 Bearer refresh retry and succeed', async () => {
