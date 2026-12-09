@@ -1,5 +1,5 @@
 -- P3-06 / FR-15: log lượt tìm kiếm theo mã môn (chỉ mã, không lưu từ khóa tự do để tránh dữ liệu cá nhân).
--- Đánh số V21 vì `upstream/main` đã có `V20__user_avatar.sql` (PR #52).
+-- Đánh số V22 vì `upstream/main` đã dùng `V21__reports_and_evidence.sql` (PR #50) sau khi merge.
 CREATE TABLE IF NOT EXISTS lich_su_tim_kiem (
   ma_log BIGSERIAL PRIMARY KEY,
   ma_mon_hoc VARCHAR(50) NOT NULL,
