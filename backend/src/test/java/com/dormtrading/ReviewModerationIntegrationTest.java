@@ -92,6 +92,8 @@ class ReviewModerationIntegrationTest extends BaseIntegrationTest {
             db.update("DELETE FROM auth_refresh WHERE session_id IN (SELECT id FROM auth_session WHERE user_id = ?)", userId);
             db.update("DELETE FROM auth_session WHERE user_id = ?", userId);
             db.update("DELETE FROM auth_login_guard WHERE email = (SELECT email FROM thanh_viens WHERE user_id = ?)", userId);
+            db.update("DELETE FROM auth_event WHERE subject = ? OR subject = (SELECT email FROM thanh_viens WHERE user_id = ?)",
+                    "ip:" + loginIp(userId), userId);
             db.update("DELETE FROM vai_tro_quan_tri WHERE user_id = ?", userId);
             db.update("DELETE FROM thanh_viens WHERE user_id = ?", userId);
         }
@@ -153,8 +155,7 @@ class ReviewModerationIntegrationTest extends BaseIntegrationTest {
         assertThat(db.queryForObject("SELECT trang_thai_tai_khoan FROM thanh_viens WHERE user_id = ?", String.class, seller))
                 .isEqualTo("BI_KHOA");
 
-        String sellerEmail = db.queryForObject("SELECT email FROM thanh_viens WHERE user_id = ?", String.class, seller);
-        var lockedSession = auth.login(sellerEmail, PASSWORD, "mobile", "127.0.0.1");
+        var lockedSession = loginSession(seller, "mobile");
         String sellerToken = given().contentType("application/json")
                 .body(Map.of("client", "mobile", "refreshToken", lockedSession.refreshToken()))
                 .post("/api/v1/auth/refresh").then().statusCode(200)
@@ -704,8 +705,17 @@ class ReviewModerationIntegrationTest extends BaseIntegrationTest {
     }
 
     private String login(UUID userId, String client) {
+        return loginSession(userId, client).token();
+    }
+
+    private AuthService.Session loginSession(UUID userId, String client) {
         String email = db.queryForObject("SELECT email FROM thanh_viens WHERE user_id = ?", String.class, userId);
-        return auth.login(email, PASSWORD, client, "127.0.0.1").token();
+        return auth.login(email, PASSWORD, client, loginIp(userId));
+    }
+
+    private static String loginIp(UUID userId) {
+        // Direct fixture logins must not spend the loopback quota of HTTP auth tests.
+        return "review-test-" + userId;
     }
 
     private static byte[] createSamplePng() throws Exception {
