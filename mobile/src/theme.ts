@@ -304,7 +304,8 @@ export const component = {
     paddingX: primitive.space[4],
   },
   chip: {
-    height: 32,
+    // Nâng lên 40dp để chip đạt chuẩn vùng chạm tối thiểu (lỗi #17).
+    height: 40,
     radius: primitive.radius.full,
     bg: semantic.color.bgSurface,
     border: semantic.color.borderHairline,

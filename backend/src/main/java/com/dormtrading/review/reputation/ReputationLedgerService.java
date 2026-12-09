@@ -25,12 +25,14 @@ public class ReputationLedgerService {
     public static final int TEMPORARY_LOCK_MAX_SCORE = 50;
     public static final int PERMANENT_LOCK_MAX_SCORE = 30;
     public static final Duration TEMPORARY_LOCK_DURATION = Duration.ofDays(14);
+    public static final int MAX_REASON_LENGTH = 1000;
 
     public static final String CHANGE_ACTIVATION = "KHOI_TAO_KICH_HOAT";
     public static final String CHANGE_PENALTY_SCALE = "XU_PHAT_THANG_PHAT";
     public static final String CHANGE_MODERATION_ADJUST = "DIEU_CHINH_KIEM_DUYET";
     public static final String CHANGE_TRANSACTION_REVIEW = "DANH_GIA_GIAO_DICH";
     public static final String CHANGE_COMPLAINT_RESTORE = "KHIEU_NAI_HOAN_DIEM";
+    public static final String REFERENCE_REVIEW_MODERATION = "REVIEW_MODERATION";
 
     private static final Set<String> ALLOWED_CHANGE_TYPES = Set.of(
             CHANGE_ACTIVATION,
@@ -360,6 +362,19 @@ public class ReputationLedgerService {
         );
     }
 
+    /**
+     * Reverses a review's exact score effect on a successful complaint. Removing a bonus is not
+     * a new violation and must not trigger FR-12 locks.
+     */
+    public ReputationLedgerEntry recordComplaintReviewReversal(
+            UUID userId, int delta, String reason, UUID complaintId, UUID actorId
+    ) {
+        return recordScoreChangeInternal(
+                userId, CHANGE_COMPLAINT_RESTORE, delta, reason, "REVIEW_COMPLAINT", complaintId.toString(),
+                "COMPLAINT_REVERSAL:" + complaintId, actorId, false, true
+        );
+    }
+
     private ReputationLedgerEntry recordScoreChangeInternal(
             UUID userId,
             String changeType,
@@ -378,7 +393,7 @@ public class ReputationLedgerService {
         if (changeType == null || !ALLOWED_CHANGE_TYPES.contains(changeType)) {
             throw new AuthFailure(400, "INVALID_INPUT", "Loại biến động điểm uy tín không hợp lệ.");
         }
-        String cleanReason = requiredText(reason, 1000, "Lý do biến động điểm không hợp lệ.");
+        String cleanReason = requiredText(reason, MAX_REASON_LENGTH, "Lý do biến động điểm không hợp lệ.");
         String cleanSource = requiredText(referenceSource, 50, "Nguồn tham chiếu không hợp lệ.");
         String cleanKey = requiredText(idempotencyKey, 150, "Idempotency key không hợp lệ.");
         String cleanRefId = (referenceId == null || referenceId.isBlank()) ? null : requiredText(referenceId, 100, "Mã tham chiếu quá dài.");
@@ -411,9 +426,12 @@ public class ReputationLedgerService {
         String existingLockType = (String) userRow.get("loai_han_che");
         Instant existingLockedUntil = toInstant(userRow.get("khoa_den_ngay"));
         boolean existingAppealable = Boolean.TRUE.equals(userRow.get("cho_phep_khieu_nai"));
+        boolean alreadyPermanent = "BI_KHOA".equals(previousStatus) && "KHOA_VINH_VIEN".equals(existingLockType);
+        boolean reviewModeration = REFERENCE_REVIEW_MODERATION.equals(cleanSource);
         boolean canApplyThresholdLock = evaluateThresholdLock
                 && requestedDelta < 0
-                && !"VO_HIEU_HOA".equals(previousStatus);
+                && !"VO_HIEU_HOA".equals(previousStatus)
+                && !(reviewModeration && alreadyPermanent);
 
         String triggeredLockType = null;
         Instant triggeredLockedUntil = null;
@@ -428,7 +446,7 @@ public class ReputationLedgerService {
             auditAction = "THRESHOLD_LOCK_PERMANENT";
         } else if (canApplyThresholdLock
                 && scoreAfter <= TEMPORARY_LOCK_MAX_SCORE
-                && !("BI_KHOA".equals(previousStatus) && "KHOA_VINH_VIEN".equals(existingLockType))) {
+                && !alreadyPermanent) {
             triggeredLockType = "KHOA_TAM_THOI";
             Instant thresholdLockedUntil = currentTime.plus(TEMPORARY_LOCK_DURATION);
             boolean alreadyTempLocked = "BI_KHOA".equals(previousStatus) && "KHOA_TAM_THOI".equals(existingLockType);
@@ -529,6 +547,15 @@ public class ReputationLedgerService {
             }
             if (preservedExistingLockedUntil != null) {
                 details.put("preservedExistingLockedUntil", preservedExistingLockedUntil.toString());
+            }
+            if (reviewModeration) {
+                details.put("previousTempLockedScore", userRow.get("diem_da_khoa_tam"));
+                if ("BI_KHOA".equals(previousStatus)) {
+                    details.put("previousLockType", existingLockType);
+                    details.put("previousLockedUntil", existingLockedUntil == null ? null : existingLockedUntil.toString());
+                    details.put("previousLockReason", userRow.get("ly_do_han_che"));
+                    details.put("previousAppealable", existingAppealable);
+                }
             }
 
             db.update(

@@ -25,6 +25,8 @@ import ConversationsScreen from '../screens/ConversationsScreen';
 import ChatScreen from '../screens/ChatScreen';
 import SellerReviewsScreen from '../screens/SellerReviewsScreen';
 import ReportScreen from '../screens/ReportScreen';
+import MyReviewsScreen from '../screens/MyReviewsScreen';
+import ReviewComplaintScreen from '../screens/ReviewComplaintScreen';
 import { semantic } from '../theme';
 
 const Stack = createNativeStackNavigator<RootStack>();
@@ -189,6 +191,16 @@ export default function AppNavigator() {
                 ? 'Báo cáo người dùng'
                 : 'Báo cáo tin đăng',
           })}
+        />
+        <Stack.Screen
+          name="MyReviews"
+          component={MyReviewsScreen}
+          options={{ title: 'Đánh giá & Khiếu nại' }}
+        />
+        <Stack.Screen
+          name="ReviewComplaint"
+          component={ReviewComplaintScreen}
+          options={{ title: 'Khiếu nại đánh giá' }}
         />
       </Stack.Navigator>
     </NavigationContainer>
