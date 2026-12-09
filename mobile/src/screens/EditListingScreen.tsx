@@ -132,6 +132,9 @@ export default function EditListingScreen() {
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      /* F-14: `RESET` là điều hướng cưỡng bức của hệ thống (hết phiên, khoá tài khoản) —
+         hỏi "Bỏ thay đổi?" ở đây sẽ chặn luồng đưa người dùng về Login. */
+      if (event.data.action.type === 'RESET') return;
       if (leavingRef.current || !dirty || submitting) return;
       event.preventDefault();
       Alert.alert(
@@ -188,11 +191,11 @@ export default function EditListingScreen() {
     try {
       await update(detail.id, payload);
       leavingRef.current = true;
-      if (typeof navigation.canGoBack === 'function' && navigation.canGoBack()) {
-        navigation.goBack();
-      } else {
-        navigation.navigate('MyListings');
-      }
+      /* F-18: mang thông báo sang `MyListings` giống luồng Đăng tin, để màn hình đích
+         xác nhận đã lưu và tự tắt (thay vì không có phản hồi nào). `navigate` tới
+         màn hình đã có trong stack cũng chính là lùi về đó như `goBack`. */
+      const flash = 'Đã lưu thay đổi tin đăng thành công!';
+      navigation.navigate('MyListings', { flash });
     } catch (err) {
       if (isRestrictedError(err)) {
         setSubmitError('');
