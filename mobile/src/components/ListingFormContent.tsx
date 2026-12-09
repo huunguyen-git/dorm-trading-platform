@@ -115,6 +115,10 @@ const ZONE_GROUP_LABELS: Record<LocationZoneGroup, string> = {
 
 const ZONE_GROUP_ORDER: LocationZoneGroup[] = ['KTX', 'TRUONG', 'LAN_CAN'];
 
+/* F-13: hằng mảng ổn định tham chiếu — `initialValues?.itemIds ?? []` tạo mảng mới
+   mỗi render và làm `useEffect` theo dõi dirty chạy lại vô ích. */
+const EMPTY_ITEM_IDS: string[] = [];
+
 /** Thứ tự cuộn tới ô lỗi đầu tiên theo bố cục form (lỗi #15). */
 const FIELD_ERROR_ORDER: (keyof FieldErrors)[] = [
   'itemIds',
@@ -242,7 +246,11 @@ export default function ListingFormContent({
      cuộn thêm đúng phần còn thiếu — không dùng pixel cố định nên đổi máy, đổi
      kích thước chữ hay đổi header vẫn đúng. */
   const realignFocusedInput = useCallback((animated: boolean) => {
-    const focused = focusedFieldRef.current ?? TextInput.State.currentlyFocusedInput();
+    /* F-11: không còn ô nào đang focus thì `focusedFieldRef` là dữ liệu cũ — bỏ qua
+       để `onLayout` (đổi preset, hiện banner, gõ chip) không kéo khung cuộn vô cớ. */
+    const focusedInput = TextInput.State.currentlyFocusedInput();
+    if (!focusedInput) return;
+    const focused = focusedFieldRef.current ?? focusedInput;
     const scroller = scrollViewRef.current;
     if (!focused || !scroller) return;
     scroller.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
@@ -255,12 +263,32 @@ export default function ListingFormContent({
     });
   }, []);
 
+  /* F-10: giữ handle để huỷ nhịp đo cũ — gọi lại liên tiếp không chồng timer. */
+  const realignFrameRef = useRef<number | null>(null);
+  const realignShortRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const realignLongRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearRealignTimers = useCallback(() => {
+    if (realignFrameRef.current !== null) {
+      cancelAnimationFrame(realignFrameRef.current);
+      realignFrameRef.current = null;
+    }
+    if (realignShortRef.current !== null) {
+      clearTimeout(realignShortRef.current);
+      realignShortRef.current = null;
+    }
+    if (realignLongRef.current !== null) {
+      clearTimeout(realignLongRef.current);
+      realignLongRef.current = null;
+    }
+  }, []);
+
   const handleFieldFocus = useCallback(
     (_event: unknown, fieldNode?: ComponentRef<typeof View> | null) => {
       focusedFieldRef.current = fieldNode ?? null;
+      clearRealignTimers();
       requestAnimationFrame(() => realignFocusedInput(true));
     },
-    [realignFocusedInput],
+    [realignFocusedInput, clearRealignTimers],
   );
 
   /* Android co giãn cửa sổ sau khi bàn phím đã hiện, nên đo ngay có thể vẫn ra
@@ -269,10 +297,14 @@ export default function ListingFormContent({
      hơn do IME vừa khởi động). `realignFocusedInput` tự bỏ qua khi đã đủ chỗ nên
      đo thừa không gây cuộn thêm. */
   const scheduleRealign = useCallback(() => {
-    requestAnimationFrame(() => realignFocusedInput(false));
-    setTimeout(() => realignFocusedInput(false), 120);
-    setTimeout(() => realignFocusedInput(false), 360);
-  }, [realignFocusedInput]);
+    clearRealignTimers();
+    realignFrameRef.current = requestAnimationFrame(() => realignFocusedInput(false));
+    realignShortRef.current = setTimeout(() => realignFocusedInput(false), 120);
+    realignLongRef.current = setTimeout(() => realignFocusedInput(false), 360);
+  }, [clearRealignTimers, realignFocusedInput]);
+
+  /* F-10: huỷ timer/rAF còn treo khi gọi lại liên tiếp hoặc unmount. */
+  useEffect(() => () => clearRealignTimers(), [clearRealignTimers]);
 
   /* Header là native nên chiều cao có thể đổi (banner, đổi kiểu header). Đo lại mỗi
      lần bàn phím hiện để offset không bị cũ. */
@@ -288,13 +320,15 @@ export default function ListingFormContent({
     });
     const hideSubscription = Keyboard.addListener(hideEvent, () => {
       setKeyboardVisible(false);
+      /* F-11: bàn phím đóng thì không còn ô nào cần canh. */
+      focusedFieldRef.current = null;
     });
     return () => {
       showSubscription.remove();
       hideSubscription.remove();
     };
   }, [measureWindowTopOffset, scheduleRealign]);
-  const initialItemIds = initialValues?.itemIds ?? [];
+  const initialItemIds = initialValues?.itemIds ?? EMPTY_ITEM_IDS;
   const initialPrice = initialValues?.priceVnd;
   const initialIsFree =
     mode === 'edit'
@@ -338,7 +372,12 @@ export default function ListingFormContent({
    */
   useEffect(() => {
     if (!onDirtyChange) return;
-    const baseItemIds = initialItemIds.join('|');
+    /* F-12: vào form từ Kho đồ (`preselectedItemId`) thì món được chọn sẵn chính là
+       trạng thái ban đầu — không được coi là đã sửa. */
+    const baseItemIds =
+      initialItemIds.length > 0
+        ? initialItemIds.join('|')
+        : (preselectedItemId ?? '');
     const baseImages = (initialValues?.images ?? []).join('|');
     const basePrice =
       initialPrice !== undefined && initialPrice !== null ? String(initialPrice) : '';
@@ -359,6 +398,7 @@ export default function ListingFormContent({
   }, [
     onDirtyChange,
     initialItemIds,
+    preselectedItemId,
     initialValues,
     initialPrice,
     selectedItemIds,
@@ -392,14 +432,30 @@ export default function ListingFormContent({
     hasInitialTextbookData || isTextbookSelected,
   );
 
+  /* F-28: giáo trình chỉ có nghĩa với danh mục giáo trình. Đổi sang danh mục khác mà
+     vẫn giữ `courseCode`/`courseName`/`author` thì panel đã thu gọn nhưng dữ liệu vẫn
+     được gửi ngầm lên backend — người dùng không thấy để sửa. Xoá phần người dùng
+     nhập trong phiên này; dữ liệu có sẵn từ tin cũ giữ nguyên để không mất dữ liệu. */
+  const initialTextbookRef = useRef({
+    courseCode: initialValues?.courseCode ?? '',
+    courseName: initialValues?.courseName ?? '',
+    author: initialValues?.author ?? '',
+  });
+
   useEffect(() => {
     // Mở khi chọn danh mục giáo trình, tự thu gọn khi đổi sang danh mục khác (lỗi #19).
     if (isTextbookSelected) {
       setTextbookExpanded(true);
-    } else if (!hasInitialTextbookData) {
+      return;
+    }
+    if (!hasInitialTextbookData) {
       setTextbookExpanded(false);
     }
-  }, [isTextbookSelected, hasInitialTextbookData]);
+    const initialTextbook = initialTextbookRef.current;
+    if (courseCode !== initialTextbook.courseCode) setCourseCode(initialTextbook.courseCode);
+    if (courseName !== initialTextbook.courseName) setCourseName(initialTextbook.courseName);
+    if (author !== initialTextbook.author) setAuthor(initialTextbook.author);
+  }, [isTextbookSelected, hasInitialTextbookData, courseCode, courseName, author]);
 
   const effectiveTree = useMemo<CategoryTreeNode[]>(() => {
     if (categoryTree.length > 0) return categoryTree;
@@ -447,6 +503,10 @@ export default function ListingFormContent({
 
   const sectionOffsetsRef = useRef<Record<string, number>>({});
   const fieldOffsetsRef = useRef<Record<string, number>>({});
+  /* F-08: vài ô nằm trong `subGroup` chứ không phải con trực tiếp của section, nên
+     `layout.y` của chúng lệch đúng bằng offset của `subGroup`. Ghi riêng phần cộng
+     dồn này để không phụ thuộc thứ tự bắn `onLayout` của cha và con. */
+  const fieldParentOffsetsRef = useRef<Record<string, number>>({});
 
   const recordSectionOffset = (key: string) => (event: LayoutChangeEvent) => {
     sectionOffsetsRef.current[key] = event.nativeEvent.layout.y;
@@ -454,6 +514,10 @@ export default function ListingFormContent({
 
   const recordFieldOffset = (key: keyof FieldErrors) => (event: LayoutChangeEvent) => {
     fieldOffsetsRef.current[key] = event.nativeEvent.layout.y;
+  };
+
+  const recordFieldParentOffset = (key: keyof FieldErrors) => (event: LayoutChangeEvent) => {
+    fieldParentOffsetsRef.current[key] = event.nativeEvent.layout.y;
   };
 
   /** Cuộn tới ô lỗi đầu tiên thay vì luôn nhảy về đầu trang (lỗi #15). */
@@ -468,7 +532,9 @@ export default function ListingFormContent({
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
-    const fieldY = fieldOffsetsRef.current[firstKey] ?? 0;
+    const fieldY =
+      (fieldOffsetsRef.current[firstKey] ?? 0) +
+      (fieldParentOffsetsRef.current[firstKey] ?? 0);
     scrollViewRef.current?.scrollTo({ y: Math.max(0, sectionY + fieldY - 12), animated: true });
   };
 
@@ -962,7 +1028,7 @@ export default function ListingFormContent({
             />
           </View>
 
-          <View style={styles.subGroup}>
+          <View style={styles.subGroup} onLayout={recordFieldOffset('condition')}>
             <FormField
               label="Tình trạng"
               required
@@ -1013,7 +1079,7 @@ export default function ListingFormContent({
           </View>
 
           {/* Price & Free Giveaway */}
-          <View style={styles.subGroup}>
+          <View style={styles.subGroup} onLayout={recordFieldParentOffset('priceVnd')}>
             <SwitchRow
               testID="listing-free-toggle"
               label="Tặng miễn phí (0đ)"
@@ -1037,13 +1103,16 @@ export default function ListingFormContent({
                 onChangeText={(value) => {
                   clearFieldError('priceVnd');
                   // Chỉ nhận ký tự số, tránh gõ chữ lọt vào ô (lỗi #16).
-                  const digitsOnly = value.replace(/[^\d]/g, '');
+                  // F-09: bỏ số 0 vô nghĩa ở đầu để `00`, `007` vẫn đọc ra đúng giá trị.
+                  const digitsOnly = value
+                    .replace(/[^\d]/g, '')
+                    .replace(/^0+(?=\d)/, '');
                   setPriceInput(digitsOnly);
-                  if (digitsOnly === '0') {
-                    setIsFree(true);
-                  }
+                  /* F-09: `0` (kể cả `00`) là tặng miễn phí; gõ giá trị khác 0 hoặc
+                     xoá hết thì tự bỏ chế độ tặng để còn sửa tiếp được. */
+                  setIsFree(digitsOnly === '0');
                 }}
-                editable={!formDisabled && !isFree}
+                editable={!formDisabled}
                 helperText={
                   !isFree && Number.isFinite(parsedPricePreview) && parsedPricePreview > 0
                     ? `Hiển thị: ${formatVnd(parsedPricePreview)}`
@@ -1290,8 +1359,10 @@ export default function ListingFormContent({
             <Pressable
               testID="add-textbook-link"
               accessibilityRole="button"
+              accessibilityState={{ disabled: formDisabled }}
+              disabled={formDisabled}
               onPress={() => setTextbookExpanded(true)}
-              style={styles.textbookLink}
+              style={[styles.textbookLink, formDisabled && styles.disabledState]}
             >
               <Icon name="book-open" size={16} color={semantic.color.textSecondary} />
               <Text style={styles.textbookLinkText}>Thêm thông tin giáo trình (không bắt buộc)</Text>
