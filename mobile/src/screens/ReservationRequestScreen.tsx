@@ -1,7 +1,7 @@
-import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,7 +13,7 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { resolveMediaUrl } from '../api/client';
+import { MediaImage } from '../components/MediaImage';
 import { useDiscovery } from '../listings/discoveryStore';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { formatReputationSummary } from '../listings/types';
@@ -80,6 +80,23 @@ export default function ReservationRequestScreen() {
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [timeError, setTimeError] = useState('');
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const shellRef = useRef<View | null>(null);
+
+  const measureShellOffset = useCallback(() => {
+    if (Platform.OS === 'ios') return;
+    shellRef.current?.measureInWindow?.((_x, y) => {
+      if (typeof y === 'number' && Number.isFinite(y) && y >= 0) {
+        setKeyboardOffset(Math.round(y));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'ios' || typeof Keyboard?.addListener !== 'function') return;
+    const sub = Keyboard.addListener('keyboardDidShow', measureShellOffset);
+    return () => sub.remove();
+  }, [measureShellOffset]);
 
   useEffect(() => {
     if (listingId && (!selectedDetail || selectedDetail.id !== listingId)) {
@@ -174,11 +191,7 @@ export default function ReservationRequestScreen() {
     Boolean(errorCode && LISTING_GONE_CODES.has(errorCode)) ||
     Boolean(detail && detail.status !== 'CONG_KHAI' && detail.status !== 'GIU_CHO');
 
-  const thumbUri = preview?.thumbnailUrl
-    ? resolveMediaUrl(preview.thumbnailUrl)
-    : preview?.images?.[0]
-      ? resolveMediaUrl(preview.images[0])
-      : null;
+  const rawThumbUri = preview?.thumbnailUrl ?? preview?.images?.[0] ?? null;
 
   const sellerRep = preview?.seller
     ? formatReputationSummary(preview.seller.reputationScore)
@@ -256,10 +269,11 @@ export default function ReservationRequestScreen() {
   }
 
   return (
-    <View style={styles.screen}>
+    <View ref={shellRef} style={styles.screen} onLayout={measureShellOffset}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : keyboardOffset}
       >
         <ScrollView
           style={styles.scrollView}
@@ -349,9 +363,9 @@ export default function ReservationRequestScreen() {
                 <SectionHeading title="Thông tin tin đăng" />
 
                 <View style={styles.listingRow}>
-                  {thumbUri ? (
-                    <Image
-                      source={{ uri: thumbUri }}
+                  {rawThumbUri ? (
+                    <MediaImage
+                      uri={rawThumbUri}
                       style={styles.thumb}
                       resizeMode="cover"
                       accessibilityLabel={preview.title}

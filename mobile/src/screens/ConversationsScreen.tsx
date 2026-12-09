@@ -1,6 +1,5 @@
 import {
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -10,7 +9,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { Nav } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
+import { MediaImage } from '../components/MediaImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
 import { useConversationRefresh } from '../chat/useConversationRefresh';
@@ -134,8 +133,8 @@ export default function ConversationsScreen() {
 
         <View style={styles.listingRow}>
           {item.listingThumbnailUrl ? (
-            <Image
-              source={buildMediaImageSource(item.listingThumbnailUrl)}
+            <MediaImage
+              uri={item.listingThumbnailUrl}
               style={styles.listingThumb}
               resizeMode="cover"
               accessibilityLabel={listingTitle}

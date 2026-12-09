@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,7 +14,7 @@ import {
 import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
+import { MediaImage } from '../components/MediaImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
 import { useConversationRefresh } from '../chat/useConversationRefresh';
@@ -221,6 +221,38 @@ function computeQuickOffers(listingPrice: number | null | undefined): { label: s
   return result;
 }
 
+function computeCounterQuickOffers(
+  incomingOfferPrice: number | null | undefined,
+  listingPrice: number | null | undefined,
+): { label: string; amount: number }[] {
+  if (
+    typeof incomingOfferPrice !== 'number' ||
+    typeof listingPrice !== 'number' ||
+    !Number.isFinite(incomingOfferPrice) ||
+    !Number.isFinite(listingPrice) ||
+    incomingOfferPrice <= 0 ||
+    incomingOfferPrice >= listingPrice
+  ) {
+    return [];
+  }
+  const midpoint = Math.round(((incomingOfferPrice + listingPrice) / 2) / 1000) * 1000;
+  const higherStep = Math.round(((midpoint + listingPrice) / 2) / 1000) * 1000;
+  const candidates: { label: string; amount: number }[] = [
+    { label: 'Mức giữa', amount: midpoint },
+    { label: 'Nhích nhẹ', amount: higherStep },
+    { label: 'Giá niêm yết', amount: listingPrice },
+  ];
+  const seen = new Set<number>();
+  const result: { label: string; amount: number }[] = [];
+  for (const item of candidates) {
+    if (item.amount > incomingOfferPrice && item.amount <= listingPrice && !seen.has(item.amount)) {
+      seen.add(item.amount);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
 export default function ChatScreen() {
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'Chat'>>();
@@ -257,7 +289,9 @@ export default function ChatScreen() {
   const [localError, setLocalError] = useState('');
   const [submittingOffer, setSubmittingOffer] = useState(false);
   const [respondingMessageId, setRespondingMessageId] = useState<string | null>(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
 
+  const shellRef = useRef<View | null>(null);
   const autoOpenedOfferRef = useRef(false);
   const sendingTextRef = useRef(false);
   const submittingOfferRef = useRef(false);
@@ -363,6 +397,21 @@ export default function ChatScreen() {
     setResponseNoteInput('');
     setLocalError('');
   }, [conversationId]);
+
+  const measureShellOffset = useCallback(() => {
+    if (Platform.OS === 'ios') return;
+    shellRef.current?.measureInWindow?.((_x, y) => {
+      if (typeof y === 'number' && Number.isFinite(y) && y >= 0) {
+        setKeyboardOffset(Math.round(y));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'ios' || typeof Keyboard?.addListener !== 'function') return;
+    const sub = Keyboard.addListener('keyboardDidShow', measureShellOffset);
+    return () => sub.remove();
+  }, [measureShellOffset]);
 
   useEffect(() => {
     autoOpenedOfferRef.current = false;
@@ -604,6 +653,9 @@ export default function ChatScreen() {
       const isCounterOpen = activeCounterMessageId === msg.id;
       const isResponding = respondingMessageId === msg.id;
       const respondedTime = formatChatTime(msg.respondedAt);
+      const counterQuickOffers = isCounterOpen
+        ? computeCounterQuickOffers(msg.offeredPrice, detail?.listingPrice)
+        : [];
 
       return (
         <View
@@ -725,6 +777,36 @@ export default function ChatScreen() {
 
               {isCounterOpen ? (
                 <View style={styles.counterForm} testID={`counter-offer-form-${msg.id}`}>
+                  {counterQuickOffers.length > 0 ? (
+                    <View style={styles.quickOfferRow}>
+                      {counterQuickOffers.map((preset) => {
+                        const active = counterPriceInput.trim() === String(preset.amount);
+                        return (
+                          <Pressable
+                            key={preset.label}
+                            testID={`counter-quick-chip-${msg.id}-${preset.amount}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Đề xuất lại ${preset.amount.toLocaleString('vi-VN')} đồng`}
+                            onPress={() => setCounterPriceInput(String(preset.amount))}
+                            style={({ pressed }) => [
+                              styles.quickOfferChip,
+                              active && styles.quickOfferChipActive,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.quickOfferChipText,
+                                active && styles.quickOfferChipTextActive,
+                              ]}
+                            >
+                              {preset.label} · {preset.amount.toLocaleString('vi-VN')} ₫
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
                   <TextInput
                     testID={`counter-price-input-${msg.id}`}
                     accessibilityLabel="Mức giá đề xuất lại"
@@ -780,11 +862,12 @@ export default function ChatScreen() {
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
-        style={styles.flex}
-      >
+      <View ref={shellRef} style={styles.flex} onLayout={measureShellOffset}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : keyboardOffset}
+          style={styles.flex}
+        >
         {hasVisibleRestriction ? (
           <View style={styles.restrictedNoticeWrapper}>
             <RestrictedAccountNotice />
@@ -838,8 +921,8 @@ export default function ChatScreen() {
             ]}
           >
             {detail?.listingThumbnailUrl ? (
-              <Image
-                source={buildMediaImageSource(detail.listingThumbnailUrl)}
+              <MediaImage
+                uri={detail.listingThumbnailUrl}
                 style={styles.listingThumb}
                 resizeMode="cover"
                 accessibilityLabel={listingTitle}
@@ -1176,6 +1259,7 @@ export default function ChatScreen() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }
