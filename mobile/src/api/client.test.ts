@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import {
   api,
@@ -14,6 +15,7 @@ import {
 } from './client';
 import { reportDelivered } from '../transactions/api';
 import { uploadReviewEvidence } from '../reviews/api';
+import { uploadReportEvidenceImages } from '../reports/api';
 import * as multipart from './multipart';
 import {
   appendMultipartFile,
@@ -1351,5 +1353,77 @@ test('uploadReviewEvidence awaits async appendMultipartFile sequentially so Form
     expect(retryInit.body).not.toBe(firstInit.body);
   } finally {
     appendSpy.mockRestore();
+  }
+});
+
+
+test('report evidence sends native image bytes again in a fresh multipart body after token refresh', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'http://localhost:8082/api/v1';
+  let access = 'expired';
+  store.get.mockImplementation(async () => access);
+  store.save.mockImplementation(async (token) => { access = token; });
+  store.getRefresh.mockResolvedValue('refresh');
+  fetchMock.mockResolvedValueOnce({ status: 401, ok: false,
+    headers: new Headers({ 'WWW-Authenticate': 'Bearer error="invalid_token"' }) });
+  fetchMock.mockResolvedValueOnce({ status: 200, ok: true, headers: new Headers(),
+    json: async () => ({ token: 'new-jwt', refreshToken: 'next', user: activeUser }) });
+  fetchMock.mockResolvedValueOnce({ status: 201, ok: true, headers: new Headers(),
+    json: async () => ({ items: [{ id: 'ev-1', contentType: 'image/png', sizeBytes: 4 }] }) });
+
+  const RNFormData = (
+    jest.requireActual('react-native/Libraries/Network/FormData') as { default: new () => FormData }
+  ).default;
+  const { installFormDataPatch } = jest.requireActual('expo/build/winter/FormData') as {
+    installFormDataPatch: (ctor: new () => FormData) => new () => FormData;
+  };
+  const { convertFormDataAsync } = jest.requireActual('expo/build/winter/fetch/convertFormData') as {
+    convertFormDataAsync: (form: FormData) => Promise<{ body: Uint8Array }>;
+  };
+  class TestExpoFormData extends RNFormData {}
+  const original = globalThis.FormData;
+  globalThis.FormData = installFormDataPatch(TestExpoFormData) as typeof FormData;
+  try {
+    const uploaded = await uploadReportEvidenceImages([
+      { uri: 'data:image/png;base64,iVBORw==', fileName: 'proof.png', mimeType: 'image/png', fileSize: 4 },
+    ]);
+    expect(uploaded[0].id).toBe('ev-1');
+    const multipartCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/reports/evidence'));
+    expect(multipartCalls).toHaveLength(2);
+    const bodies = multipartCalls.map(([, init]) => {
+      const requestInit = init as RequestInit;
+      return requestInit.body as FormData;
+    });
+    expect(bodies[0]).not.toBe(bodies[1]);
+    for (const form of bodies) {
+      const { body } = await convertFormDataAsync(form);
+      expect(Buffer.from(body).indexOf(Buffer.from([137, 80, 78, 71]))).toBeGreaterThan(0);
+      expect(Buffer.from(body).toString()).toContain('name="files"; filename="proof.png"');
+    }
+  } finally {
+    globalThis.FormData = original;
+  }
+});
+
+
+test('report evidence sends an Expo Web blob URI as a PNG file part', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'http://localhost:8082/api/v1';
+  const platform = Platform.OS;
+  Platform.OS = 'web';
+  try {
+    const expected = Uint8Array.of(137, 80, 78, 71);
+    fetchMock.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => expected.buffer });
+    fetchMock.mockResolvedValueOnce({ status: 201, ok: true, headers: new Headers(),
+      json: async () => ({ items: [{ id: 'web-evidence', contentType: 'image/png', sizeBytes: 4 }] }) });
+    await expect(uploadReportEvidenceImages([
+      { uri: 'blob:http://localhost/photo', fileName: 'web.png', mimeType: 'image/png', fileSize: 4 },
+    ])).resolves.toMatchObject([{ id: 'web-evidence' }]);
+    const options = fetchMock.mock.calls[1][1] as RequestInit;
+    const form = options.body as FormData;
+    const uploaded = form.get('files') as File;
+    expect(uploaded.name).toBe('web.png');
+    expect(uploaded.type).toBe('image/png');
+    expect(new Uint8Array(await uploaded.arrayBuffer())).toEqual(expected);
+  } finally {
+    Platform.OS = platform;
   }
 });
