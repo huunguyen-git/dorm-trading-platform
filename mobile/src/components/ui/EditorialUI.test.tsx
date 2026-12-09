@@ -8,6 +8,7 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -381,6 +382,48 @@ describe('SegmentedControl and UnderlineTabs', () => {
     fireEvent.press(screen.getByTestId('tab-active'));
     expect(onChange).toHaveBeenCalledWith('ACTIVE');
   });
+
+  test('F-19/F-20: cue `›` tắt theo vị trí cuộn thật và không bật lại sau khi layout lại', () => {
+    render(
+      <UnderlineTabs
+        testID="status-tabs"
+        value="ALL"
+        onChange={jest.fn()}
+        items={[
+          { value: 'ALL', label: 'Tất cả', count: 8, testID: 'tab-all' },
+          { value: 'DONE', label: 'Đã chuyển giao', count: 3, testID: 'tab-done' },
+        ]}
+      />,
+    );
+
+    const scrollView = screen.UNSAFE_getByType(ScrollView);
+    // Cue được đánh dấu ẩn với screen reader nên phải hỏi kèm `includeHiddenElements`.
+    const cue = () =>
+      screen.queryByTestId('status-tabs-scroll-cue', { includeHiddenElements: true });
+
+    fireEvent(screen.getByTestId('status-tabs'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 46 } },
+    });
+    fireEvent(scrollView, 'contentSizeChange', 900, 46);
+    expect(cue()).toBeTruthy();
+
+    fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { x: 600, y: 0 },
+        contentSize: { width: 900, height: 46 },
+        layoutMeasurement: { width: 300, height: 46 },
+      },
+    });
+    expect(cue()).toBeNull();
+
+    /* F-19: đổi `count` làm `contentWidth` đổi → `onLayout`/`onContentSizeChange`
+       chạy lại. Nếu tính cue với `offsetX = 0` thì `›` bật lại sai dù đã cuộn hết. */
+    fireEvent(screen.getByTestId('status-tabs'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 46 } },
+    });
+    fireEvent(scrollView, 'contentSizeChange', 900, 46);
+    expect(cue()).toBeNull();
+  });
 });
 
 describe('FormField', () => {
@@ -443,6 +486,46 @@ describe('FormField', () => {
     expect(screen.getByTestId('password-input').props.secureTextEntry).toBe(false);
     fireEvent.press(screen.getByTestId('password-input-toggle-password'));
     expect(screen.getByTestId('password-input').props.secureTextEntry).toBe(true);
+  });
+
+  test('F-30/F-31: live region mount thường trực nhưng `-message` chỉ có khi có nội dung', () => {
+    const { rerender } = render(
+      <FormField testID="note-field" label="Ghi chú" value="" onChangeText={jest.fn()} />,
+    );
+
+    // Lỗi #8 không được quay lại: không helper/counter thì `-message` phải vắng.
+    expect(screen.queryByTestId('note-field-message')).toBeNull();
+    // Nhưng live region vẫn mount để TalkBack không bỏ sót lần hiện lỗi đầu tiên.
+    const liveRegions = screen
+      .UNSAFE_getAllByType(View)
+      .filter((node) => node.props.accessibilityLiveRegion === 'polite');
+    expect(liveRegions).toHaveLength(1);
+
+    rerender(
+      <FormField
+        testID="note-field"
+        label="Ghi chú"
+        value="abc"
+        maxLength={200}
+        showCounter
+        onChangeText={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('note-field-message')).toBeTruthy();
+    expect(screen.getByTestId('note-field-counter')).toBeTruthy();
+    expect(screen.getByText('3/200')).toBeTruthy();
+
+    rerender(
+      <FormField
+        testID="note-field"
+        label="Ghi chú"
+        value=""
+        error="Bắt buộc nhập."
+        onChangeText={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('note-field-message')).toBeTruthy();
+    expect(screen.getByText('Bắt buộc nhập.')).toBeTruthy();
   });
 });
 
@@ -902,6 +985,25 @@ describe('EmptyState, QuotaMeter, ToggleControl, StatusIndicator, LayoutPrimitiv
     } finally {
       process.env.EXPO_PUBLIC_API_URL = prevApiUrl;
     }
+  });
+
+  test('F-02: ảnh lỗi hiện ô "Thử lại" thay vì tự xóa ảnh khỏi danh sách', () => {
+    const onChange = jest.fn();
+    render(
+      <ListingImageManager images={['https://example.com/a.jpg']} onChange={onChange} />,
+    );
+
+    // F-02: `onError` không được đẩy `onChange` (trước đây ảnh lỗi bị xóa ngầm).
+    fireEvent(screen.getByLabelText('Ảnh tin đăng 1'), 'error');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('listing-image-retry-0')).toBeTruthy();
+    expect(screen.getByText('Không tải được ảnh')).toBeTruthy();
+
+    // Bấm "Thử lại" → quay về ảnh, vẫn không đổi danh sách ảnh.
+    fireEvent.press(screen.getByTestId('listing-image-retry-0'));
+    expect(screen.queryByTestId('listing-image-retry-0')).toBeNull();
+    expect(screen.getByLabelText('Ảnh tin đăng 1')).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   test('OrderProgressStepper (Lucian #444) exposes progressbar semantics, cancelled state, and respects reduce-motion', async () => {
