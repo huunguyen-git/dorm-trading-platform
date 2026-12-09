@@ -60,7 +60,9 @@ Nguyên nhân gốc của #D3-9 là ba lỗi cùng lúc: sai loại component (b
 
 **Vấn đề.** `InventoryPickerSection` nằm **bên trong** `ScrollView` của form đăng tin. `FlatList` lồng trong `ScrollView` cùng chiều cuộn sẽ cảnh báo `VirtualizedLists should never be nested`, nên picker phải render bằng `.map()`. Kho đồ dev có 32 món khả dụng; mỗi lần gõ từ khóa, toàn bộ danh sách dựng lại kèm ảnh.
 
-**Quyết định.** `PICKER_PAGE_SIZE = 6` và chỉ `slice` một trang; phần còn lại mở dần bằng nút `Xem thêm N món` kèm nhãn `Đang hiện X/Y`. `useEffect` trên `[normalizedQuery, items]` đưa `visibleCount` về trang đầu — nếu không, đổi từ khóa sau khi đã mở rộng sẽ giữ trạng thái mở của danh sách cũ. Món `DANG_GIU`/`DA_CHUYEN_GIAO` **không** bị cắt trang vì luôn nằm dưới nhãn `Không thể chọn` và người dùng cần đọc được lý do khóa.
+**Quyết định.** `PICKER_PAGE_SIZE = 6` và chỉ `slice` một trang; phần còn lại mở dần bằng nút `Xem thêm N món` kèm nhãn `Đang hiện X/Y`. `useEffect` trên `[normalizedQuery]` (**không** có `items`) đưa `visibleCount` về trang đầu, để pull-to-refresh/tải lại kho không nuốt trạng thái "Xem thêm"; chỉ khi đổi từ khóa mới quay về trang đầu.
+
+**Món không chọn được thì ẩn, không có nhóm "Không thể chọn".** Lỗi #6 kết luận giữ danh sách chỉ gồm món chọn được: `InventoryPickerSection` **ẩn hoàn toàn** `DANG_GIU`/`DA_CHUYEN_GIAO`, nên chúng cũng không nằm trong phép cắt trang. Ngoại lệ duy nhất: món đã gắn sẵn vào tin đang sửa vẫn hiện (kèm nhãn trạng thái) để người dùng còn bỏ chọn. Vì vậy trạng thái rỗng phải tính trên **số dòng thực sự render**: gõ đúng tên một món `DANG_GIU` sẽ ra `inventory-picker-search-empty`, không phải danh sách trắng. Khi cả hai điều kiện cùng đúng thì chỉ render một `EmptyState`, ưu tiên nhánh "không tìm thấy" (có từ khóa).
 
 **Vì sao không `FlatList`.** Đổi cả form sang `FlatList` (một list duy nhất chứa mọi section) là refactor lớn, đổi toàn bộ logic `scheduleRealign`/`onLayout` của bàn phím — rủi ro cao hơn lợi ích. Cắt trang bằng state cục bộ là thay đổi một chỗ, không đụng tới các section khác.
 
