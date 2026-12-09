@@ -14,7 +14,7 @@ Trạng thái: khởi tạo Phase 0 (P0-05), đồng bộ P0-06 ngày 08/11/2026
 | --- | --- | --- | --- |
 | Phát triển (Expo Go hoặc development build) | Hằng ngày, Phase 0–3 | `npx expo start`, quét QR hoặc mở trên giả lập | Không |
 | Kiểm tra CI | Mỗi PR | Node 24, `npm ci`, `npm run lint`, `npm test`, `npm run build` (export Android). Chưa chạy prebuild/Gradle; bundle đạt chưa chứng minh cấu hình native hoặc UI trên thiết bị | Không |
-| Phát hành nội bộ (APK) | Nghiệm thu, demo, Phase 4 | Workflow thủ công `mobile-release` trên GitHub Actions: `expo prebuild` rồi `./gradlew assembleRelease`, hoặc EAS Build hồ sơ `preview` **[chờ chốt: local Gradle hay EAS]** | Keystore của nhóm |
+| Phát hành nội bộ (APK) | Nghiệm thu, demo, Phase 4 | Workflow [`.github/workflows/mobile-release.yml`](../../.github/workflows/mobile-release.yml) trên GitHub Actions (`ubuntu-latest`): `expo prebuild --platform android --clean --no-install` rồi `./gradlew assembleRelease`, tự ký bằng keystore từ GitHub Secrets và đăng lên GitHub Releases | Keystore của nhóm |
 
 iOS: chỉ chạy trên giả lập và Expo Go; không làm bản cài iOS vì cần tài khoản Apple Developer trả phí **[chờ chốt nếu nhóm có tài khoản]**.
 
@@ -39,7 +39,7 @@ File `mobile/.env.example` liệt kê biến; `.env` không commit. Với thiế
 
 ## 5. Ký và bí mật
 
-- Keystore Android do một người tạo một lần, lưu dưới dạng base64 trong GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Không commit keystore hay mật khẩu; mất keystore là không cập nhật được app đã cài, nên lưu bản sao ngoài GitHub cho trưởng nhóm.
+- Keystore Android do một người tạo một lần, lưu dưới dạng base64 trong GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Địa chỉ backend HTTPS cho bản phát hành lưu tại GitHub Repository Variable `EXPO_PUBLIC_API_URL` (hoặc truyền tay qua input `api_url` khi chạy `workflow_dispatch`). Không commit keystore hay mật khẩu; mất keystore là không cập nhật được app đã cài, nên lưu bản sao ngoài GitHub cho trưởng nhóm.
 - App không chứa secret nào khác: không khóa API, không chuỗi kết nối. Token người dùng lưu bằng Expo SecureStore ([ADR-003](adr/ADR-003-jwt-rbac-role-boundaries.md)). P4-04 kiểm tra lại bằng cách giải nén APK và tìm chuỗi nhạy cảm.
 
 ## 6. Luồng phát hành nội bộ
