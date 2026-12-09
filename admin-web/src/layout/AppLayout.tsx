@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import PasswordForm from '../auth/PasswordForm';
+import { UniPassLogo } from '../components/UniPassLogo';
 import { useAuth } from '../auth/AuthProvider';
 import LoginPage from '../auth/LoginPage';
 import type { User } from '../auth/session';
@@ -48,7 +49,7 @@ export default function AppLayout() {
     </div>}
   </section>;
   return <div className="app-shell"><aside className="sidebar">
-    <strong className="brand">DORM TRADING<small>QUẢN TRỊ CỘNG ĐỒNG</small></strong>
+    <div className="brand"><UniPassLogo size={30} tone="light" subtitle="QUẢN TRỊ CỘNG ĐỒNG" /></div>
     <nav aria-label="Điều hướng chính"><NavLink to="/account">Tài khoản & bảo mật</NavLink>{pages.map((page) => <NavLink key={page.path} to={`/${page.path}`}>{page.label}</NavLink>)}</nav>
     <footer><span>{user.name}</span><small>{roleName}</small><button className="button" disabled={busy} onClick={() => void signOut()}>{busy ? 'Đang đăng xuất…' : 'Đăng xuất'}</button></footer>
   </aside><main className="main-content">{error && <p className="notice notice-error" role="alert">{error}</p>}<Routes>

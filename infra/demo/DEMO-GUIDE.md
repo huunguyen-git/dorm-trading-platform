@@ -1,4 +1,4 @@
-# Hướng dẫn sử dụng & Kịch bản quay Demo CD (Dorm Trading Platform)
+# Hướng dẫn sử dụng & Kịch bản quay Demo CD (UniPass)
 
 Tài liệu này hướng dẫn đầy đủ phần còn lại sau khi bạn đã chạy thành công workflow **CD** trên GitHub Actions (Bước 2.3): kiểm tra kết quả trên Docker Hub, dựng hệ thống trên máy demo không cần mã nguồn, quay video demo theo từng phân cảnh, thử rollback 5 giây và xử lý sự cố nhanh.
 
@@ -129,8 +129,8 @@ Mở file `.env` và cấu hình theo đúng trường hợp máy demo của b�
    - Trong Network thấy `POST /api/v1/auth/refresh` trả **`200 OK`**.
    - Trang vẫn giữ nguyên phiên đăng nhập (`Admin Demo`) — chứng minh cookie `Secure` hoạt động chuẩn qua Nginx reverse-proxy.
 6. Mở **`http://localhost:1080` (Maildev)**:
-   - Cho xem email OTP `Xác minh đăng ký Dorm Trading` đã gửi tới `admin.demo@gm.uit.edu.vn`.
-   - *(Tùy chọn)* Quay lại Admin Web bấm đăng xuất → **Quên mật khẩu** → nhập `admin.demo@gm.uit.edu.vn` → quay lại Maildev thấy ngay email `Đặt lại mật khẩu Dorm Trading`.
+   - Cho xem email OTP `Xác minh đăng ký UniPass` đã gửi tới `admin.demo@gm.uit.edu.vn`.
+   - *(Tùy chọn)* Quay lại Admin Web bấm đăng xuất → **Quên mật khẩu** → nhập `admin.demo@gm.uit.edu.vn` → quay lại Maildev thấy ngay email `Đặt lại mật khẩu UniPass`.
 
 ### Cảnh 4 — Demo Rollback tức thì trong 5 giây (khoảng 1 phút)
 

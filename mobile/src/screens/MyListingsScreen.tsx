@@ -12,6 +12,7 @@ import {
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
+import { MediaImage } from '../components/MediaImage';
 import { buildMediaImageSource } from '../api/client';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
@@ -692,11 +693,11 @@ export default function MyListingsScreen() {
               >
                 <View style={styles.thumbWrap}>
                   {thumb ? (
-                    <Image
-                      source={buildMediaImageSource(
-                        thumb,
-                        item.status === 'CONG_KHAI' || item.status === 'GIU_CHO' ? null : token,
-                      )}
+                    <MediaImage
+                      uri={thumb}
+                      authToken={
+                        item.status === 'CONG_KHAI' || item.status === 'GIU_CHO' ? null : token
+                      }
                       style={styles.thumb}
                       resizeMode="cover"
                       accessibilityLabel={item.title}

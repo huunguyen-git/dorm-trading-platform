@@ -1144,7 +1144,7 @@ export default function ProfileScreen() {
                 <Pressable
                   testID="profile-customer-care"
                   accessibilityRole="button"
-                  accessibilityLabel="Chăm sóc khách hàng"
+                  accessibilityLabel="Hỗ trợ sinh viên"
                   onPress={() => nav.navigate('HelpCenter', { initialTab: 'support' })}
                   style={({ pressed }) => [styles.menuRow, pressed && styles.rowPressed]}
                 >
@@ -1152,7 +1152,7 @@ export default function ProfileScreen() {
                     <Icon name="headphones" size={17} color={semantic.color.ratingStar} />
                   </View>
                   <View style={styles.quickLinkTextWrap}>
-                    <Text style={styles.quickLinkTitle}>Chăm sóc khách hàng</Text>
+                    <Text style={styles.quickLinkTitle}>Hỗ trợ sinh viên</Text>
                     <Text style={styles.quickLinkSub}>Khiếu nại, tranh chấp & xử lý sự cố</Text>
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />

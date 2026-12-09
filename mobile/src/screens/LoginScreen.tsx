@@ -13,6 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav } from '../navigation';
 import { RestrictedAccountError } from '../api/client';
+import { UniPassLogo } from '../components/UniPassLogo';
 import { login } from '../auth/login';
 import { useSession } from '../auth/session';
 import { Action, Field, Notice, PasswordField } from '../components/AuthUI';
@@ -112,12 +113,10 @@ export default function LoginScreen() {
             </View>
 
             <View style={styles.brandLockup}>
-              <View style={styles.brandEmblem}>
-                <Icon name="shopping-bag" size={22} color={semantic.color.accent} />
-              </View>
+              <UniPassLogo size={44} variant="icon" />
               <View style={styles.brandTitleWrap}>
                 <View style={styles.brandTitleRow}>
-                  <Text style={styles.brandName}>Chợ KTX</Text>
+                  <Text style={styles.brandName}>UniPass</Text>
                   <View style={styles.campusBadge}>
                     <Text style={styles.campusBadgeText}>ĐHQG-HCM</Text>
                   </View>

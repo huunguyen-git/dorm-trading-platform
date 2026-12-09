@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Khởi tạo & khôi phục dữ liệu mẫu công khai (tin đăng + ảnh PNG) cho Dorm Trading Platform.
+ * Khởi tạo & khôi phục dữ liệu mẫu công khai (tin đăng + ảnh PNG) cho UniPass.
  *
  * - Tự động bỏ qua các tin mẫu đã tồn tại và ảnh vẫn còn (HTTP 200).
  * - Nếu backend trên Azure Container Apps vừa restart/redeploy làm mất file ảnh tạm (HTTP 404),

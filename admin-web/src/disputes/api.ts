@@ -395,7 +395,7 @@ export function formatTimelineAction(action: string): string {
     case 'DELIVERY_STARTED':
       return 'Bắt đầu bàn giao';
     case 'REPORTED_DELIVERED':
-      return 'Người bán báo đã giao hàng';
+      return 'Người bán báo đã bàn giao';
     case 'AUTO_ESCALATED_OVERDUE_24H':
       return 'Tự động chuyển xử lý do quá hạn 24 giờ';
     case 'ORDER_ESCALATED_OVERDUE_24H':

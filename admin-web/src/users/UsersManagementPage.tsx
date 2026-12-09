@@ -901,7 +901,7 @@ export default function UsersManagementPage() {
               {activeTab === 'identity' && (
                 <div role="tabpanel" aria-label="Hồ sơ định danh" className="detail-columns">
                   <section className="meta-card" aria-label="Thông tin định danh và thẻ sinh viên">
-                    <h3>Thông tin tài khoản & thẻ sinh viên (UC-11)</h3>
+                    <h3>Thông tin tài khoản & thẻ sinh viên</h3>
 
                     <div className="student-card-grid">
                       <StudentCardDisplay
@@ -949,7 +949,7 @@ export default function UsersManagementPage() {
                   </section>
 
                   <section className="account-card" aria-label="Hồ sơ học tập và cập nhật định danh">
-                    <p className="eyebrow">THÔNG TIN ĐỊNH DANH & HỌC TẬP (UC-11, UC-12)</p>
+                    <p className="eyebrow">THÔNG TIN ĐỊNH DANH & HỌC TẬP</p>
 
                     {!isEditingIdentity ? (
                       <div style={{ display: 'grid', gap: 16 }}>
@@ -1181,7 +1181,7 @@ export default function UsersManagementPage() {
               {activeTab === 'transactions' && (
                 <div role="tabpanel" aria-label="Lịch sử giao dịch" style={{ display: 'grid', gap: 16 }}>
                   <p className="form-help">
-                    Vai trò Người mua / Người bán được ghi nhận theo từng giao dịch (FR-03), độc lập với quyền hệ thống.
+                    Vai trò Người mua / Người bán được ghi nhận theo từng giao dịch, độc lập với quyền hệ thống.
                   </p>
                   {txError ? (
                     <p className="notice notice-error" role="alert">
@@ -1268,7 +1268,7 @@ export default function UsersManagementPage() {
               {activeTab === 'reputation' && (
                 <div role="tabpanel" aria-label="Biến động điểm uy tín" style={{ display: 'grid', gap: 16 }}>
                   <div className="meta-card">
-                    <p className="eyebrow">TỔNG QUAN ĐIỂM UY TÍN (FR-03, FR-12)</p>
+                    <p className="eyebrow">TỔNG QUAN ĐIỂM UY TÍN</p>
                     <h3>Điểm hiện tại: {repData ? repData.currentScore : detail.reputationScore}</h3>
                     <div className="threshold-grid">
                       <div className="threshold-item">

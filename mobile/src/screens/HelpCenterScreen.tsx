@@ -360,7 +360,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
                   <Icon name="headphones" size={20} color={semantic.color.accent} />
                 </View>
                 <View style={styles.diagnosticMeta}>
-                  <Text style={styles.diagnosticTitle}>Hỗ trợ tài khoản Chợ KTX</Text>
+                  <Text style={styles.diagnosticTitle}>Hỗ trợ tài khoản UniPass</Text>
                   <Text style={styles.diagnosticSub}>
                     {user?.name || 'Khách xem công khai'}
                   </Text>
@@ -489,7 +489,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
             <View style={styles.moderationCard}>
               <View style={styles.moderationHeader}>
                 <Icon name="shield" size={17} color={semantic.color.success} />
-                <Text style={styles.moderationTitle}>Kênh tiếp nhận kiểm duyệt Chợ KTX · ĐHQG-HCM</Text>
+                <Text style={styles.moderationTitle}>Kênh tiếp nhận kiểm duyệt UniPass · ĐHQG-HCM</Text>
               </View>
               <Text style={styles.moderationText}>
                 Kiểm duyệt viên tiếp nhận và xử lý trực tiếp trên hệ thống đối với: duyệt hồ sơ thẻ sinh viên, xét duyệt tin đăng, xử lý tranh chấp bàn giao quá 24 giờ, khiếu nại đánh giá 1–3 sao và báo cáo vi phạm kèm bằng chứng.
