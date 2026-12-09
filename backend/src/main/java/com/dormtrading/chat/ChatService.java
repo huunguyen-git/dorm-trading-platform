@@ -134,6 +134,7 @@ public class ChatService {
             Integer listingPrice,
             String listingType,
             String listingStatus,
+            String listingThumbnailUrl,
             UUID buyerId,
             String buyerName,
             String buyerStatus,
@@ -256,6 +257,7 @@ public class ChatService {
                        t.hinh_thuc AS listing_type,
                        t.trang_thai AS listing_status,
                        t.expires_at AS listing_expires_at,
+                       t.hinh_anh[1] AS listing_thumbnail_url,
                        h.nguoi_mua_id, bm.ho_ten AS buyer_name, bm.trang_thai_tai_khoan AS buyer_status, bm.avatar_updated_at AS buyer_avatar_updated_at,
                        h.nguoi_ban_id, sm.ho_ten AS seller_name, sm.trang_thai_tai_khoan AS seller_status, sm.avatar_updated_at AS seller_avatar_updated_at,
                        h.gia_thoa_thuan, h.de_nghi_da_dong_y_id, h.version, h.thoi_diem_tao, h.updated_at,
@@ -266,7 +268,8 @@ public class ChatService {
                        lm.phan_hoi_boi_id AS lm_resp_by, lm.de_nghi_goc_id AS lm_parent_id,
                        lm.client_message_id AS lm_client_id, lm.thoi_diem_gui AS lm_created_at,
                        lm.updated_at AS lm_updated_at, lm.thoi_diem_phan_hoi AS lm_responded_at,
-                       po.ma_tin_nhan AS po_id, po.gia_de_nghi AS po_price, po.nguoi_gui_id AS po_sender_id
+                       po.ma_tin_nhan AS po_id, po.gia_de_nghi AS po_price, po.nguoi_gui_id AS po_sender_id,
+                       ao.ma_giao_dich AS ao_id, ao.trang_thai AS ao_status
                 FROM hoi_thoais h
                 JOIN thanh_viens bm ON bm.user_id = h.nguoi_mua_id
                 JOIN thanh_viens sm ON sm.user_id = h.nguoi_ban_id
@@ -290,6 +293,17 @@ public class ChatService {
                       AND p.trang_thai_de_nghi = 'CHO_PHAN_HOI'
                     LIMIT 1
                 ) po ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT g.ma_giao_dich, g.trang_thai
+                    FROM giao_dichs g
+                    WHERE h.ma_tin IS NOT NULL
+                      AND g.ma_tin = h.ma_tin
+                      AND g.nguoi_mua_id = h.nguoi_mua_id
+                      AND g.nguoi_ban_id = h.nguoi_ban_id
+                      AND g.trang_thai IN ('YEU_CAU', 'GIU_CHO', 'DANG_GIAO', 'CHO_XAC_NHAN', 'CHO_XU_LY')
+                    ORDER BY CASE WHEN g.trang_thai = 'YEU_CAU' THEN 1 ELSE 0 END, g.thoi_diem_tao DESC
+                    LIMIT 1
+                ) ao ON TRUE
                 WHERE h.nguoi_mua_id = ? OR h.nguoi_ban_id = ?
                 ORDER BY h.updated_at DESC, h.ma_hoi_thoai ASC
                 LIMIT ? OFFSET ?
@@ -896,6 +910,7 @@ public class ChatService {
                 base.listingPrice(),
                 base.listingType(),
                 base.listingStatus(),
+                base.listingThumbnailUrl(),
                 base.buyerId(),
                 base.buyerName(),
                 base.buyerStatus(),
@@ -1100,6 +1115,7 @@ public class ChatService {
                        t.hinh_thuc AS listing_type,
                        t.trang_thai AS listing_status,
                        t.expires_at AS listing_expires_at,
+                       t.hinh_anh[1] AS listing_thumbnail_url,
                        h.nguoi_mua_id, bm.ho_ten AS buyer_name, bm.trang_thai_tai_khoan AS buyer_status, bm.avatar_updated_at AS buyer_avatar_updated_at,
                        h.nguoi_ban_id, sm.ho_ten AS seller_name, sm.trang_thai_tai_khoan AS seller_status, sm.avatar_updated_at AS seller_avatar_updated_at,
                        h.gia_thoa_thuan, h.de_nghi_da_dong_y_id,
@@ -1141,6 +1157,7 @@ public class ChatService {
                 listingPrice,
                 rs.getString("listing_type"),
                 effectiveListingStatus,
+                listingId != null ? rs.getString("listing_thumbnail_url") : null,
                 buyerId,
                 rs.getString("buyer_name"),
                 rs.getString("buyer_status"),
@@ -1223,6 +1240,10 @@ public class ChatService {
                     respondedTs != null ? respondedTs.toInstant() : null);
         }
 
+        UUID activeOrderId = rs.getObject("ao_id", UUID.class);
+        String activeOrderStatus = activeOrderId != null ? rs.getString("ao_status") : null;
+        Integer effectiveAgreedPrice = resolveEffectiveAgreedPrice(row);
+
         return new ConversationSummaryDto(
                 row.id(),
                 toListingSummary(row),
@@ -1231,6 +1252,7 @@ public class ChatService {
                 row.listingPrice(),
                 row.listingType(),
                 row.listingStatus(),
+                row.listingThumbnailUrl(),
                 new ParticipantDto(row.buyerId(), row.buyerName(), row.buyerAvatarUrl()),
                 row.buyerId(),
                 row.buyerName(),
@@ -1241,7 +1263,7 @@ public class ChatService {
                 counterpartyName,
                 publicCounterpartyStatus,
                 counterpartyRestricted,
-                row.agreedPrice(),
+                effectiveAgreedPrice,
                 row.pendingOfferId(),
                 row.pendingOfferPrice(),
                 row.pendingOfferSenderId(),
@@ -1249,9 +1271,44 @@ public class ChatService {
                 cap.canSendMessage(),
                 cap.canMakeOffer(),
                 cap.restrictionReason(),
+                activeOrderId,
+                activeOrderStatus,
                 row.version(),
                 row.createdAt(),
                 row.updatedAt());
+    }
+
+    private Integer resolveEffectiveAgreedPrice(ConversationRow row) {
+        Integer agreedPrice = row.agreedPrice();
+        if (agreedPrice == null) {
+            return null;
+        }
+        if (row.listingId() != null
+                && row.listingPrice() != null
+                && (row.listingPrice() <= 0 || agreedPrice > row.listingPrice())) {
+            return null;
+        }
+        return agreedPrice;
+    }
+
+    private boolean areAllListingItemsAvailableReadOnly(UUID listingId) {
+        Integer totalItems = db.queryForObject(
+                "SELECT COUNT(*) FROM tin_dang_do_vat WHERE ma_tin = ?",
+                Integer.class,
+                listingId);
+        if (totalItems == null || totalItems == 0) {
+            return false;
+        }
+        Integer unavailable = db.queryForObject("""
+                SELECT COUNT(*)
+                FROM tin_dang_do_vat tdv
+                JOIN do_vats d ON d.ma_vat = tdv.ma_vat
+                WHERE tdv.ma_tin = ?
+                  AND d.trang_thai <> 'KHA_DUNG'
+                """,
+                Integer.class,
+                listingId);
+        return unavailable == null || unavailable == 0;
     }
 
     private ConversationDetailDto buildDetailDto(ConversationRow row, UUID currentUserId) {
@@ -1292,7 +1349,42 @@ public class ChatService {
             messages.addFirst(pendingDto);
         }
 
-        String reservationNotice = row.agreedPrice() != null ? ChatDtos.RESERVATION_NOTICE : null;
+        Integer effectiveAgreedPrice = resolveEffectiveAgreedPrice(row);
+        String reservationNotice = effectiveAgreedPrice != null ? ChatDtos.RESERVATION_NOTICE : null;
+
+        UUID activeOrderId = null;
+        String activeOrderStatus = null;
+        Integer activeOrderAgreedPrice = null;
+        if (row.listingId() != null) {
+            List<Map<String, Object>> orderRows = db.queryForList("""
+                    SELECT ma_giao_dich, trang_thai, gia_thoa_thuan
+                    FROM giao_dichs
+                    WHERE ma_tin = ?
+                      AND nguoi_mua_id = ?
+                      AND nguoi_ban_id = ?
+                      AND trang_thai IN ('YEU_CAU', 'GIU_CHO', 'DANG_GIAO', 'CHO_XAC_NHAN', 'CHO_XU_LY')
+                    ORDER BY CASE WHEN trang_thai = 'YEU_CAU' THEN 1 ELSE 0 END, thoi_diem_tao DESC
+                    LIMIT 1
+                    """,
+                    row.listingId(),
+                    row.buyerId(),
+                    row.sellerId());
+            if (!orderRows.isEmpty()) {
+                Map<String, Object> o = orderRows.getFirst();
+                activeOrderId = (UUID) o.get("ma_giao_dich");
+                activeOrderStatus = (String) o.get("trang_thai");
+                if (o.get("gia_thoa_thuan") instanceof Number n) {
+                    activeOrderAgreedPrice = n.intValue();
+                }
+            }
+        }
+
+        boolean canReserve = isBuyer
+                && !counterpartyRestricted
+                && row.listingId() != null
+                && "CONG_KHAI".equals(row.listingStatus())
+                && activeOrderId == null
+                && areAllListingItemsAvailableReadOnly(row.listingId());
 
         return new ConversationDetailDto(
                 row.id(),
@@ -1303,6 +1395,7 @@ public class ChatService {
                 row.listingPrice(),
                 row.listingType(),
                 row.listingStatus(),
+                row.listingThumbnailUrl(),
                 new ParticipantDto(row.buyerId(), row.buyerName(), row.buyerAvatarUrl()),
                 row.buyerId(),
                 row.buyerName(),
@@ -1313,7 +1406,7 @@ public class ChatService {
                 counterpartyName,
                 publicCounterpartyStatus,
                 counterpartyRestricted,
-                row.agreedPrice(),
+                effectiveAgreedPrice,
                 row.agreedOfferId(),
                 row.pendingOfferId(),
                 row.pendingOfferPrice(),
@@ -1321,7 +1414,11 @@ public class ChatService {
                 reservationNotice,
                 cap.canSendMessage(),
                 cap.canMakeOffer(),
+                canReserve,
                 cap.restrictionReason(),
+                activeOrderId,
+                activeOrderStatus,
+                activeOrderAgreedPrice,
                 messages,
                 row.version(),
                 row.createdAt(),
