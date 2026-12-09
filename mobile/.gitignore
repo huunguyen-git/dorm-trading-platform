@@ -1,2 +1,7 @@
 .expo/
 dist/
+
+# Thư mục native sinh bởi `npx expo prebuild` — build artifact, không phải mã nguồn.
+# Sinh lại bằng: npx expo prebuild --platform android
+/android/
+/ios/

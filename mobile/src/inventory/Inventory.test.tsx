@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 import { useInventory } from './store';
 import { useSession } from '../auth/session';
 import InventoryListScreen from '../screens/InventoryListScreen';
@@ -16,6 +16,12 @@ import { normalizeInventoryItem } from './types';
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
 const mockRouteParams: Record<string, any> = {};
+/* F-15: `beforeRemove` chỉ là listener nên phải giữ lại callback để kiểm tra
+   luồng dirty-guard, không thể quan sát qua UI. */
+const mockNavigationListeners: Record<string, Array<(event: any) => void>> = {};
+/* F-09: `useFocusEffect` giả lập phải trả cleanup thật để kiểm tra Toast tự xoá
+   khi rời màn hình. */
+const mockFocusCleanups: Array<() => void> = [];
 
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native') as any;
@@ -24,6 +30,11 @@ jest.mock('@react-navigation/native', () => {
     useNavigation: () => ({
       navigate: mockNavigate,
       goBack: mockGoBack,
+      dispatch: jest.fn(),
+      addListener: jest.fn((type: string, cb: (event: any) => void) => {
+        (mockNavigationListeners[type] ||= []).push(cb);
+        return jest.fn();
+      }),
     }),
     useRoute: () => ({
       params: mockRouteParams,
@@ -31,7 +42,10 @@ jest.mock('@react-navigation/native', () => {
     useFocusEffect: (cb: any) => {
       const React = require('react');
       React.useEffect(() => {
-        cb();
+        const cleanup = cb();
+        if (typeof cleanup === 'function') {
+          mockFocusCleanups.push(cleanup as () => void);
+        }
       }, [cb]);
     },
   };
@@ -95,6 +109,10 @@ beforeEach(() => {
   for (const key of Object.keys(mockRouteParams)) {
     delete mockRouteParams[key];
   }
+  for (const key of Object.keys(mockNavigationListeners)) {
+    delete mockNavigationListeners[key];
+  }
+  mockFocusCleanups.length = 0;
 
   useSession.setState({
     token: 'test-token',
@@ -160,10 +178,10 @@ describe('Screen: InventoryListScreen', () => {
     expect(screen.getByText('Đèn bàn học LED')).toBeTruthy();
     expect(screen.getByText('Ghế xoay văn phòng')).toBeTruthy();
 
-    // Badges
-    expect(screen.getByText('Khả dụng')).toBeTruthy();
-    expect(screen.getByText('Đang giữ')).toBeTruthy();
-    expect(screen.getByText('Đã chuyển giao')).toBeTruthy();
+    // Badges (nhãn trạng thái cũng xuất hiện trên thanh lọc trạng thái)
+    expect(screen.getAllByText('Khả dụng').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Đang giữ').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Đã chuyển giao').length).toBeGreaterThan(0);
 
     // Listing counts
     expect(screen.getByText('Chưa gắn tin đăng')).toBeTruthy();
@@ -195,6 +213,44 @@ describe('Screen: InventoryListScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('InventoryDetail', { id: 'item-1' });
   });
 
+  test('F-24: khung hình đầu hiện skeleton thay vì chớp "Kho đồ trống"', async () => {
+    useInventory.setState({ items: [], loading: false, error: null });
+    let resolveItems: (items: InventoryItem[]) => void = () => {};
+    mockedApi.fetchInventoryItems.mockImplementation(
+      () =>
+        new Promise<InventoryItem[]>((resolve) => {
+          resolveItems = resolve;
+        }),
+    );
+
+    render(<InventoryListScreen />);
+
+    expect(screen.getByTestId('inventory-list-skeleton')).toBeTruthy();
+    expect(screen.queryByText('Kho đồ trống')).toBeNull();
+
+    await act(async () => {
+      resolveItems([...sampleItems]);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('inventory-list-skeleton')).toBeNull();
+    });
+    expect(screen.getByText('Bàn học gấp gọn')).toBeTruthy();
+  });
+
+  test('lọc danh sách theo tab trạng thái', async () => {
+    render(<InventoryListScreen />);
+    await screen.findByText('Bàn học gấp gọn');
+
+    fireEvent.press(screen.getByTestId('inventory-filter-KHA_DUNG'));
+    expect(screen.getByText('Bàn học gấp gọn')).toBeTruthy();
+    expect(screen.queryByText('Đèn bàn học LED')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('inventory-filter-DANG_GIU'));
+    expect(screen.getByText('Đèn bàn học LED')).toBeTruthy();
+    expect(screen.queryByText('Bàn học gấp gọn')).toBeNull();
+  });
+
   test('navigates to edit form when item is KHA_DUNG and has 0 listings', async () => {
     render(<InventoryListScreen />);
 
@@ -208,18 +264,90 @@ describe('Screen: InventoryListScreen', () => {
     });
   });
 
-  test('disables edit and delete buttons when item is not KHA_DUNG or linked to listing', async () => {
+  test('khóa sửa/xóa khi đồ vật không KHA_DUNG hoặc đang gắn tin đăng', async () => {
     render(<InventoryListScreen />);
 
     const editBtn = await screen.findByTestId('edit-item-item-2');
     const deleteBtn = screen.getByTestId('delete-item-item-2');
 
-    expect(editBtn.props.accessibilityState.disabled).toBe(true);
-    expect(deleteBtn.props.accessibilityState.disabled).toBe(true);
+    // F-26: nút vẫn bấm được để hiện lý do khóa, nên không khai báo
+    // `accessibilityState.disabled` (TalkBack sẽ chặn kích hoạt) — thay bằng hint.
+    expect(editBtn.props.accessibilityState?.disabled).toBeUndefined();
+    expect(deleteBtn.props.accessibilityState?.disabled).toBeUndefined();
+    expect(editBtn.props.accessibilityHint).toBe(
+      'Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.',
+    );
+    expect(deleteBtn.props.accessibilityHint).toBe(
+      'Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.',
+    );
 
     fireEvent.press(editBtn);
     // Should not navigate
     expect(mockNavigate).not.toHaveBeenCalledWith('InventoryForm', expect.anything());
+  });
+
+  test('báo lý do khoá bằng Toast tự tắt thay vì Alert (lỗi #1, #9)', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    render(<InventoryListScreen />);
+
+    const editBtn = await screen.findByTestId('edit-item-item-2');
+    fireEvent.press(editBtn);
+
+    // Không chặn màn hình bằng Alert, phản hồi ngay trên danh sách.
+    expect(alertSpy).not.toHaveBeenCalled();
+    const toast = await screen.findByTestId('inventory-toast');
+    expect(toast.props.accessibilityRole).toBe('alert');
+    expect(
+      screen.getByText('Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.'),
+    ).toBeTruthy();
+  });
+
+  test('đóng Toast khoá bằng nút X (lỗi #9)', async () => {
+    render(<InventoryListScreen />);
+
+    const editBtn = await screen.findByTestId('edit-item-item-2');
+    fireEvent.press(editBtn);
+
+    const dismiss = await screen.findByTestId('inventory-toast-dismiss');
+    fireEvent.press(dismiss);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('inventory-toast')).toBeNull();
+    });
+  });
+
+  test('Toast khoá tự tắt sau thời lượng mặc định (lỗi #9)', async () => {
+    jest.useFakeTimers();
+    try {
+      render(<InventoryListScreen />);
+
+      const editBtn = await screen.findByTestId('edit-item-item-2');
+      fireEvent.press(editBtn);
+      expect(await screen.findByTestId('inventory-toast')).toBeTruthy();
+
+      // Không cần người dùng đóng: Toast tự hết sau 3400ms.
+      await act(async () => {
+        jest.advanceTimersByTime(3400);
+      });
+
+      expect(screen.queryByTestId('inventory-toast')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('rời màn hình thì Toast khoá bị dọn ngay (lỗi #9)', async () => {
+    render(<InventoryListScreen />);
+
+    const editBtn = await screen.findByTestId('edit-item-item-2');
+    fireEvent.press(editBtn);
+    expect(await screen.findByTestId('inventory-toast')).toBeTruthy();
+
+    await act(async () => {
+      for (const cleanup of mockFocusCleanups) cleanup();
+    });
+
+    expect(screen.queryByTestId('inventory-toast')).toBeNull();
   });
 
   test('prompts confirmation on delete and calls deleteItem on confirm', async () => {
@@ -400,6 +528,54 @@ describe('Screen: InventoryFormScreen (Add & Edit)', () => {
     const removeBtn = screen.getByTestId('remove-image-0');
     fireEvent.press(removeBtn);
     expect(screen.getByText('Ảnh thực tế (1/5)')).toBeTruthy();
+  });
+
+  test('F-22: ảnh thumbnail lỗi hiện ô "Thử lại" thay vì để trống ô ảnh', async () => {
+    mockRouteParams.mode = 'edit';
+    mockRouteParams.id = 'item-1';
+    mockRouteParams.item = sampleItems[0];
+
+    render(<InventoryFormScreen />);
+
+    fireEvent(await screen.findByTestId('image-thumb-0'), 'error');
+    expect(screen.getByTestId('image-thumb-error-0')).toBeTruthy();
+    // Khung ảnh vẫn giữ nguyên kích thước nên bố cục không nhảy.
+    expect(screen.getByTestId('image-thumb-wrapper-0')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('image-thumb-error-0'));
+    expect(screen.queryByTestId('image-thumb-error-0')).toBeNull();
+    expect(screen.getByTestId('image-thumb-0')).toBeTruthy();
+  });
+
+  test('F-15: đổi 1 ảnh cũ sang 1 ảnh mới (số ảnh không đổi) vẫn chặn rời form', async () => {
+    mockRouteParams.mode = 'edit';
+    mockRouteParams.id = 'item-1';
+    mockRouteParams.item = sampleItems[0]; // 2 ảnh
+
+    const { unmount } = render(<InventoryFormScreen />);
+
+    const guard = () => mockNavigationListeners.beforeRemove?.at(-1);
+    const buildEvent = () => ({
+      data: { action: { type: 'GO_BACK' } },
+      preventDefault: jest.fn(),
+    });
+
+    // Chưa sửa gì → không chặn.
+    const cleanEvent = buildEvent();
+    act(() => guard()?.(cleanEvent));
+    expect(cleanEvent.preventDefault).not.toHaveBeenCalled();
+
+    // Xóa 1 ảnh rồi thêm 1 ảnh khác: số ảnh vẫn là 2.
+    fireEvent.press(screen.getByTestId('remove-image-0'));
+    fireEvent.changeText(screen.getByTestId('input-image-url'), 'https://example.com/new.jpg');
+    fireEvent.press(screen.getByTestId('add-image-url-button'));
+    expect(screen.getByText('Ảnh thực tế (2/5)')).toBeTruthy();
+
+    const dirtyEvent = buildEvent();
+    act(() => guard()?.(dirtyEvent));
+    expect(dirtyEvent.preventDefault).toHaveBeenCalled();
+
+    unmount();
   });
 
   test('submits create form successfully and navigates back', async () => {
