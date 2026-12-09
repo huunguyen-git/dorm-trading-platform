@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApiError, api } from '../api/client';
+import { ApiError, api, attachment } from '../api/client';
 import type * as ApiClient from '../api/client';
 import ReportsModerationPage from './ReportsModerationPage';
 import StatisticsPage from './StatisticsPage';
@@ -9,6 +9,7 @@ import StatisticsPage from './StatisticsPage';
 vi.mock('../api/client', async (importOriginal) => ({
   ...await importOriginal<typeof ApiClient>(),
   api: vi.fn(),
+  attachment: vi.fn(),
 }));
 afterEach(() => cleanup());
 
@@ -16,11 +17,12 @@ const request = vi.mocked(api);
 
 beforeEach(() => {
   request.mockReset();
+  vi.mocked(attachment).mockReset();
   if (!HTMLDialogElement.prototype.showModal) HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   if (!HTMLDialogElement.prototype.close) HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
 
-it('loads report groups, opens detail, and resolves group as VI_PHAM', async () => {
+it('loads private chat evidence lazily, handles a forbidden image, and resolves as VI_PHAM', async () => {
   request.mockImplementation(async (path, init) => {
     if (path.startsWith('/admin/reports/groups?')) {
       return {
@@ -55,12 +57,15 @@ it('loads report groups, opens detail, and resolves group as VI_PHAM', async () 
           reporterName: 'Nguyễn Văn A',
           reporterStudentId: '23520001',
           description: 'Đăng lặp nhiều lần',
-          evidence: [],
+          evidence: ['evidence:00000000-0000-0000-0000-000000000001', 'chat-log:00000000-0000-0000-0000-000000000002'],
           createdAt: '2026-11-28T07:00:00Z',
           status: 'CHO_XU_LY',
         }],
         decision: null,
       } as never;
+    }
+    if (path === '/admin/reports/evidence/00000000-0000-0000-0000-000000000002') {
+      return { messages: [{ id: 'msg', senderName: 'Người gửi', content: '<b>Tin nhắn</b>', sentAt: '2026-11-28T07:00:00Z' }] } as never;
     }
     if (path === '/admin/reports/penalties') {
       return [{ id: 'SPAM_01', name: 'Spam tin đăng', points: 15, description: 'Đăng lặp' }] as never;
@@ -90,6 +95,15 @@ it('loads report groups, opens detail, and resolves group as VI_PHAM', async () 
 
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText(/Đăng lặp nhiều lần/)).toBeInTheDocument();
+  expect(request.mock.calls.some(([path]) => path.includes('/evidence/'))).toBe(false);
+  await user.click(within(dialog).getByRole('button', { name: 'Xem nhật ký chat' }));
+  expect(await within(dialog).findByText('<b>Tin nhắn</b>')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Ẩn nhật ký chat' }));
+  expect(within(dialog).queryByText('<b>Tin nhắn</b>')).not.toBeInTheDocument();
+  vi.mocked(attachment).mockRejectedValueOnce(new ApiError(403, 'Xung đột lợi ích'));
+  await user.click(within(dialog).getByRole('button', { name: 'Xem ảnh bằng chứng' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Xung đột lợi ích');
+  expect(attachment).toHaveBeenCalledWith('/admin/reports/evidence/00000000-0000-0000-0000-000000000001');
 
   await user.type(within(dialog).getByLabelText(/Căn cứ xử lý/), 'Xác nhận vi phạm');
   await user.click(within(dialog).getByRole('button', { name: 'Xác nhận quyết định' }));

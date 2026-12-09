@@ -103,6 +103,9 @@ function isLocalOrPrivateHost(hostname: string): boolean {
 const CANONICAL_MEDIA_PATH_RE =
   /^\/api\/v1\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const CANONICAL_AVATAR_PATH_RE =
+  /^\/api\/v1\/avatars\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const CANONICAL_REVIEW_EVIDENCE_PATH_RE =
   /^\/api\/v1\/reviews\/evidence\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -129,9 +132,20 @@ function joinApiMediaPath(configuredOrigin: string, mediaPath: string, search = 
   return `${configuredOrigin}${mediaPath}${search}`;
 }
 
+function splitPathAndSearch(rawPath: string): { pathname: string; search: string } {
+  const queryIdx = rawPath.indexOf('?');
+  if (queryIdx < 0) {
+    return { pathname: rawPath, search: '' };
+  }
+  return {
+    pathname: rawPath.slice(0, queryIdx),
+    search: rawPath.slice(queryIdx),
+  };
+}
+
 /**
- * Chuẩn hóa URL ảnh từ `/api/v1/media/{id}` sang gốc `EXPO_PUBLIC_API_URL` của thiết bị hiện tại
- * để ảnh hiển thị nhất quán trên cả iOS (Simulator / Expo Go), Android Emulator (`10.0.2.2`) và máy thật qua LAN.
+ * Chuẩn hóa URL ảnh từ `/api/v1/media/{id}` hoặc `/api/v1/avatars/{userId}?v=...` sang gốc `EXPO_PUBLIC_API_URL`
+ * của thiết bị hiện tại để ảnh hiển thị nhất quán trên iOS, Android Emulator và máy thật qua LAN.
  */
 export function resolveMediaUrl(rawUrl: string): string {
   if (typeof rawUrl !== 'string') return '';
@@ -141,15 +155,16 @@ export function resolveMediaUrl(rawUrl: string): string {
   const configuredOrigin = getConfiguredApiOrigin();
   if (!configuredOrigin) return trimmed;
 
-  if (CANONICAL_MEDIA_PATH_RE.test(trimmed)) {
-    return joinApiMediaPath(configuredOrigin, trimmed);
+  const { pathname, search } = splitPathAndSearch(trimmed);
+  if (CANONICAL_MEDIA_PATH_RE.test(pathname) || CANONICAL_AVATAR_PATH_RE.test(pathname)) {
+    return joinApiMediaPath(configuredOrigin, pathname, search);
   }
 
   try {
     const parsed = new URL(trimmed);
     if (
       (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      CANONICAL_MEDIA_PATH_RE.test(parsed.pathname) &&
+      (CANONICAL_MEDIA_PATH_RE.test(parsed.pathname) || CANONICAL_AVATAR_PATH_RE.test(parsed.pathname)) &&
       isLocalOrPrivateHost(parsed.hostname)
     ) {
       return joinApiMediaPath(configuredOrigin, parsed.pathname, parsed.search);

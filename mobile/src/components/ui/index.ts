@@ -78,3 +78,9 @@ export {
   type CollapsibleAlertProps,
   type CollapsibleAlertTone,
 } from './CollapsibleAlert';
+export {
+  UserAvatar,
+  getUserInitials,
+  type UserAvatarProps,
+  type UserAvatarTone,
+} from './UserAvatar';

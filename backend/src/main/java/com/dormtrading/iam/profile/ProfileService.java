@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.*;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import com.dormtrading.catalog.media.MediaMagicBytes;
 import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.auth.AuthService;
 import com.dormtrading.iam.auth.OtpDelivery;
@@ -33,6 +34,9 @@ public class ProfileService {
     private final PasswordEncoder encoder;
     private final OtpDelivery delivery;
     private final CardStorage cards;
+    private final AvatarStorage avatars;
+    private final AvatarImageProcessor avatarProcessor;
+    private final AvatarSafetyScanner avatarSafetyScanner;
     private final ReputationLedgerService reputationLedger;
     private final Clock clock;
     private final SecureRandom random;
@@ -40,13 +44,16 @@ public class ProfileService {
     private final int otpSeconds, resendSeconds, otpAttempts;
 
     public ProfileService(JdbcTemplate db, AuthService auth, PasswordEncoder encoder, OtpDelivery delivery,
-                          CardStorage cards, ReputationLedgerService reputationLedger,
+                          CardStorage cards, AvatarStorage avatars,
+                          AvatarImageProcessor avatarProcessor, AvatarSafetyScanner avatarSafetyScanner,
+                          ReputationLedgerService reputationLedger,
                           Clock clock, SecureRandom random,
                           @Value("${app.jwt.secret}") String secret,
                           @Value("${app.auth.otp-seconds:300}") int otpSeconds,
                           @Value("${app.auth.resend-seconds:60}") int resendSeconds,
                           @Value("${app.auth.otp-attempts:5}") int otpAttempts) {
         this.db = db; this.auth = auth; this.encoder = encoder; this.delivery = delivery; this.cards = cards;
+        this.avatars = avatars; this.avatarProcessor = avatarProcessor; this.avatarSafetyScanner = avatarSafetyScanner;
         this.reputationLedger = reputationLedger;
         this.clock = clock; this.random = random; this.key = Base64.getDecoder().decode(secret);
         this.otpSeconds = otpSeconds; this.resendSeconds = resendSeconds; this.otpAttempts = otpAttempts;
@@ -55,7 +62,20 @@ public class ProfileService {
     public record Profile(UUID id, String name, String studentId, String email, String phone, String school,
                           String campus, String major, String cohort, String studyStatus, int reputation,
                           boolean emailVerified, boolean profileApproved, String profileStatus, String rejectReason,
-                          boolean pendingUpdate, boolean hasStudentCard, String accountStatus, long version) {}
+                          boolean pendingUpdate, boolean hasStudentCard, String accountStatus, long version,
+                          String avatarUrl) {
+        public Profile(UUID id, String name, String studentId, String email, String phone, String school,
+                       String campus, String major, String cohort, String studyStatus, int reputation,
+                       boolean emailVerified, boolean profileApproved, String profileStatus, String rejectReason,
+                       boolean pendingUpdate, boolean hasStudentCard, String accountStatus, long version) {
+            this(id, name, studentId, email, phone, school, campus, major, cohort, studyStatus, reputation,
+                    emailVerified, profileApproved, profileStatus, rejectReason, pendingUpdate, hasStudentCard,
+                    accountStatus, version, null);
+        }
+    }
+
+    public record AvatarResponse(String avatarUrl, Instant updatedAt) {}
+    public record AvatarContent(byte[] bytes, String contentType, Instant updatedAt) {}
 
     public record Update(String name, String studentId, String phone, String school, String campus,
                          String major, String cohort, String studyStatus) {}
@@ -109,7 +129,8 @@ public class ProfileService {
                 approved, status, reject, pendingUpdate,
                 // Ảnh đang chờ duyệt cũng phải báo có ảnh, nếu không kiểm duyệt viên không biết cần xem gì.
                 hasRow(db, "the_sinh_viens", id) || hasRow(db, "the_sinh_viens_cho_duyet", id),
-                string(row, "trang_thai_tai_khoan"), ((Number) row.get("version")).longValue());
+                string(row, "trang_thai_tai_khoan"), ((Number) row.get("version")).longValue(),
+                AvatarUrlHelper.format(id, (java.sql.Timestamp) row.get("avatar_updated_at")));
     }
 
     // Có hồ sơ chờ duyệt thì mọi trường định danh đọc theo hồ sơ đó, kể cả trường bị xoá (null).
@@ -259,6 +280,101 @@ public class ProfileService {
 
     private void discard(String key) {
         try { cards.delete(key); } catch (RuntimeException ignored) { /* rác trong object storage, không chặn nghiệp vụ */ }
+    }
+
+    private void discardAvatar(String key) {
+        if (key == null || key.isBlank()) return;
+        try { avatars.delete(key); } catch (RuntimeException ignored) { /* không chặn nghiệp vụ */ }
+    }
+
+    @Transactional
+    public AvatarResponse uploadAvatar(Jwt jwt, MultipartFile file) {
+        UUID userId = auth.me(jwt).id();
+        var current = locked(userId);
+        requireMutable(jwt, current);
+        if (file == null || file.isEmpty()) {
+            throw new AuthFailure(400, "INVALID_AVATAR", "Chọn ảnh đại diện để tải lên.");
+        }
+        if (file.getSize() > AvatarImageProcessor.MAX_AVATAR_BYTES) {
+            throw new AuthFailure(413, "FILE_TOO_LARGE", "Ảnh đại diện tối đa 5MB.");
+        }
+        byte[] rawBytes;
+        try {
+            rawBytes = file.getBytes();
+        } catch (java.io.IOException e) {
+            throw new AuthFailure(400, "INVALID_AVATAR", "Không đọc được ảnh đại diện.");
+        }
+        var processed = avatarProcessor.process(rawBytes);
+        String sanitizedFilename = MediaMagicBytes.sanitizeFilename(file.getOriginalFilename());
+        var verdict = avatarSafetyScanner.scan(processed.bytes(), processed.image(), sanitizedFilename);
+        if (!verdict.allowed()) {
+            throw new AuthFailure(422, verdict.code(), verdict.message());
+        }
+
+        String previousKey = string(current, "avatar_object_key");
+        String objectKey = userId + "/" + UUID.randomUUID() + "." + processed.extension();
+        avatars.put(objectKey, processed.bytes(), processed.contentType());
+        afterCompletion(() -> discardAvatar(objectKey));
+
+        Instant now = clock.instant();
+        java.sql.Timestamp ts = java.sql.Timestamp.from(now);
+        db.update("""
+                update thanh_viens
+                set avatar_object_key=?, avatar_content_type=?, avatar_updated_at=?, avatar_safety_status='CLEAN',
+                    updated_at=?, version=version+1
+                where user_id=?
+                """, objectKey, processed.contentType(), ts, ts, userId);
+
+        if (previousKey != null && !previousKey.equals(objectKey)) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { discardAvatar(previousKey); }
+            });
+        }
+        return new AvatarResponse(AvatarUrlHelper.format(userId, now), now);
+    }
+
+    @Transactional
+    public void deleteAvatar(Jwt jwt) {
+        UUID userId = auth.me(jwt).id();
+        var current = locked(userId);
+        requireMutable(jwt, current);
+        String previousKey = string(current, "avatar_object_key");
+        db.update("""
+                update thanh_viens
+                set avatar_object_key=null, avatar_content_type=null, avatar_updated_at=null,
+                    avatar_safety_status='CLEAN', updated_at=?, version=version+1
+                where user_id=?
+                """, at(), userId);
+        if (previousKey != null) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { discardAvatar(previousKey); }
+            });
+        }
+    }
+
+    public AvatarContent getPublicAvatar(UUID userId) {
+        var rows = db.queryForList("""
+                select avatar_object_key, avatar_content_type, avatar_updated_at
+                from thanh_viens
+                where user_id=? and trang_thai_tai_khoan <> 'VO_HIEU_HOA' and avatar_safety_status='CLEAN'
+                """, userId);
+        if (rows.isEmpty()) {
+            throw new AuthFailure(404, "AVATAR_NOT_FOUND", "Người dùng chưa có ảnh đại diện.");
+        }
+        var row = rows.getFirst();
+        String objectKey = string(row, "avatar_object_key");
+        if (objectKey == null || objectKey.isBlank()) {
+            throw new AuthFailure(404, "AVATAR_NOT_FOUND", "Người dùng chưa có ảnh đại diện.");
+        }
+        byte[] bytes = avatars.get(objectKey)
+                .orElseThrow(() -> new AuthFailure(404, "AVATAR_NOT_FOUND", "Người dùng chưa có ảnh đại diện."));
+        String contentType = string(row, "avatar_content_type");
+        java.sql.Timestamp updatedTs = (java.sql.Timestamp) row.get("avatar_updated_at");
+        return new AvatarContent(
+                bytes,
+                contentType != null ? contentType : "image/jpeg",
+                updatedTs != null ? updatedTs.toInstant() : Instant.now()
+        );
     }
 
     public Card card(Jwt jwt, UUID ownerId) {

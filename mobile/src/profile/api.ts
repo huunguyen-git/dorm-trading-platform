@@ -1,4 +1,4 @@
-import { api, attachment, upload } from '../api/client';
+import { api, apiMultipart, appendMultipartFile, attachment, upload } from '../api/client';
 
 export type Profile = {
   id: string; name: string; studentId: string; email: string; phone: string | null;
@@ -6,15 +6,24 @@ export type Profile = {
   studyStatus: string | null; reputation: number; emailVerified: boolean; profileApproved: boolean;
   profileStatus: 'DA_DUYET' | 'CHO_DUYET' | 'BI_TU_CHOI'; rejectReason: string | null;
   pendingUpdate: boolean; hasStudentCard: boolean; accountStatus: string;
+  avatarUrl?: string | null;
 };
 
 export type ProfileUpdate = Partial<Pick<Profile, 'name' | 'studentId' | 'phone' | 'school' | 'campus' | 'major' | 'cohort' | 'studyStatus'>>;
 export type Challenge = { challengeId: string; expiresIn: number; resendAfter: number; message: string };
+export type AvatarUploadResult = { avatarUrl: string; updatedAt: string };
 
 export const profileApi = {
   me: () => api<Profile>('/profile/me'),
   update: (body: ProfileUpdate) => api<Profile>('/profile/me', { method: 'PATCH', body: JSON.stringify(body) }),
   uploadCard: (file: { uri: string; name: string; type: string }) => upload('/profile/me/student-card', file),
+  uploadAvatar: (file: { uri: string; name: string; type: string }) =>
+    apiMultipart<AvatarUploadResult>('/profile/me/avatar', async () => {
+      const form = new FormData();
+      await appendMultipartFile(form, 'file', file);
+      return form;
+    }),
+  deleteAvatar: () => api<void>('/profile/me/avatar', { method: 'DELETE' }),
   changeEmail: (currentPassword: string, newEmail: string) =>
     api<Challenge>('/profile/email', { method: 'PATCH', body: JSON.stringify({ currentPassword, newEmail }) }),
   verifyEmail: (challengeId: string, code: string) =>

@@ -1,4 +1,5 @@
 import { Platform, Vibration } from 'react-native';
+import { usePreferences } from '../preferences/store';
 
 /**
  * Zero-dependency safe haptic feedback wrapper using React Native's built-in Vibration API.
@@ -6,6 +7,7 @@ import { Platform, Vibration } from 'react-native';
  */
 function vibrateSafe(pattern: number | number[]): void {
   if (Platform.OS === 'web') return;
+  if (!usePreferences.getState().hapticsEnabled) return;
   try {
     if (typeof Vibration?.vibrate === 'function') {
       Vibration.vibrate(pattern);

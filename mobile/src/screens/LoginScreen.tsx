@@ -1,13 +1,24 @@
-import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useContext, useRef, useState, type ComponentRef } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav } from '../navigation';
 import { RestrictedAccountError } from '../api/client';
 import { login } from '../auth/login';
 import { useSession } from '../auth/session';
-import { Action, AuthScreen, Field, Notice, PasswordField, ui } from '../components/AuthUI';
+import { Action, Field, Notice, PasswordField } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
-import { primitive } from '../theme';
+import { Icon } from '../components/ui';
+import { primitive, semantic } from '../theme';
 
 function sanitizeAuthError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
@@ -20,7 +31,9 @@ function sanitizeAuthError(err: unknown): string {
 
 export default function LoginScreen() {
   const nav = useNavigation<Nav>();
+  const insets = useContext(SafeAreaInsetsContext);
   const restriction = useSession((state) => state.restriction);
+  const passwordRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -56,90 +69,357 @@ export default function LoginScreen() {
     }
   }
 
+  const handleBack = () => {
+    if (typeof nav.canGoBack === 'function' && nav.canGoBack()) {
+      nav.goBack();
+      return;
+    }
+    nav.navigate('Listings');
+  };
+
+  const topPad = (insets?.top ?? 0) + primitive.space[3];
+  const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[8]);
+
   return (
-    <AuthScreen
-      showBrand
-      title="Chào mừng trở lại"
-      subtitle="Đăng nhập để quản lý hồ sơ và trao đổi đồ dùng với cộng đồng sinh viên."
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
     >
-      <Field
-        label="Email"
-        testID="login-email"
-        placeholder="ban@truong.edu.vn"
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="email-address"
-        autoComplete="email"
-        value={email}
-        onChangeText={setEmail}
-        editable={!busy}
-      />
-      <PasswordField
-        label="Mật khẩu"
-        testID="login-password"
-        placeholder="Nhập mật khẩu"
-        autoComplete="current-password"
-        value={password}
-        onChangeText={setPassword}
-        editable={!busy}
-        onSubmitEditing={() => {
-          if (!busy) void submit();
-        }}
-      />
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPad }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Expressive Branded Terracotta Hero */}
+        <View style={[styles.hero, { paddingTop: topPad }]}>
+          <View style={styles.heroOrbTop} pointerEvents="none" />
+          <View style={styles.heroOrbBottom} pointerEvents="none" />
 
-      {restriction ? <RestrictedAccountNotice /> : null}
-      <Notice message={error} error />
+          <View style={styles.heroInner}>
+            <View style={styles.heroTopRow}>
+              <Pressable
+                testID="login-back-btn"
+                accessibilityRole="button"
+                accessibilityLabel="Quay lại"
+                hitSlop={8}
+                disabled={busy}
+                onPress={handleBack}
+                style={({ pressed }) => [styles.heroBackBtn, pressed && styles.pressed]}
+              >
+                <Icon name="chevron-left" size={20} color={semantic.color.textInverse} />
+              </Pressable>
+            </View>
 
-      <View style={styles.primaryGroup}>
-        <Action
-          title={busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
-          testID="login-submit"
-          busy={busy}
-          onPress={() => void submit()}
-        />
-        <Action
-          title="Quên mật khẩu"
-          variant="ghost"
-          compact
-          disabled={busy}
-          onPress={() => nav.navigate('AuthFlow', { mode: 'reset' })}
-        />
-      </View>
-
-      <View style={ui.divider}>
-        <Text style={ui.caption}>Chưa có tài khoản?</Text>
-        <Action
-          title="Đăng ký"
-          variant="secondary"
-          disabled={busy}
-          onPress={() => nav.navigate('AuthFlow', { mode: 'register' })}
-        />
-        <View style={styles.utilityLinks}>
-          <Action
-            title="Gửi lại xác minh email"
-            variant="ghost"
-            compact
-            disabled={busy}
-            onPress={() => nav.navigate('AuthFlow', { mode: 'verify' })}
-          />
-          <Action
-            title="Tiếp tục xem mặt hàng"
-            variant="ghost"
-            compact
-            disabled={busy}
-            onPress={() => nav.navigate('Listings')}
-          />
+            <View style={styles.brandLockup}>
+              <View style={styles.brandEmblem}>
+                <Icon name="shopping-bag" size={22} color={semantic.color.accent} />
+              </View>
+              <View style={styles.brandTitleWrap}>
+                <View style={styles.brandTitleRow}>
+                  <Text style={styles.brandName}>Chợ KTX</Text>
+                  <View style={styles.campusBadge}>
+                    <Text style={styles.campusBadgeText}>ĐHQG-HCM</Text>
+                  </View>
+                </View>
+                <Text accessibilityRole="header" style={styles.heroTitle}>
+                  Chào mừng trở lại
+                </Text>
+              </View>
+            </View>
+          </View>
         </View>
-      </View>
-    </AuthScreen>
+
+        {/* Elevated Floating Auth Card (uses half-terracotta backdrop to avoid ScrollView top clipping on Android) */}
+        <View style={styles.cardWrap}>
+          <View style={styles.cardBackdropTop} pointerEvents="none" />
+          <View style={styles.card}>
+            <Field
+              label="Email"
+              testID="login-email"
+              leadingIcon="mail"
+              clearable
+              placeholder=""
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              autoComplete="email"
+              returnKeyType="next"
+              value={email}
+              onChangeText={setEmail}
+              onSubmitEditing={() => passwordRef.current?.focus()}
+              editable={!busy}
+            />
+
+            <View style={styles.passwordSection}>
+              <PasswordField
+                label="Mật khẩu"
+                inputRef={passwordRef}
+                testID="login-password"
+                leadingIcon="lock"
+                placeholder=""
+                autoComplete="current-password"
+                returnKeyType="done"
+                value={password}
+                onChangeText={setPassword}
+                editable={!busy}
+                onSubmitEditing={() => {
+                  if (!busy) void submit();
+                }}
+              />
+              <View style={styles.forgotRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Quên mật khẩu"
+                  accessibilityState={{ disabled: busy }}
+                  disabled={busy}
+                  hitSlop={6}
+                  onPress={() => nav.navigate('AuthFlow', { mode: 'reset' })}
+                  style={({ pressed }) => [styles.forgotBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {restriction ? <RestrictedAccountNotice /> : null}
+            <Notice message={error} error />
+
+            <Action
+              title={busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+              testID="login-submit"
+              busy={busy}
+              onPress={() => void submit()}
+            />
+
+            <View style={styles.orRow}>
+              <View style={styles.orLine} />
+              <Text style={styles.orText}>hoặc</Text>
+              <View style={styles.orLine} />
+            </View>
+
+            <Action
+              title="Đăng ký"
+              variant="secondary"
+              disabled={busy}
+              onPress={() => nav.navigate('AuthFlow', { mode: 'register' })}
+            />
+          </View>
+        </View>
+
+        {/* Compact Single-Row Utility Footer */}
+        <View style={styles.footerLinks}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Xác minh email"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            hitSlop={6}
+            onPress={() => nav.navigate('AuthFlow', { mode: 'verify' })}
+            style={({ pressed }) => [styles.footerLinkBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.footerLinkText}>Xác minh email</Text>
+          </Pressable>
+
+          <Text style={styles.footerDot}>·</Text>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Xem mặt hàng"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            hitSlop={6}
+            onPress={() => nav.navigate('Listings')}
+            style={({ pressed }) => [styles.footerLinkBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.footerLinkText}>Xem mặt hàng</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  primaryGroup: {
-    gap: primitive.space[2],
+  screen: {
+    flex: 1,
+    backgroundColor: semantic.color.bgCanvas,
   },
-  utilityLinks: {
+  scrollContent: {
+    flexGrow: 1,
+  },
+  hero: {
+    backgroundColor: semantic.color.accent,
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingBottom: primitive.space[5],
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  heroInner: {
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+    gap: primitive.space[4],
+  },
+  heroOrbTop: {
+    position: 'absolute',
+    top: -40,
+    right: -30,
+    width: 156,
+    height: 156,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.inversePillBg,
+  },
+  heroOrbBottom: {
+    position: 'absolute',
+    bottom: -44,
+    left: -26,
+    width: 108,
+    height: 108,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.inversePillBg,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+  },
+  heroBackBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.inversePillBg,
+    borderWidth: 1,
+    borderColor: semantic.color.inversePillBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandLockup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[3],
+  },
+  brandEmblem: {
+    width: 52,
+    height: 52,
+    borderRadius: primitive.radius.xl,
+    backgroundColor: semantic.color.bgSurface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...primitive.elevation.thumb,
+  },
+  brandTitleWrap: {
+    flex: 1,
     gap: primitive.space[1],
+  },
+  brandTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
+    flexWrap: 'wrap',
+  },
+  brandName: {
+    ...semantic.type.label,
+    fontSize: primitive.fontSize.sm,
+    color: semantic.color.textInverse,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  campusBadge: {
+    paddingHorizontal: primitive.space[2],
+    paddingVertical: 2,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.inversePillBg,
+    borderWidth: 1,
+    borderColor: semantic.color.inversePillBorder,
+  },
+  campusBadgeText: {
+    ...semantic.type.micro,
+    color: semantic.color.textInverse,
+    fontWeight: primitive.fontWeight.semibold,
+    letterSpacing: 0.4,
+  },
+  heroTitle: {
+    ...semantic.type.screenTitle,
+    color: semantic.color.textInverse,
+  },
+  cardWrap: {
+    position: 'relative',
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingTop: primitive.space[1],
+  },
+  cardBackdropTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 44,
+    backgroundColor: semantic.color.accent,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+    backgroundColor: semantic.color.bgSurface,
+    paddingHorizontal: primitive.space[5],
+    paddingVertical: primitive.space[5],
+    borderRadius: primitive.radius.xl,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+    ...primitive.elevation.floating,
+    gap: primitive.space[4],
+  },
+  passwordSection: {
+    gap: primitive.space[1.5],
+  },
+  forgotRow: {
+    alignItems: 'flex-end',
+  },
+  forgotBtn: {
+    paddingVertical: primitive.space[1],
+    paddingHorizontal: primitive.space[1],
+  },
+  forgotText: {
+    ...semantic.type.label,
+    fontSize: primitive.fontSize.xs,
+    color: semantic.color.accent,
+  },
+  orRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[3],
+  },
+  orLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: semantic.color.borderHairline,
+  },
+  orText: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+  },
+  footerLinks: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: primitive.space[2.5],
+    paddingTop: primitive.space[5],
+    paddingHorizontal: semantic.spacing.pageX,
+  },
+  footerLinkBtn: {
+    paddingVertical: primitive.space[1.5],
+    paddingHorizontal: primitive.space[1],
+  },
+  footerLinkText: {
+    ...semantic.type.caption,
+    fontSize: primitive.fontSize.xs,
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.medium,
+  },
+  footerDot: {
+    ...semantic.type.caption,
+    color: semantic.color.textSecondary,
+  },
+  pressed: {
+    opacity: primitive.opacity.pressed,
   },
 });

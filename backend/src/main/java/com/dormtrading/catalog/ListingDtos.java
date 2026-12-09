@@ -142,8 +142,18 @@ public final class ListingDtos {
             String displayName,
             int reputationScore,
             Double averageRating,
-            int reviewCount
+            int reviewCount,
+            String avatarUrl
     ) {
+        public SellerPublicSummaryDto(
+                UUID id,
+                String displayName,
+                int reputationScore,
+                Double averageRating,
+                int reviewCount
+        ) {
+            this(id, displayName, reputationScore, averageRating, reviewCount, null);
+        }
     }
 
     public record ListingViewerContextDto(

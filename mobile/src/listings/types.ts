@@ -55,6 +55,7 @@ export interface SellerPublicSummary {
   reputationScore: number;
   averageRating: number | null;
   reviewCount: number;
+  avatarUrl?: string | null;
 }
 
 export interface ListingViewerContext {
@@ -442,6 +443,7 @@ function normalizeSellerPublicSummary(rawSeller: unknown, fallbackRecord: RawRec
     reputationScore: asNumber(seller.reputationScore ?? seller.reputation_score ?? seller.diemUyTin ?? seller.diem_uy_tin, 100),
     averageRating: asNullableNumber(seller.averageRating ?? seller.average_rating),
     reviewCount: Math.max(0, asNumber(seller.reviewCount ?? seller.review_count, 0)),
+    avatarUrl: asNullableString(seller.avatarUrl ?? seller.avatar_url),
   };
 }
 

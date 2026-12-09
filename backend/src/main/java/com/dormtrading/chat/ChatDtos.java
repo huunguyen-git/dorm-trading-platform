@@ -19,7 +19,11 @@ public final class ChatDtos {
 
     public record RespondOfferRequest(String action, Object counterPrice, String note, String clientMessageId) {}
 
-    public record ParticipantDto(UUID id, String name) {}
+    public record ParticipantDto(UUID id, String name, String avatarUrl) {
+        public ParticipantDto(UUID id, String name) {
+            this(id, name, null);
+        }
+    }
 
     public record ListingSummaryDto(
             UUID id,
