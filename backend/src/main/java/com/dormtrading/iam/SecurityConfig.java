@@ -3,10 +3,12 @@ package com.dormtrading.iam;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.auth.AuthService;
+import com.dormtrading.review.moderation.ReviewAppealAccess;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -14,6 +16,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -30,6 +34,7 @@ import org.springframework.security.oauth2.server.resource.web.access.BearerToke
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
@@ -59,8 +64,8 @@ class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, AuthService authService, ObjectMapper objectMapper)
-            throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, AuthService authService, ObjectMapper objectMapper,
+            ReviewAppealAccess reviewAppealAccess) throws Exception {
         var defaultEntryPoint = new BearerTokenAuthenticationEntryPoint();
         var defaultAccessDenied = new BearerTokenAccessDeniedHandler();
 
@@ -88,6 +93,19 @@ class SecurityConfig {
                 }
             }
             defaultAccessDenied.handle(request, response, accessDeniedException);
+        };
+
+        // Only these routes admit a verified mobile session for a review-triggered lock.
+        // Restricted users still have no member or admin authority.
+        AuthorizationManager<RequestAuthorizationContext> reviewComplaintAccess = (authentication, context) -> {
+            if (!(authentication.get() instanceof JwtAuthenticationToken jwt) || !jwt.isAuthenticated()) {
+                return new AuthorizationDecision(false);
+            }
+            if (jwt.getAuthorities().stream().anyMatch(authority -> "ROLE_MEMBER".equals(authority.getAuthority()))) {
+                return new AuthorizationDecision(true);
+            }
+            return new AuthorizationDecision("mobile".equals(jwt.getToken().getClaimAsString("client"))
+                    && reviewAppealAccess.findSourceReview(UUID.fromString(jwt.getToken().getSubject())) != null);
         };
 
         return http.csrf(AbstractHttpConfigurer::disable)
@@ -140,6 +158,18 @@ class SecurityConfig {
                                 "/api/v1/orders/{orderId}/review")
                         .authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/transactions/**").hasRole("MEMBER")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/review-complaints/reasons",
+                                "/api/v1/review-complaints/received",
+                                "/api/v1/review-complaints/notifications",
+                                "/api/v1/review-complaints/chat-evidence-options")
+                        .access(reviewComplaintAccess)
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/review-complaints",
+                                "/api/v1/review-complaints/evidence",
+                                "/api/v1/review-complaints/{id}/withdraw",
+                                "/api/v1/review-complaints/supplemental/{requestId}/respond")
+                        .access(reviewComplaintAccess)
                         .requestMatchers("/api/v1/**").hasRole("MEMBER")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server

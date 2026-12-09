@@ -25,6 +25,7 @@ import { useTransactions } from '../transactions/store';
 import { formatReputationSummary, formatShortDate } from '../listings/types';
 import { useOrders } from '../orders/store';
 import { useReviews } from '../reviews/store';
+import { selectReviewComplaintUserId } from '../reviews/types';
 import { StarRatingRow } from '../components/reviews';
 import { Action, Field, Notice } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
@@ -96,6 +97,7 @@ export default function ProfileScreen() {
   const insets = useContext(SafeAreaInsetsContext);
   const token = useSession((s) => s.token);
   const sessionUser = useSession((s) => s.user);
+  const reviewComplaintUserId = useSession(selectReviewComplaintUserId);
   const sessionRestriction = useSession((s) => s.restriction);
   const restrictionDismissed = useSession((s) => s.restrictionDismissed);
   const quota = useSellerListings((s) => s.quota);
@@ -135,6 +137,7 @@ export default function ProfileScreen() {
     sessionRestriction ?? (restrictionDismissed ? null : resolveUserRestriction(sessionUser)),
   );
   const isActiveMember = Boolean(token && sessionUser?.roles.includes('MEMBER') && !isLocked);
+  const canOpenRestrictedReviews = isLocked && Boolean(reviewComplaintUserId);
 
   const load = useCallback(async (isPullRefresh = false) => {
     if (isPullRefresh) {
@@ -595,6 +598,14 @@ export default function ProfileScreen() {
             <RestrictedAccountNotice />
             <Notice message={error || 'Không tải được hồ sơ.'} error />
             <View style={styles.actionStack}>
+              {canOpenRestrictedReviews ? (
+                <Action
+                  title="Đánh giá & Khiếu nại"
+                  variant="secondary"
+                  testID="profile-locked-shortcut-reviews"
+                  onPress={() => nav.navigate('MyReviews')}
+                />
+              ) : null}
               <Action title="Thử lại" onPress={() => void load()} />
               <Action
                 title="Về trang tin đăng"
@@ -908,6 +919,17 @@ export default function ProfileScreen() {
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
                 </Pressable>
+                {canOpenRestrictedReviews ? (
+                  <>
+                    <HairlineDivider />
+                    <Action
+                      title="Đánh giá & Khiếu nại"
+                      variant="secondary"
+                      testID="profile-locked-shortcut-reviews"
+                      onPress={() => nav.navigate('MyReviews')}
+                    />
+                  </>
+                ) : null}
               </View>
             ) : null}
 
@@ -997,6 +1019,33 @@ export default function ProfileScreen() {
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
                 </Pressable>
+
+                {!isLocked ? (
+                  <>
+                    <HairlineDivider insetLeft={54} />
+                    <Pressable
+                      testID="profile-reviews"
+                      accessibilityRole="button"
+                      accessibilityLabel="Đánh giá & Khiếu nại"
+                      disabled={busy}
+                      onPress={() => nav.navigate('MyReviews')}
+                      style={({ pressed }) => [
+                        styles.menuRow,
+                        busy && styles.rowDisabled,
+                        pressed && !busy && styles.rowPressed,
+                      ]}
+                    >
+                      <View style={styles.quickLinkIcon}>
+                        <Icon name="award" size={17} color={semantic.color.accent} />
+                      </View>
+                      <View style={styles.quickLinkTextWrap}>
+                        <Text style={styles.quickLinkTitle}>Đánh giá & Khiếu nại</Text>
+                        <Text style={styles.quickLinkSub}>Gửi khiếu nại, bổ sung bằng chứng và xem kết quả</Text>
+                      </View>
+                      <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
+                    </Pressable>
+                  </>
+                ) : null}
 
                 <HairlineDivider insetLeft={54} />
 
