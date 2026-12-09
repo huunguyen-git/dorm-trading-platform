@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 import { useInventory } from './store';
 import { useSession } from '../auth/session';
 import InventoryListScreen from '../screens/InventoryListScreen';
@@ -16,6 +16,9 @@ import { normalizeInventoryItem } from './types';
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
 const mockRouteParams: Record<string, any> = {};
+/* F-15: `beforeRemove` chỉ là listener nên phải giữ lại callback để kiểm tra
+   luồng dirty-guard, không thể quan sát qua UI. */
+const mockNavigationListeners: Record<string, Array<(event: any) => void>> = {};
 
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native') as any;
@@ -25,7 +28,10 @@ jest.mock('@react-navigation/native', () => {
       navigate: mockNavigate,
       goBack: mockGoBack,
       dispatch: jest.fn(),
-      addListener: jest.fn(() => jest.fn()),
+      addListener: jest.fn((type: string, cb: (event: any) => void) => {
+        (mockNavigationListeners[type] ||= []).push(cb);
+        return jest.fn();
+      }),
     }),
     useRoute: () => ({
       params: mockRouteParams,
@@ -96,6 +102,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   for (const key of Object.keys(mockRouteParams)) {
     delete mockRouteParams[key];
+  }
+  for (const key of Object.keys(mockNavigationListeners)) {
+    delete mockNavigationListeners[key];
   }
 
   useSession.setState({
@@ -197,6 +206,44 @@ describe('Screen: InventoryListScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('InventoryDetail', { id: 'item-1' });
   });
 
+  test('F-24: khung hình đầu hiện skeleton thay vì chớp "Kho đồ trống"', async () => {
+    useInventory.setState({ items: [], loading: false, error: null });
+    let resolveItems: (items: InventoryItem[]) => void = () => {};
+    mockedApi.fetchInventoryItems.mockImplementation(
+      () =>
+        new Promise<InventoryItem[]>((resolve) => {
+          resolveItems = resolve;
+        }),
+    );
+
+    render(<InventoryListScreen />);
+
+    expect(screen.getByTestId('inventory-list-skeleton')).toBeTruthy();
+    expect(screen.queryByText('Kho đồ trống')).toBeNull();
+
+    await act(async () => {
+      resolveItems([...sampleItems]);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('inventory-list-skeleton')).toBeNull();
+    });
+    expect(screen.getByText('Bàn học gấp gọn')).toBeTruthy();
+  });
+
+  test('lọc danh sách theo tab trạng thái', async () => {
+    render(<InventoryListScreen />);
+    await screen.findByText('Bàn học gấp gọn');
+
+    fireEvent.press(screen.getByTestId('inventory-filter-KHA_DUNG'));
+    expect(screen.getByText('Bàn học gấp gọn')).toBeTruthy();
+    expect(screen.queryByText('Đèn bàn học LED')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('inventory-filter-DANG_GIU'));
+    expect(screen.getByText('Đèn bàn học LED')).toBeTruthy();
+    expect(screen.queryByText('Bàn học gấp gọn')).toBeNull();
+  });
+
   test('navigates to edit form when item is KHA_DUNG and has 0 listings', async () => {
     render(<InventoryListScreen />);
 
@@ -210,14 +257,22 @@ describe('Screen: InventoryListScreen', () => {
     });
   });
 
-  test('disables edit and delete buttons when item is not KHA_DUNG or linked to listing', async () => {
+  test('khóa sửa/xóa khi đồ vật không KHA_DUNG hoặc đang gắn tin đăng', async () => {
     render(<InventoryListScreen />);
 
     const editBtn = await screen.findByTestId('edit-item-item-2');
     const deleteBtn = screen.getByTestId('delete-item-item-2');
 
-    expect(editBtn.props.accessibilityState.disabled).toBe(true);
-    expect(deleteBtn.props.accessibilityState.disabled).toBe(true);
+    // F-26: nút vẫn bấm được để hiện lý do khóa, nên không khai báo
+    // `accessibilityState.disabled` (TalkBack sẽ chặn kích hoạt) — thay bằng hint.
+    expect(editBtn.props.accessibilityState?.disabled).toBeUndefined();
+    expect(deleteBtn.props.accessibilityState?.disabled).toBeUndefined();
+    expect(editBtn.props.accessibilityHint).toBe(
+      'Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.',
+    );
+    expect(deleteBtn.props.accessibilityHint).toBe(
+      'Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.',
+    );
 
     fireEvent.press(editBtn);
     // Should not navigate
@@ -432,6 +487,54 @@ describe('Screen: InventoryFormScreen (Add & Edit)', () => {
     const removeBtn = screen.getByTestId('remove-image-0');
     fireEvent.press(removeBtn);
     expect(screen.getByText('Ảnh thực tế (1/5)')).toBeTruthy();
+  });
+
+  test('F-22: ảnh thumbnail lỗi hiện ô "Thử lại" thay vì để trống ô ảnh', async () => {
+    mockRouteParams.mode = 'edit';
+    mockRouteParams.id = 'item-1';
+    mockRouteParams.item = sampleItems[0];
+
+    render(<InventoryFormScreen />);
+
+    fireEvent(await screen.findByTestId('image-thumb-0'), 'error');
+    expect(screen.getByTestId('image-thumb-error-0')).toBeTruthy();
+    // Khung ảnh vẫn giữ nguyên kích thước nên bố cục không nhảy.
+    expect(screen.getByTestId('image-thumb-wrapper-0')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('image-thumb-error-0'));
+    expect(screen.queryByTestId('image-thumb-error-0')).toBeNull();
+    expect(screen.getByTestId('image-thumb-0')).toBeTruthy();
+  });
+
+  test('F-15: đổi 1 ảnh cũ sang 1 ảnh mới (số ảnh không đổi) vẫn chặn rời form', async () => {
+    mockRouteParams.mode = 'edit';
+    mockRouteParams.id = 'item-1';
+    mockRouteParams.item = sampleItems[0]; // 2 ảnh
+
+    const { unmount } = render(<InventoryFormScreen />);
+
+    const guard = () => mockNavigationListeners.beforeRemove?.at(-1);
+    const buildEvent = () => ({
+      data: { action: { type: 'GO_BACK' } },
+      preventDefault: jest.fn(),
+    });
+
+    // Chưa sửa gì → không chặn.
+    const cleanEvent = buildEvent();
+    act(() => guard()?.(cleanEvent));
+    expect(cleanEvent.preventDefault).not.toHaveBeenCalled();
+
+    // Xóa 1 ảnh rồi thêm 1 ảnh khác: số ảnh vẫn là 2.
+    fireEvent.press(screen.getByTestId('remove-image-0'));
+    fireEvent.changeText(screen.getByTestId('input-image-url'), 'https://example.com/new.jpg');
+    fireEvent.press(screen.getByTestId('add-image-url-button'));
+    expect(screen.getByText('Ảnh thực tế (2/5)')).toBeTruthy();
+
+    const dirtyEvent = buildEvent();
+    act(() => guard()?.(dirtyEvent));
+    expect(dirtyEvent.preventDefault).toHaveBeenCalled();
+
+    unmount();
   });
 
   test('submits create form successfully and navigates back', async () => {
