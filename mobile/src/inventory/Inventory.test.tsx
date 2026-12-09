@@ -19,6 +19,9 @@ const mockRouteParams: Record<string, any> = {};
 /* F-15: `beforeRemove` chỉ là listener nên phải giữ lại callback để kiểm tra
    luồng dirty-guard, không thể quan sát qua UI. */
 const mockNavigationListeners: Record<string, Array<(event: any) => void>> = {};
+/* F-09: `useFocusEffect` giả lập phải trả cleanup thật để kiểm tra Toast tự xoá
+   khi rời màn hình. */
+const mockFocusCleanups: Array<() => void> = [];
 
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native') as any;
@@ -39,7 +42,10 @@ jest.mock('@react-navigation/native', () => {
     useFocusEffect: (cb: any) => {
       const React = require('react');
       React.useEffect(() => {
-        cb();
+        const cleanup = cb();
+        if (typeof cleanup === 'function') {
+          mockFocusCleanups.push(cleanup as () => void);
+        }
       }, [cb]);
     },
   };
@@ -106,6 +112,7 @@ beforeEach(() => {
   for (const key of Object.keys(mockNavigationListeners)) {
     delete mockNavigationListeners[key];
   }
+  mockFocusCleanups.length = 0;
 
   useSession.setState({
     token: 'test-token',
@@ -307,6 +314,40 @@ describe('Screen: InventoryListScreen', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('inventory-toast')).toBeNull();
     });
+  });
+
+  test('Toast khoá tự tắt sau thời lượng mặc định (lỗi #9)', async () => {
+    jest.useFakeTimers();
+    try {
+      render(<InventoryListScreen />);
+
+      const editBtn = await screen.findByTestId('edit-item-item-2');
+      fireEvent.press(editBtn);
+      expect(await screen.findByTestId('inventory-toast')).toBeTruthy();
+
+      // Không cần người dùng đóng: Toast tự hết sau 3400ms.
+      await act(async () => {
+        jest.advanceTimersByTime(3400);
+      });
+
+      expect(screen.queryByTestId('inventory-toast')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('rời màn hình thì Toast khoá bị dọn ngay (lỗi #9)', async () => {
+    render(<InventoryListScreen />);
+
+    const editBtn = await screen.findByTestId('edit-item-item-2');
+    fireEvent.press(editBtn);
+    expect(await screen.findByTestId('inventory-toast')).toBeTruthy();
+
+    await act(async () => {
+      for (const cleanup of mockFocusCleanups) cleanup();
+    });
+
+    expect(screen.queryByTestId('inventory-toast')).toBeNull();
   });
 
   test('prompts confirmation on delete and calls deleteItem on confirm', async () => {

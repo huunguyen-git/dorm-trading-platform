@@ -527,6 +527,65 @@ describe('FormField', () => {
     expect(screen.getByTestId('note-field-message')).toBeTruthy();
     expect(screen.getByText('Bắt buộc nhập.')).toBeTruthy();
   });
+
+  test('F-30: bộ đếm ký tự ghim mép phải kể cả khi không có helper, và nhường cảnh báo cho lỗi', () => {
+    const { rerender } = render(
+      <FormField
+        testID="note-field"
+        label="Ghi chú"
+        value="abc"
+        maxLength={200}
+        showCounter
+        onChangeText={jest.fn()}
+      />,
+    );
+
+    const counter = screen.getByTestId('note-field-counter');
+    expect(counter).toHaveTextContent('3/200');
+    // Chỉ có 1 node con trong `messageRow` (space-between) → phải tự ghim phải.
+    expect(StyleSheet.flatten(counter.props.style)).toEqual(
+      expect.objectContaining({ marginLeft: 'auto' }),
+    );
+    // 3/200 còn xa giới hạn → chưa cảnh báo.
+    expect(StyleSheet.flatten(counter.props.style).color).not.toBe(
+      semantic.color.warning,
+    );
+
+    // Gần giới hạn → đổi màu cảnh báo.
+    rerender(
+      <FormField
+        testID="note-field"
+        label="Ghi chú"
+        value={'x'.repeat(190)}
+        maxLength={200}
+        showCounter
+        onChangeText={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('note-field-counter')).toHaveTextContent('190/200');
+    expect(StyleSheet.flatten(screen.getByTestId('note-field-counter').props.style).color).toBe(
+      semantic.color.warning,
+    );
+
+    // Có lỗi → bộ đếm vẫn hiện nhưng nhường cảnh báo cho dòng lỗi (không 2 màu warning).
+    rerender(
+      <FormField
+        testID="note-field"
+        label="Ghi chú"
+        value={'x'.repeat(190)}
+        maxLength={200}
+        showCounter
+        error="Ghi chú quá dài."
+        onChangeText={jest.fn()}
+      />,
+    );
+    const counterWithError = screen.getByTestId('note-field-counter');
+    expect(counterWithError).toHaveTextContent('190/200');
+    expect(screen.getByText('Ghi chú quá dài.')).toBeTruthy();
+    expect(StyleSheet.flatten(counterWithError.props.style).color).not.toBe(
+      semantic.color.warning,
+    );
+  });
 });
 
 describe('EmptyState, QuotaMeter, ToggleControl, StatusIndicator, LayoutPrimitives', () => {

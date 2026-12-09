@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, RefreshControl } from 'react-native';
+import { Alert, RefreshControl, ScrollView } from 'react-native';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { RestrictedAccountError } from '../api/client';
@@ -21,7 +21,9 @@ import type {
 import CreateListingScreen from '../screens/CreateListingScreen';
 import EditListingScreen from '../screens/EditListingScreen';
 import MyListingsScreen from '../screens/MyListingsScreen';
-import InventoryPickerSection from '../components/InventoryPickerSection';
+import InventoryPickerSection, {
+  type InventoryPickerMode,
+} from '../components/InventoryPickerSection';
 
 jest.setTimeout(15000);
 
@@ -81,6 +83,27 @@ function emitBeforeRemoveEvent(actionType: string = 'GO_BACK') {
     }
   });
   return { prevented, event };
+}
+
+/**
+ * Bắn sự kiện `layout` lên phần tử host thứ `nth` (tính từ node đang xét đi lên)
+ * có gắn `onLayout` — dùng để mô phỏng toạ độ cuộn của form (lỗi #15).
+ */
+function fireLayoutOnAncestor(testID: string, y: number, nth = 0) {
+  let node = screen.getByTestId(testID).parent;
+  let found = 0;
+  while (node) {
+    // Chỉ xét host element (`View` thật) — bỏ qua node composite để đếm không lệch.
+    if (typeof node.type === 'string' && typeof node.props?.onLayout === 'function') {
+      if (found === nth) {
+        fireEvent(node, 'layout', { nativeEvent: { layout: { y } } });
+        return;
+      }
+      found += 1;
+    }
+    node = node.parent;
+  }
+  throw new Error(`Không tìm thấy View onLayout thứ ${nth} bọc ${testID}`);
 }
 
 jest.mock('@react-navigation/native', () => {
@@ -1889,5 +1912,120 @@ describe('UC-18 & FR-13: MyListingsScreen', () => {
     // Selecting 2nd item completes the Đồ vật step
     fireEvent.press(screen.getByTestId('inventory-picker-item-item-2'));
     expect(screen.getByText('1/4 mục')).toBeTruthy();
+  });
+});
+
+describe('Hồi quy: cuộn tới ô lỗi đầu tiên, tự chuyển Combo, tab Đã kết thúc', () => {
+  test('lỗi #15: cuộn tới đúng ô lỗi đầu tiên thay vì luôn nhảy về đầu trang', async () => {
+    const scrollSpy = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    try {
+      render(<CreateListingScreen />);
+      // Chọn sẵn 1 món để `itemIds` không còn là lỗi đầu tiên → tiêu đề đứng đầu.
+      fireEvent.press(await screen.findByTestId('inventory-picker-item-item-1'));
+      expect(screen.getByTestId('inventory-selection-summary')).toHaveTextContent(
+        /Đã chọn 1 món/,
+      );
+
+      // Mô phỏng toạ độ đo được: section "Thông tin chi tiết" ở y=900, tiêu đề ở y=40.
+      fireLayoutOnAncestor('listing-title-input', 900, 1); // section details
+      fireLayoutOnAncestor('listing-title-input', 40, 0); // wrapper tiêu đề
+
+      scrollSpy.mockClear();
+      fireEvent.press(screen.getByTestId('submit-publish-listing'));
+
+      await waitFor(() => {
+        expect(scrollSpy).toHaveBeenCalledWith({ y: 900 + 40 - 12, animated: true });
+      });
+    } finally {
+      scrollSpy.mockRestore();
+    }
+  });
+
+  test('lỗi #15: chưa đo được layout thì lùi về cuộn đầu trang', async () => {
+    const scrollSpy = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    try {
+      render(<CreateListingScreen />);
+      fireEvent.press(await screen.findByTestId('inventory-picker-item-item-1'));
+
+      scrollSpy.mockClear();
+      fireEvent.press(screen.getByTestId('submit-publish-listing'));
+
+      await waitFor(() => {
+        expect(scrollSpy).toHaveBeenCalledWith({ y: 0, animated: true });
+      });
+    } finally {
+      scrollSpy.mockRestore();
+    }
+  });
+
+  test('lỗi #13: chọn món thứ hai khi đang ở Tin đơn thì tự chuyển sang Combo và giữ cả hai', async () => {
+    function Harness() {
+      const [ids, setIds] = React.useState<string[]>([]);
+      const [mode, setMode] = React.useState<InventoryPickerMode>('single');
+      return (
+        <InventoryPickerSection
+          selectedItemIds={ids}
+          onChangeSelectedItemIds={setIds}
+          mode={mode}
+          onChangeMode={setMode}
+          onNavigateToInventoryCreate={jest.fn()}
+        />
+      );
+    }
+
+    render(<Harness />);
+    await screen.findByTestId('inventory-picker-item-item-1');
+
+    fireEvent.press(screen.getByTestId('inventory-picker-item-item-1'));
+    expect(screen.getByTestId('inventory-selection-summary')).toHaveTextContent(
+      'Đã chọn 1 món · Tin đơn',
+    );
+
+    // Bấm món thứ hai: không được thay thế món đầu, mà chuyển sang Combo.
+    fireEvent.press(screen.getByTestId('inventory-picker-item-item-2'));
+    expect(screen.getByTestId('inventory-selection-summary')).toHaveTextContent(
+      'Đã chọn 2 món · Combo',
+    );
+    expect(screen.getByTestId('listing-mode-combo').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('inventory-picker-item-item-1').props.accessibilityState.checked).toBe(
+      true,
+    );
+    expect(screen.getByTestId('inventory-picker-item-item-2').props.accessibilityState.checked).toBe(
+      true,
+    );
+  });
+
+  test('lỗi #24: tab "Đã kết thúc" gọi API với KET_THUC và không cảnh báo đồ vật không khả dụng', async () => {
+    const finished = makeListingSummary({
+      id: 'tin-done',
+      title: 'Tủ lạnh đã bán',
+      status: 'KET_THUC',
+      hasUnavailableItems: true,
+    });
+    mockedSellerApi.fetchMyListings.mockResolvedValue({
+      items: [finished],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      quota: sampleQuota,
+    });
+
+    render(<MyListingsScreen />);
+    await screen.findByTestId('my-listing-card-tin-done');
+
+    fireEvent.press(screen.getByTestId('filter-status-KET_THUC'));
+
+    await waitFor(() => {
+      expect(mockedSellerApi.fetchMyListings).toHaveBeenLastCalledWith({
+        status: 'KET_THUC',
+        page: 0,
+        size: 20,
+      });
+    });
+
+    expect(screen.getByTestId('my-listing-status-tin-done')).toHaveTextContent('Đã kết thúc');
+    // Tin đã kết thúc thì cảnh báo "đồ vật đang được giữ ở tin khác" là vô nghĩa.
+    expect(screen.queryByTestId('unavailable-items-tin-done')).toBeNull();
   });
 });
