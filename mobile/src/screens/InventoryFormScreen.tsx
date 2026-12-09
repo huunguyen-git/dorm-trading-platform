@@ -1,8 +1,9 @@
-import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -51,10 +52,14 @@ function ConditionInput({
   value,
   onChangeText,
   editable,
+  onFocus,
+  onBlur,
 }: {
   value: string;
   onChangeText: (next: string) => void;
   editable: boolean;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
   const [focused, setFocused] = useState(false);
   return (
@@ -65,8 +70,14 @@ function ConditionInput({
       placeholderTextColor={semantic.color.textSecondary}
       multiline
       numberOfLines={4}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={() => {
+        setFocused(true);
+        onFocus?.();
+      }}
+      onBlur={() => {
+        setFocused(false);
+        onBlur?.();
+      }}
       style={[
         ui.field,
         styles.textArea,
@@ -85,10 +96,14 @@ function ImageUrlInput({
   value,
   onChangeText,
   editable,
+  onFocus,
+  onBlur,
 }: {
   value: string;
   onChangeText: (next: string) => void;
   editable: boolean;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
   const [focused, setFocused] = useState(false);
   return (
@@ -99,8 +114,14 @@ function ImageUrlInput({
       placeholderTextColor={semantic.color.textSecondary}
       autoCapitalize="none"
       autoCorrect={false}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={() => {
+        setFocused(true);
+        onFocus?.();
+      }}
+      onBlur={() => {
+        setFocused(false);
+        onBlur?.();
+      }}
       style={[
         ui.field,
         styles.imageInput,
@@ -191,6 +212,15 @@ export default function InventoryFormScreen() {
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const pickerInFlightRef = useRef(false);
   const leavingRef = useRef(false);
+  /* F-21: đồng bộ pattern edge-to-edge của `ListingFormContent` — đo vị trí khung
+     trong cửa sổ thay vì hardcode 88, và bỏ đệm `insets.bottom` khi bàn phím mở. */
+  const shellRef = useRef<ComponentRef<typeof KeyboardAvoidingView> | null>(null);
+  const [windowTopOffset, setWindowTopOffset] = useState(0);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const scrollOffsetRef = useRef(0);
+  const realignFrameRef = useRef<number | null>(null);
+  const realignShortRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const realignLongRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [ten, setTen] = useState(existingItem?.ten || '');
   const [tinhTrang, setTinhTrang] = useState(existingItem?.tinhTrang || '');
   const [hinhAnh, setHinhAnh] = useState<string[]>(existingItem?.hinhAnh || []);
@@ -206,10 +236,13 @@ export default function InventoryFormScreen() {
   const initialTen = existingItem?.ten || '';
   const initialTinhTrang = existingItem?.tinhTrang || '';
   const initialImages = existingItem?.hinhAnh || [];
+  /* F-15: so nội dung ảnh, không so độ dài — xóa 1 ảnh cũ + thêm 1 ảnh mới vẫn là
+     thay đổi. `newImageUrl` đã gõ nhưng chưa bấm Thêm cũng tính là dirty. */
   const isDirty =
     ten.trim() !== initialTen.trim() ||
     tinhTrang.trim() !== initialTinhTrang.trim() ||
-    hinhAnh.length !== initialImages.length;
+    hinhAnh.join('|') !== initialImages.join('|') ||
+    Boolean(newImageUrl.trim());
 
   /** Hủy chỉ rời màn hình; xác nhận dirty do listener `beforeRemove` lo (lỗi #9). */
   const requestClose = () => {
@@ -397,9 +430,84 @@ export default function InventoryFormScreen() {
   const isDisabled = busy || uploadingImage || isBlocked;
   const canAddMoreImages = !isDisabled && hinhAnh.length < MAX_LISTING_IMAGES;
 
+  const measureWindowTopOffset = useCallback(() => {
+    /* `KeyboardAvoidingView` bọc một `View` thật; typings không khai báo
+       `measureInWindow` trên instance nên phải ép kiểu để đo được vị trí. */
+    const shell = shellRef.current as unknown as ComponentRef<typeof View> | null;
+    shell?.measureInWindow((_x: number, y: number) => {
+      setWindowTopOffset((previous) => (Math.abs(previous - y) < 0.5 ? previous : y));
+    });
+  }, []);
+
+  /* F-21: Android chỉ cuộn "vừa đủ lọt" ô nhập, không trừ thanh nút nằm dưới khung
+     cuộn nên đáy ô nhập bị che. Đo trực tiếp ô đang focus và đáy khung cuộn. */
+  const realignFocusedInput = useCallback((animated: boolean) => {
+    const focusedInput = TextInput.State.currentlyFocusedInput();
+    const scroller = scrollViewRef.current;
+    if (!focusedInput || !scroller) return;
+    scroller.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
+      const viewportBottom = sy + sh;
+      focusedInput.measureInWindow((_fx: number, fy: number, _fw: number, fh: number) => {
+        const deficit = fy + fh + primitive.space[3] - viewportBottom;
+        if (deficit <= 0) return;
+        scroller.scrollTo({ y: scrollOffsetRef.current + deficit, animated });
+      });
+    });
+  }, []);
+
+  const clearRealignTimers = useCallback(() => {
+    if (realignFrameRef.current !== null) {
+      cancelAnimationFrame(realignFrameRef.current);
+      realignFrameRef.current = null;
+    }
+    if (realignShortRef.current !== null) {
+      clearTimeout(realignShortRef.current);
+      realignShortRef.current = null;
+    }
+    if (realignLongRef.current !== null) {
+      clearTimeout(realignLongRef.current);
+      realignLongRef.current = null;
+    }
+  }, []);
+
+  /* Android co giãn cửa sổ sau khi bàn phím đã hiện → đo lại vài nhịp. */
+  const scheduleRealign = useCallback(() => {
+    clearRealignTimers();
+    realignFrameRef.current = requestAnimationFrame(() => realignFocusedInput(false));
+    realignShortRef.current = setTimeout(() => realignFocusedInput(false), 120);
+    realignLongRef.current = setTimeout(() => realignFocusedInput(false), 360);
+  }, [clearRealignTimers, realignFocusedInput]);
+
+  const handleInputFocus = useCallback(() => {
+    clearRealignTimers();
+    requestAnimationFrame(() => realignFocusedInput(true));
+  }, [clearRealignTimers, realignFocusedInput]);
+
+  useEffect(() => () => clearRealignTimers(), [clearRealignTimers]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSubscription = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+      measureWindowTopOffset();
+      scheduleRealign();
+    });
+    const hideSubscription = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [measureWindowTopOffset, scheduleRealign]);
+
   // Chặn Back/Hủy khi form đã dirty, dùng chung một flow xác nhận (lỗi #9).
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      /* F-14: `RESET` là luồng cưỡng bức (hết phiên / khóa tài khoản) — chặn lại sẽ
+         treo dialog "Bỏ thay đổi?" giữa lúc đang bị đưa về Login. */
+      if (event.data.action.type === 'RESET') return;
       if (leavingRef.current || !isDirty || busy) return;
       event.preventDefault();
       Alert.alert(
@@ -424,19 +532,27 @@ export default function InventoryFormScreen() {
 
   return (
     <KeyboardAvoidingView
+      ref={shellRef}
+      onLayout={measureWindowTopOffset}
       style={styles.screen}
       /* Lỗi #2: trước đây `enabled={Platform.OS === 'ios'}` làm KAV vô hiệu trên
          Android. Máy chạy edge-to-edge nên `adjustResize` không còn co cửa sổ
          (đã kiểm chứng bằng `dumpsys window`), vì vậy KAV phải bật cho cả Android
          và dùng `height` theo khuyến nghị của React Native. */
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      /* F-21: offset đo từ cửa sổ thay vì hardcode 88 — đổi header/máy vẫn đúng. */
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : windowTopOffset}
     >
       <ScrollView
         ref={scrollViewRef}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(event) => {
+          scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+        }}
+        onLayout={measureWindowTopOffset}
       >
         <View style={styles.leadStrip}>
           <Text style={styles.leadText}>
@@ -460,6 +576,7 @@ export default function InventoryFormScreen() {
             editable={!isDisabled}
             required
             hint="Tên ngắn gọn, rõ ràng của món đồ."
+            onFocus={handleInputFocus}
           />
 
           <View style={styles.fieldGroup}>
@@ -471,6 +588,7 @@ export default function InventoryFormScreen() {
               value={tinhTrang}
               onChangeText={setTinhTrang}
               editable={!isDisabled}
+              onFocus={handleInputFocus}
             />
             <Text style={styles.hintText}>
               Nêu rõ tình trạng hao mòn, khuyết điểm (nếu có) để tạo sự minh bạch.
@@ -497,7 +615,11 @@ export default function InventoryFormScreen() {
               contentContainerStyle={styles.thumbnailList}
             >
               {hinhAnh.map((imgUri, idx) => (
-                <View key={`${imgUri}-${idx}`} style={styles.thumbWrapper} testID={`image-thumb-${idx}`}>
+                <View
+                  key={`${imgUri}-${idx}`}
+                  style={styles.thumbWrapper}
+                  testID={`image-thumb-wrapper-${idx}`}
+                >
                   <InventoryThumb imgUri={imgUri} index={idx} token={token} />
                   {!isDisabled ? (
                     <Pressable
@@ -573,6 +695,7 @@ export default function InventoryFormScreen() {
                   value={newImageUrl}
                   onChangeText={setNewImageUrl}
                   editable={canAddMoreImages}
+                  onFocus={handleInputFocus}
                 />
                 <Action
                   variant="secondary"
@@ -589,11 +712,16 @@ export default function InventoryFormScreen() {
         </View>
       </ScrollView>
 
-      {/* Flush Bottom Actions */}
+      {/* Flush Bottom Actions — F-21: bàn phím mở thì thanh điều hướng hệ thống nằm
+          sau bàn phím nên bỏ phần đệm `insets.bottom`. */}
       <View
         style={[
           styles.footerBar,
-          { paddingBottom: Math.max(insets?.bottom ?? 0, primitive.space[3]) },
+          {
+            paddingBottom: keyboardVisible
+              ? primitive.space[3]
+              : Math.max(insets?.bottom ?? 0, primitive.space[3]),
+          },
         ]}
       >
         <Action
@@ -684,8 +812,8 @@ const styles = StyleSheet.create({
   },
   thumbWrapper: {
     position: 'relative',
-    width: 80,
-    height: 80,
+    width: THUMB_SIZE,
+    height: THUMB_SIZE,
     borderRadius: primitive.radius.md,
     overflow: 'hidden',
     backgroundColor: semantic.color.bgSubtle,
@@ -701,6 +829,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
     paddingHorizontal: primitive.space[1],
+    /* F-23: chừa chỗ cho nút `×` (22dp) + lề để nhãn lỗi không bị chồng khi bật cỡ chữ lớn. */
+    paddingTop: primitive.space[4],
     backgroundColor: semantic.color.bgSubtle,
   },
   thumbErrorText: {
@@ -726,8 +856,7 @@ const styles = StyleSheet.create({
     borderRadius: primitive.radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  emptyPhotoBox: {
+  },  emptyPhotoBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: primitive.space[2.5],
