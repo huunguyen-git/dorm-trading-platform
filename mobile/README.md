@@ -20,6 +20,11 @@ npm run android        # hoặc npm run ios (macOS Xcode Simulator)
 - **Android Studio Emulator chuẩn:** `http://10.0.2.2:8082/api/v1`.
 - **iOS Simulator (macOS):** `http://localhost:8082/api/v1`.
 
+Khi backend dev dùng HTTP (không TLS), plugin `plugins/withCleartextTraffic` chỉ bật
+`android:usesCleartextTraffic` nếu URL là `http://` và **không** phải CI, hoặc khi đặt
+`EXPO_ALLOW_CLEARTEXT=true`. APK release dựng bằng `.github/workflows/mobile-release.yml`
+luôn đặt `EXPO_ALLOW_CLEARTEXT=false` và kiểm tra manifest không còn cleartext (NFR-01).
+
 Xem hướng dẫn đầy đủ cho cả nhóm tại [`docs/huong-dan-trai-nghiem-mobile-ios-android.md`](../docs/huong-dan-trai-nghiem-mobile-ios-android.md).
 
 Kiểm tra đường mạng từ trong giả lập trước khi mở app:

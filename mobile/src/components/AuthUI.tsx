@@ -203,6 +203,7 @@ export function Field({
   onFocus,
   onBlur,
   accessibilityLabel,
+  required = false,
   ...props
 }: TextInputProps & {
   label: string;
@@ -210,6 +211,7 @@ export function Field({
   leadingIcon?: AppIconName;
   clearable?: boolean;
   inputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
+  required?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const isDisabled = props.editable === false;
@@ -229,7 +231,10 @@ export function Field({
 
   return (
     <View style={styles.fieldGroup}>
-      <Text style={[ui.label, isDisabled && styles.labelDisabled]}>{label}</Text>
+      <Text style={[ui.label, isDisabled && styles.labelDisabled]}>
+        {label}
+        {required ? <Text style={styles.requiredMark}> *</Text> : null}
+      </Text>
       <View
         style={[
           ui.fieldShell,
@@ -519,6 +524,10 @@ const styles = StyleSheet.create({
   },
   fieldGroup: {
     gap: primitive.space[1.5],
+  },
+  requiredMark: {
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.bold,
   },
   fieldShellRow: {
     flexDirection: 'row',

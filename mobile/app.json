@@ -19,7 +19,8 @@
           "photosPermission": "Ứng dụng cần quyền truy cập thư viện ảnh để chọn ảnh cho tin đăng.",
           "cameraPermission": "Ứng dụng cần quyền truy cập camera để chụp ảnh sản phẩm cho tin đăng."
         }
-      ]
+      ],
+      "./plugins/withCleartextTraffic"
     ],
     "ios": { "supportsTablet": true },
     "android": {

@@ -192,6 +192,7 @@ jobs:
         env:
           CI: "true"
           EXPO_PUBLIC_API_URL: ${{ steps.meta.outputs.api_url }}
+          EXPO_ALLOW_CLEARTEXT: "false"
           ANDROID_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
         run: |
           set -euo pipefail
@@ -206,6 +207,17 @@ jobs:
           JS
 
           npx expo prebuild --platform android --clean --no-install
+
+      - name: Assert release manifest forbids cleartext traffic (NFR-01)
+        working-directory: mobile/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rq 'usesCleartextTraffic="true"' app/src/main/AndroidManifest.xml; then
+            echo "::error::Release manifest enables cleartext HTTP (NFR-01 violation). Check withCleartextTraffic plugin and EXPO_ALLOW_CLEARTEXT."
+            exit 1
+          fi
+          echo "OK: release manifest has no android:usesCleartextTraffic=true"
 
       - name: Build and sign Android release APK
         working-directory: mobile/android

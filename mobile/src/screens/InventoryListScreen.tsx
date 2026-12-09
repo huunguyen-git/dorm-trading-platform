@@ -1,4 +1,4 @@
-import { useCallback, useContext, useState } from 'react';
+import { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -23,9 +23,14 @@ import {
   HairlineDivider,
   Icon,
   InlineBanner,
+  SkeletonBox,
   StatusIndicator,
+  Toast,
+  UnderlineTabs,
   type BottomNavTab,
   type StatusTone,
+  type ToastTone,
+  type UnderlineTabItem,
 } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
 
@@ -42,6 +47,8 @@ function getItemStatusPresentation(status: InventoryItemStatus): {
   return { label: 'Khả dụng', tone: 'success' };
 }
 
+type StatusFilter = 'ALL' | InventoryItemStatus;
+
 export default function InventoryListScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -51,16 +58,63 @@ export default function InventoryListScreen() {
   const { items, loading, error, loadItems, deleteItem, clearError } = useInventory();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string>('');
+  /**
+   * Lý do không thao tác được. Lỗi #1 bỏ Alert; lỗi #9 đổi từ banner tĩnh sang Toast tự tắt.
+   * `seq` để chạm cùng một lý do hai lần vẫn reset được bộ đếm tự tắt.
+   */
+  const [notice, setNotice] = useState<{ message: string; tone: ToastTone; seq: number } | null>(
+    null,
+  );
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const hasLoadedOnce = useRef(false);
 
   const canCreate = Boolean(token) && !(user && !user.roles.includes('MEMBER'));
   const readyCount = items.filter((entry) => entry.trangThai === 'KHA_DUNG').length;
+  const onHoldCount = items.filter((entry) => entry.trangThai === 'DANG_GIU').length;
+  const handedOverCount = items.filter((entry) => entry.trangThai === 'DA_CHUYEN_GIAO').length;
   const linkedCount = items.filter((entry) => entry.linkedListingCount > 0).length;
+
+  const filteredItems = useMemo(
+    () =>
+      statusFilter === 'ALL'
+        ? items
+        : items.filter((entry) => entry.trangThai === statusFilter),
+    [items, statusFilter],
+  );
+
+  const statusTabs = useMemo<UnderlineTabItem<StatusFilter>[]>(
+    () => [
+      { value: 'ALL', label: 'Tất cả', count: items.length, testID: 'inventory-filter-ALL' },
+      { value: 'KHA_DUNG', label: 'Khả dụng', count: readyCount, testID: 'inventory-filter-KHA_DUNG' },
+      { value: 'DANG_GIU', label: 'Đang giữ', count: onHoldCount, testID: 'inventory-filter-DANG_GIU' },
+      {
+        value: 'DA_CHUYEN_GIAO',
+        label: 'Đã chuyển giao',
+        count: handedOverCount,
+        testID: 'inventory-filter-DA_CHUYEN_GIAO',
+      },
+    ],
+    [handedOverCount, items.length, onHoldCount, readyCount],
+  );
+
+  /* F-24: `useInventory` khởi tạo `loading: false, items: []` nên khung hình đầu
+     `loading` vẫn false → trước đây chớp ngay “Kho đồ trống”. Chỉ coi là đã tải xong
+     khi `loadItems` đã kết thúc (hoặc có lỗi), không chỉ dựa vào `loading`. */
+  const firstLoadPending = items.length === 0 && !error && (loading || !hasLoadedOnce.current);
 
   useFocusEffect(
     useCallback(() => {
       setActionError('');
+      // Lỗi #9: thông báo chỉ thuộc về lần bấm vừa rồi, rời màn hình là bỏ.
+      setNotice(null);
       clearError();
-      void loadItems().catch(() => {});
+      void loadItems()
+        .catch(() => {})
+        .finally(() => {
+          hasLoadedOnce.current = true;
+        });
+      /* F-24: rời màn hình phải dọn thông báo luôn, không đợi lần focus sau. */
+      return () => setNotice(null);
     }, [loadItems, clearError]),
   );
 
@@ -76,10 +130,7 @@ export default function InventoryListScreen() {
 
   const confirmDelete = (item: InventoryItem) => {
     setActionError('');
-    if (!item.canDelete || item.trangThai !== 'KHA_DUNG' || item.linkedListingCount > 0) {
-      setActionError('Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể xóa.');
-      return;
-    }
+    setNotice(null);
 
     Alert.alert(
       'Xác nhận xóa',
@@ -98,6 +149,7 @@ export default function InventoryListScreen() {
   const performDelete = async (id: string, version?: number) => {
     setDeletingId(id);
     setActionError('');
+    setNotice(null);
     try {
       await deleteItem(id, version);
     } catch (err: unknown) {
@@ -106,6 +158,16 @@ export default function InventoryListScreen() {
     } finally {
       setDeletingId(null);
     }
+  };
+
+  const notifyLocked = (reason: string) => {
+    // Lỗi #1: không chặn màn hình bằng Alert. Lỗi #9: Toast tự tắt thay vì banner nằm mãi.
+    setActionError('');
+    setNotice((prev) => ({
+      message: reason || 'Bạn không có quyền sửa hoặc xóa đồ vật này.',
+      tone: 'warning',
+      seq: (prev?.seq ?? 0) + 1,
+    }));
   };
 
   const handleBottomNav = (target: BottomNavTab) => {
@@ -149,18 +211,67 @@ export default function InventoryListScreen() {
       </View>
 
       {items.length > 0 ? (
-        <View style={styles.summaryStrip} testID="inventory-summary-strip">
-          <View style={styles.summaryTile}>
-            <Text style={styles.summaryValue}>{items.length}</Text>
-            <Text style={styles.summaryLabel}>Tổng món</Text>
+        <View style={styles.filterWrap}>
+          <View style={styles.summaryStrip} testID="inventory-summary-strip">
+            <Pressable
+              testID="inventory-summary-tile-all"
+              accessibilityRole="button"
+              accessibilityLabel={`Lọc tất cả ${items.length} đồ vật`}
+              accessibilityState={{ selected: statusFilter === 'ALL' }}
+              onPress={() => setStatusFilter('ALL')}
+              style={({ pressed }) => [
+                styles.summaryTile,
+                statusFilter === 'ALL' && styles.summaryTileActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.summaryValue}>{items.length}</Text>
+              <Text style={styles.summaryLabel}>Tổng món</Text>
+            </Pressable>
+            <Pressable
+              testID="inventory-summary-tile-ready"
+              accessibilityRole="button"
+              accessibilityLabel={`Lọc ${readyCount} đồ vật khả dụng`}
+              accessibilityState={{ selected: statusFilter === 'KHA_DUNG' }}
+              onPress={() => setStatusFilter('KHA_DUNG')}
+              style={({ pressed }) => [
+                styles.summaryTile,
+                statusFilter === 'KHA_DUNG' && styles.summaryTileActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.summaryValue, styles.summaryValueReady]}>{readyCount}</Text>
+              <Text style={styles.summaryLabel}>Sẵn sàng</Text>
+            </Pressable>
+            <Pressable
+              testID="inventory-summary-tile-linked"
+              accessibilityRole="button"
+              accessibilityLabel={`${linkedCount} đồ vật đang gắn tin`}
+              onPress={() => {
+                if (linkedCount === 0) return;
+                // Lỗi #9: thông tin ngắn cũng dùng Toast, không chiếm chỗ của danh sách.
+                setActionError('');
+                setNotice((prev) => ({
+                  message: `Có ${linkedCount} đồ vật đang gắn với tin đăng.`,
+                  tone: 'info',
+                  seq: (prev?.seq ?? 0) + 1,
+                }));
+              }}
+              style={({ pressed }) => [styles.summaryTile, pressed && styles.pressed]}
+            >
+              <Text style={styles.summaryValue}>{linkedCount}</Text>
+              <Text style={styles.summaryLabel}>Đang gắn tin</Text>
+            </Pressable>
           </View>
-          <View style={styles.summaryTile}>
-            <Text style={[styles.summaryValue, styles.summaryValueReady]}>{readyCount}</Text>
-            <Text style={styles.summaryLabel}>Sẵn sàng</Text>
-          </View>
-          <View style={styles.summaryTile}>
-            <Text style={styles.summaryValue}>{linkedCount}</Text>
-            <Text style={styles.summaryLabel}>Đang gắn tin</Text>
+
+          <View style={styles.filterTabsWrap}>
+            <UnderlineTabs
+              testID="inventory-status-filter"
+              items={statusTabs}
+              value={statusFilter}
+              onChange={setStatusFilter}
+              accessibilityLabel="Lọc kho đồ theo trạng thái"
+            />
           </View>
         </View>
       ) : null}
@@ -171,8 +282,22 @@ export default function InventoryListScreen() {
         </View>
       ) : null}
 
+      {firstLoadPending ? (
+        <View style={styles.skeletonWrap} testID="inventory-list-skeleton">
+          {[0, 1, 2, 3].map((row) => (
+            <View key={row} style={styles.skeletonRow}>
+              <SkeletonBox width={80} height={80} radius={primitive.radius.md} />
+              <View style={styles.skeletonTextCol}>
+                <SkeletonBox width="70%" height={16} />
+                <SkeletonBox width="90%" height={12} />
+                <SkeletonBox width="45%" height={12} />
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : (
       <FlatList
-        data={items}
+        data={filteredItems}
         keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl
@@ -189,23 +314,37 @@ export default function InventoryListScreen() {
         )}
         contentContainerStyle={[
           styles.listContent,
-          items.length === 0 && styles.listContentEmpty,
+          filteredItems.length === 0 && styles.listContentEmpty,
         ]}
         ListEmptyComponent={
           !loading ? (
-            <EmptyState
-              testID="inventory-empty-state"
-              icon="package"
-              title="Kho đồ trống"
-              subtitle="Bạn chưa có món đồ nào trong kho cá nhân. Hãy thêm đồ vật để sẵn sàng đăng tin thanh lý!"
-              primaryActionLabel={canCreate ? 'Thêm đồ vật ngay' : undefined}
-              onPrimaryAction={
-                canCreate
-                  ? () => navigation.navigate('InventoryForm', { mode: 'create' })
-                  : undefined
-              }
-              primaryActionTestID="empty-add-inventory-item-button"
-            />
+            statusFilter !== 'ALL' ? (
+              <EmptyState
+                testID="inventory-filter-empty-state"
+                icon="filter"
+                title={`Không có đồ vật ${getItemStatusPresentation(
+                  statusFilter as InventoryItemStatus,
+                ).label.toLowerCase()}`}
+                subtitle="Thử chọn trạng thái khác hoặc xem toàn bộ kho đồ của bạn."
+                primaryActionLabel="Xem tất cả"
+                onPrimaryAction={() => setStatusFilter('ALL')}
+                primaryActionTestID="inventory-filter-reset-button"
+              />
+            ) : (
+              <EmptyState
+                testID="inventory-empty-state"
+                icon="package"
+                title="Kho đồ trống"
+                subtitle="Bạn chưa có món đồ nào trong kho cá nhân. Hãy thêm đồ vật để sẵn sàng đăng tin thanh lý!"
+                primaryActionLabel={canCreate ? 'Thêm đồ vật ngay' : undefined}
+                onPrimaryAction={
+                  canCreate
+                    ? () => navigation.navigate('InventoryForm', { mode: 'create' })
+                    : undefined
+                }
+                primaryActionTestID="empty-add-inventory-item-button"
+              />
+            )
           ) : undefined
         }
         renderItem={({ item }) => {
@@ -215,6 +354,14 @@ export default function InventoryListScreen() {
             item.canDelete && item.trangThai === 'KHA_DUNG' && item.linkedListingCount === 0;
           const isDeleting = deletingId === item.id;
           const statusMeta = getItemStatusPresentation(item.trangThai);
+          const rowLockReason =
+            item.linkedListingCount > 0
+              ? 'Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.'
+              : item.trangThai === 'DANG_GIU'
+                ? 'Đồ vật đang được giữ chỗ trong giao dịch khác, không thể sửa hoặc xóa.'
+                : item.trangThai === 'DA_CHUYEN_GIAO'
+                  ? 'Đồ vật đã chuyển giao, không thể sửa hoặc xóa.'
+                  : 'Bạn không có quyền sửa hoặc xóa đồ vật này.';
 
           return (
             <View style={styles.itemSurface} testID={`inventory-item-${item.id}`}>
@@ -301,14 +448,12 @@ export default function InventoryListScreen() {
                   testID={`edit-item-${item.id}`}
                   accessibilityRole="button"
                   accessibilityLabel="Sửa"
-                  accessibilityState={{ disabled: !isEditable }}
-                  disabled={!isEditable}
-                  hitSlop={4}
+                  /* F-26: nút luôn bấm được (để hiện lý do khóa) nên không khai báo
+                     `accessibilityState.disabled` — TalkBack sẽ chặn kích hoạt. */
+                  accessibilityHint={isEditable ? undefined : rowLockReason}
                   onPress={() => {
                     if (!isEditable) {
-                      setActionError(
-                        'Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.',
-                      );
+                      notifyLocked(rowLockReason);
                       return;
                     }
                     navigation.navigate('InventoryForm', { mode: 'edit', id: item.id, item });
@@ -327,11 +472,14 @@ export default function InventoryListScreen() {
                   testID={`delete-item-${item.id}`}
                   accessibilityRole="button"
                   accessibilityLabel="Xóa"
-                  accessibilityState={{ disabled: !isDeletable || isDeleting, busy: isDeleting }}
-                  disabled={!isDeletable || isDeleting}
-                  hitSlop={4}
+                  accessibilityState={{ busy: isDeleting }}
+                  accessibilityHint={isDeletable ? undefined : rowLockReason}
                   onPress={() => {
-                    if (!isDeletable || isDeleting) return;
+                    if (isDeleting) return;
+                    if (!isDeletable) {
+                      notifyLocked(rowLockReason);
+                      return;
+                    }
                     confirmDelete(item);
                   }}
                   style={({ pressed }) => [
@@ -352,8 +500,24 @@ export default function InventoryListScreen() {
           );
         }}
       />
+      )}
 
       <BottomNavBar activeTab="InventoryList" onNavigate={handleBottomNav} />
+
+      {/* Lỗi #9: thông báo khóa nằm trên thanh điều hướng, tự tắt sau 3.4s. */}
+      <Toast
+        testID="inventory-toast"
+        visible={Boolean(notice)}
+        message={notice?.message ?? ''}
+        tone={notice?.tone ?? 'warning'}
+        triggerKey={notice?.seq ?? 0}
+        bottomOffset={
+          component.bottomNav.height +
+          Math.max(insets?.bottom ?? 0, primitive.space[2]) +
+          primitive.space[2]
+        }
+        onDismiss={() => setNotice(null)}
+      />
     </View>
   );
 }
@@ -411,6 +575,32 @@ const styles = StyleSheet.create({
     paddingVertical: primitive.space[3],
     borderBottomWidth: 1,
     borderBottomColor: semantic.color.borderHairline,
+  },
+  filterWrap: {
+    backgroundColor: semantic.color.bgSurface,
+    borderBottomWidth: 1,
+    borderBottomColor: semantic.color.borderHairline,
+  },
+  filterTabsWrap: {
+    paddingHorizontal: semantic.spacing.pageX,
+  },
+  summaryTileActive: {
+    borderWidth: 1,
+    borderColor: semantic.color.accentBorder,
+  },
+  skeletonWrap: {
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingTop: primitive.space[3],
+    gap: primitive.space[4],
+  },
+  skeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[3],
+  },
+  skeletonTextCol: {
+    flex: 1,
+    gap: primitive.space[2],
   },
   summaryTile: {
     flex: 1,
@@ -535,7 +725,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: primitive.space[2],
+    /* F-25: 12dp giữa Sửa/Xóa — trước đây 8dp cộng `hitSlop` 8dp làm 2 vùng chạm
+       chồng lấn, dễ bấm nhầm Xóa. */
+    gap: primitive.space[3],
     paddingLeft: semantic.spacing.pageX + 80 + primitive.space[3],
     paddingRight: semantic.spacing.pageX,
     paddingBottom: primitive.space[3],
@@ -544,7 +736,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: primitive.space[1.5],
-    minHeight: 34,
+    /* F-25: nâng lên 44dp cho đúng vùng chạm tối thiểu. */
+    minHeight: 44,
     paddingHorizontal: primitive.space[2.5],
     borderRadius: primitive.radius.md,
     backgroundColor: semantic.color.accentSoft,
@@ -557,8 +750,11 @@ const styles = StyleSheet.create({
   inlineActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: primitive.space[1.5],
-    minHeight: 34,
+    /* Lỗi #1: hai nút Sửa/Xóa phải dính sát nhau và đủ vùng chạm 44dp. */
+    minHeight: 44,
+    minWidth: 76,
     paddingHorizontal: primitive.space[2.5],
     borderRadius: primitive.radius.md,
     backgroundColor: semantic.color.bgSubtle,
