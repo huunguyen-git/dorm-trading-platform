@@ -97,7 +97,10 @@ export default function InventoryListScreen() {
     [handedOverCount, items.length, onHoldCount, readyCount],
   );
 
-  const firstLoadPending = loading && !hasLoadedOnce.current && items.length === 0;
+  /* F-24: `useInventory` khởi tạo `loading: false, items: []` nên khung hình đầu
+     `loading` vẫn false → trước đây chớp ngay “Kho đồ trống”. Chỉ coi là đã tải xong
+     khi `loadItems` đã kết thúc (hoặc có lỗi), không chỉ dựa vào `loading`. */
+  const firstLoadPending = items.length === 0 && !error && (loading || !hasLoadedOnce.current);
 
   useFocusEffect(
     useCallback(() => {
@@ -110,6 +113,8 @@ export default function InventoryListScreen() {
         .finally(() => {
           hasLoadedOnce.current = true;
         });
+      /* F-24: rời màn hình phải dọn thông báo luôn, không đợi lần focus sau. */
+      return () => setNotice(null);
     }, [loadItems, clearError]),
   );
 
@@ -126,10 +131,6 @@ export default function InventoryListScreen() {
   const confirmDelete = (item: InventoryItem) => {
     setActionError('');
     setNotice(null);
-    if (!item.canDelete || item.trangThai !== 'KHA_DUNG' || item.linkedListingCount > 0) {
-      setActionError('Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể xóa.');
-      return;
-    }
 
     Alert.alert(
       'Xác nhận xóa',
@@ -446,9 +447,9 @@ export default function InventoryListScreen() {
                   testID={`edit-item-${item.id}`}
                   accessibilityRole="button"
                   accessibilityLabel="Sửa"
-                  accessibilityState={{ disabled: !isEditable }}
+                  /* F-26: nút luôn bấm được (để hiện lý do khóa) nên không khai báo
+                     `accessibilityState.disabled` — TalkBack sẽ chặn kích hoạt. */
                   accessibilityHint={isEditable ? undefined : rowLockReason}
-                  hitSlop={8}
                   onPress={() => {
                     if (!isEditable) {
                       notifyLocked(rowLockReason);
@@ -470,9 +471,8 @@ export default function InventoryListScreen() {
                   testID={`delete-item-${item.id}`}
                   accessibilityRole="button"
                   accessibilityLabel="Xóa"
-                  accessibilityState={{ disabled: !isDeletable || isDeleting, busy: isDeleting }}
+                  accessibilityState={{ busy: isDeleting }}
                   accessibilityHint={isDeletable ? undefined : rowLockReason}
-                  hitSlop={8}
                   onPress={() => {
                     if (isDeleting) return;
                     if (!isDeletable) {
@@ -724,7 +724,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: primitive.space[2],
+    /* F-25: 12dp giữa Sửa/Xóa — trước đây 8dp cộng `hitSlop` 8dp làm 2 vùng chạm
+       chồng lấn, dễ bấm nhầm Xóa. */
+    gap: primitive.space[3],
     paddingLeft: semantic.spacing.pageX + 80 + primitive.space[3],
     paddingRight: semantic.spacing.pageX,
     paddingBottom: primitive.space[3],
@@ -733,7 +735,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: primitive.space[1.5],
-    minHeight: 34,
+    /* F-25: nâng lên 44dp cho đúng vùng chạm tối thiểu. */
+    minHeight: 44,
     paddingHorizontal: primitive.space[2.5],
     borderRadius: primitive.radius.md,
     backgroundColor: semantic.color.accentSoft,
