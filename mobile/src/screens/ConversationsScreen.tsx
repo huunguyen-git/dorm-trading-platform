@@ -1,22 +1,25 @@
 import {
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { Nav } from '../navigation';
+import { buildMediaImageSource } from '../api/client';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
 import { useConversationRefresh } from '../chat/useConversationRefresh';
 import type { ConversationSummary } from '../chat/types';
 import { Action, Notice, ui } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
+import { Icon } from '../components/ui';
 import { UserAvatar } from '../components/ui/UserAvatar';
-import { colors, radius, space, text } from '../theme';
+import { primitive, semantic } from '../theme';
 
 function formatConversationTime(iso?: string | null): string | null {
   if (!iso) {
@@ -73,103 +76,158 @@ export default function ConversationsScreen() {
     const counterpartyAvatar = isBuyerRole ? item.seller?.avatarUrl : item.buyer?.avatarUrl;
     const updatedTime = formatConversationTime(item.lastMessage?.createdAt ?? item.updatedAt);
 
+    const orderCue =
+      item.activeOrderStatus === 'YEU_CAU'
+        ? { label: 'Đã gửi yêu cầu giữ chỗ', tone: 'warning' as const }
+        : item.activeOrderStatus
+          ? { label: 'Đang giữ chỗ', tone: 'accent' as const }
+          : isBuyerRole && item.agreedPrice != null && item.listingStatus === 'CONG_KHAI'
+            ? { label: 'Sẵn sàng giữ chỗ →', tone: 'success' as const }
+            : null;
+
     return (
       <Pressable
         testID={`conversation-item-${item.id}`}
         accessibilityRole="button"
         accessibilityLabel={`Hội thoại với ${item.counterpartyName}`}
         onPress={() => navigation.navigate('Chat', { conversationId: item.id })}
-        style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}
+        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
       >
         <View style={styles.cardHeader}>
           <UserAvatar
-            size={36}
+            size={40}
             uri={counterpartyAvatar}
             name={item.counterpartyName}
           />
-          <Text style={styles.counterpartyName} numberOfLines={1}>
-            {item.counterpartyName}
-          </Text>
-          {updatedTime ? (
-            <Text style={styles.updatedTime} testID={`conversation-time-${item.id}`}>
-              {updatedTime}
-            </Text>
-          ) : null}
-        </View>
-
-        {roleLabel || isCounterpartyRestricted ? (
-          <View style={styles.metaBadgeRow}>
-            {roleLabel ? (
-              <View
-                testID={`conversation-role-${item.id}`}
-                style={[styles.badge, isBuyerRole ? styles.badgeBuyer : styles.badgeSeller]}
-              >
-                <Text style={isBuyerRole ? styles.badgeBuyerText : styles.badgeSellerText}>
-                  {roleLabel}
+          <View style={styles.headerTextCol}>
+            <View style={styles.headerTopRow}>
+              <Text style={styles.counterpartyName} numberOfLines={1}>
+                {item.counterpartyName}
+              </Text>
+              {updatedTime ? (
+                <Text style={styles.updatedTime} testID={`conversation-time-${item.id}`}>
+                  {updatedTime}
                 </Text>
-              </View>
-            ) : null}
-            {isCounterpartyRestricted ? (
-              <View style={[styles.badge, styles.badgeDanger]}>
-                <Text style={styles.badgeDangerText}>Tài khoản hạn chế</Text>
+              ) : null}
+            </View>
+            {roleLabel || isCounterpartyRestricted ? (
+              <View style={styles.metaBadgeRow}>
+                {roleLabel ? (
+                  <View
+                    testID={`conversation-role-${item.id}`}
+                    style={[styles.badge, isBuyerRole ? styles.badgeBuyer : styles.badgeSeller]}
+                  >
+                    <Text style={isBuyerRole ? styles.badgeBuyerText : styles.badgeSellerText}>
+                      {roleLabel}
+                    </Text>
+                  </View>
+                ) : null}
+                {isCounterpartyRestricted ? (
+                  <View style={[styles.badge, styles.badgeDanger]}>
+                    <Text style={styles.badgeDangerText}>Tài khoản hạn chế</Text>
+                  </View>
+                ) : null}
               </View>
             ) : null}
           </View>
-        ) : null}
-
-        <Text
-          style={[styles.listingTitle, isListingRemoved && { fontStyle: 'italic', color: colors.muted }]}
-          numberOfLines={1}
-        >
-          {isListingRemoved ? 'Tin đăng đã bị gỡ' : listingTitle}
-        </Text>
-
-        <View style={styles.priceRow}>
-          {item.agreedPrice != null ? (
-            <View style={[styles.badge, styles.badgeSuccess]}>
-              <Text style={styles.badgeSuccessText}>
-                Giá thỏa thuận: {item.agreedPrice.toLocaleString('vi-VN')} ₫
-              </Text>
-            </View>
-          ) : null}
-          {item.pendingOfferPrice != null ? (
-            <View style={[styles.badge, styles.badgePending]}>
-              <Text style={styles.badgePendingText}>
-                Đề nghị đang chờ: {item.pendingOfferPrice.toLocaleString('vi-VN')} ₫
-              </Text>
-            </View>
-          ) : null}
-          {item.agreedPrice == null && item.pendingOfferPrice == null ? (
-            isFree && !isListingRemoved ? (
-              <View style={[styles.badge, styles.badgeNeutral]}>
-                <Text style={styles.badgeNeutralText}>Cho tặng miễn phí (0 ₫)</Text>
-              </View>
-            ) : item.listingPrice != null ? (
-              <Text style={styles.listingPriceText}>
-                Giá niêm yết: {item.listingPrice.toLocaleString('vi-VN')} ₫
-              </Text>
-            ) : null
-          ) : null}
         </View>
 
-        <Text style={styles.lastMessage} numberOfLines={2}>
-          {lastMessagePreview}
-        </Text>
+        <View style={styles.listingRow}>
+          {item.listingThumbnailUrl ? (
+            <Image
+              source={buildMediaImageSource(item.listingThumbnailUrl)}
+              style={styles.listingThumb}
+              resizeMode="cover"
+              accessibilityLabel={listingTitle}
+            />
+          ) : null}
+          <View style={styles.listingBody}>
+            <Text
+              style={[
+                styles.listingTitle,
+                isListingRemoved && styles.listingTitleRemoved,
+              ]}
+              numberOfLines={1}
+            >
+              {isListingRemoved ? 'Tin đăng đã bị gỡ' : listingTitle}
+            </Text>
+
+            <View style={styles.priceRow}>
+              {item.agreedPrice != null ? (
+                <View style={[styles.badge, styles.badgeSuccess]}>
+                  <Text style={styles.badgeSuccessText}>
+                    Giá thỏa thuận: {item.agreedPrice.toLocaleString('vi-VN')} ₫
+                  </Text>
+                </View>
+              ) : null}
+              {item.pendingOfferPrice != null ? (
+                <View style={[styles.badge, styles.badgePending]}>
+                  <Text style={styles.badgePendingText}>
+                    Đề nghị đang chờ: {item.pendingOfferPrice.toLocaleString('vi-VN')} ₫
+                  </Text>
+                </View>
+              ) : null}
+              {item.agreedPrice == null && item.pendingOfferPrice == null ? (
+                isFree && !isListingRemoved ? (
+                  <View style={[styles.badge, styles.badgeNeutral]}>
+                    <Text style={styles.badgeNeutralText}>Cho tặng miễn phí (0 ₫)</Text>
+                  </View>
+                ) : item.listingPrice != null ? (
+                  <Text style={styles.listingPriceText}>
+                    Giá niêm yết: {item.listingPrice.toLocaleString('vi-VN')} ₫
+                  </Text>
+                ) : null
+              ) : null}
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.footerRow}>
+          <Text style={styles.lastMessage} numberOfLines={2}>
+            {lastMessagePreview}
+          </Text>
+          {orderCue ? (
+            <View
+              style={[
+                styles.cuePill,
+                orderCue.tone === 'success' && styles.badgeSuccess,
+                orderCue.tone === 'warning' && styles.badgePending,
+                orderCue.tone === 'accent' && styles.badgeAccent,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.cuePillText,
+                  orderCue.tone === 'success' && styles.badgeSuccessText,
+                  orderCue.tone === 'warning' && styles.badgePendingText,
+                  orderCue.tone === 'accent' && styles.badgeAccentText,
+                ]}
+              >
+                {orderCue.label}
+              </Text>
+            </View>
+          ) : null}
+        </View>
       </Pressable>
     );
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView edges={['left', 'right']} style={styles.container}>
       <View style={styles.header}>
-        <Text style={ui.brand}>DORM TRADING</Text>
-        <Text style={[text.title, { marginTop: space.xs }]}>Hộp thư cá nhân</Text>
+        <View style={ui.brandPill}>
+          <Icon name="message-circle" size={12} color={semantic.color.accent} />
+          <Text style={ui.brand}>DORM TRADING</Text>
+        </View>
+        <Text style={styles.pageTitle}>Hộp thư cá nhân</Text>
         <Text style={ui.caption}>
           Trao đổi trực tiếp về tình trạng đồ, địa điểm hẹn gặp và thương lượng mức giá.
         </Text>
         <View style={styles.actionsBar}>
           <Action
             secondary
+            compact
+            icon="refresh-cw"
             title="Làm mới"
             testID="refresh-conversations-button"
             disabled={!token || Boolean(user && !user.roles.includes('MEMBER'))}
@@ -177,6 +235,8 @@ export default function ConversationsScreen() {
           />
           <Action
             secondary
+            compact
+            icon="compass"
             title="Tin đăng công khai"
             onPress={() => navigation.navigate('Listings')}
           />
@@ -184,13 +244,13 @@ export default function ConversationsScreen() {
       </View>
 
       {hasVisibleRestriction ? (
-        <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
+        <View style={styles.noticeWrap}>
           <RestrictedAccountNotice />
         </View>
       ) : null}
 
       {error ? (
-        <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
+        <View style={styles.noticeWrap}>
           <Notice message={error} error />
         </View>
       ) : null}
@@ -199,15 +259,22 @@ export default function ConversationsScreen() {
         data={conversations}
         keyExtractor={(item) => item.id}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={semantic.color.accent}
+          />
         }
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           !refreshing ? (
             <View style={styles.emptyContainer} testID="conversations-empty-state">
+              <View style={styles.emptyIconCircle}>
+                <Icon name="inbox" size={24} color={semantic.color.accent} />
+              </View>
               <Text style={styles.emptyTitle}>Chưa có cuộc hội thoại nào</Text>
-              <Text style={ui.caption}>
-                Hãy chọn một tin đăng công khai và nhấn "Nhắn tin" hoặc "Thương lượng giá" để bắt đầu trao đổi.
+              <Text style={[ui.caption, styles.emptyCaption]}>
+                Hãy chọn một tin đăng công khai và nhấn &quot;Nhắn tin&quot; hoặc &quot;Thương lượng giá&quot; để bắt đầu trao đổi.
               </Text>
             </View>
           ) : undefined
@@ -221,137 +288,214 @@ export default function ConversationsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f4ef',
+    backgroundColor: semantic.color.bgCanvas,
   },
   header: {
-    padding: space.lg,
-    paddingBottom: space.sm,
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingTop: primitive.space[4],
+    paddingBottom: primitive.space[3],
+    backgroundColor: semantic.color.bgSurface,
+    borderBottomWidth: 1,
+    borderBottomColor: semantic.color.borderHairline,
+    gap: primitive.space[1],
+  },
+  pageTitle: {
+    ...semantic.type.screenTitle,
   },
   actionsBar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space.sm,
-    marginTop: space.md,
+    gap: primitive.space[2],
+    marginTop: primitive.space[2.5],
+  },
+  noticeWrap: {
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingTop: primitive.space[2.5],
   },
   listContent: {
-    padding: space.lg,
-    gap: space.md,
+    padding: semantic.spacing.pageX,
+    gap: primitive.space[3],
     flexGrow: 1,
   },
   card: {
-    backgroundColor: colors.surface,
-    padding: space.lg,
-    borderRadius: radius.md,
+    backgroundColor: semantic.color.bgSurface,
+    padding: primitive.space[4],
+    borderRadius: primitive.radius.lg,
     borderWidth: 1,
-    borderColor: colors.line,
-    gap: space.xs,
+    borderColor: semantic.color.borderHairline,
+    gap: primitive.space[2.5],
+    ...primitive.elevation.thumb,
+  },
+  cardPressed: {
+    opacity: primitive.opacity.pressed,
   },
   cardHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2.5],
+  },
+  headerTextCol: {
+    flex: 1,
+    gap: 3,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: space.sm,
+    gap: primitive.space[2],
   },
   counterpartyName: {
     flex: 1,
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.ink,
+    ...semantic.type.cardTitle,
   },
   updatedTime: {
-    fontSize: 12,
-    color: colors.muted,
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
   },
   metaBadgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: space.xs,
+    gap: primitive.space[1.5],
+  },
+  listingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2.5],
+    padding: primitive.space[2],
+    borderRadius: primitive.radius.md,
+    backgroundColor: semantic.color.bgSubtle,
+  },
+  listingThumb: {
+    width: 40,
+    height: 40,
+    borderRadius: primitive.radius.sm,
+    backgroundColor: semantic.color.bgTrack,
+  },
+  listingBody: {
+    flex: 1,
+    gap: 3,
   },
   listingTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.brand,
+    ...semantic.type.label,
+    color: semantic.color.accent,
+  },
+  listingTitleRemoved: {
+    fontStyle: 'italic',
+    color: semantic.color.textSecondary,
   },
   priceRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space.xs,
-    marginVertical: 2,
+    gap: primitive.space[1.5],
   },
   listingPriceText: {
-    fontSize: 13,
-    color: colors.muted,
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
   },
   lastMessage: {
-    fontSize: 13,
-    color: colors.muted,
-    marginTop: 2,
+    ...semantic.type.caption,
+    flex: 1,
+  },
+  cuePill: {
+    paddingHorizontal: primitive.space[2],
+    paddingVertical: 3,
+    borderRadius: primitive.radius.full,
+  },
+  cuePillText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.semibold,
   },
   badge: {
-    paddingHorizontal: space.sm,
+    paddingHorizontal: primitive.space[2],
     paddingVertical: 2,
-    borderRadius: 12,
+    borderRadius: primitive.radius.full,
   },
   badgeSuccess: {
-    backgroundColor: '#e6f4ea',
+    backgroundColor: semantic.color.successSoft,
   },
   badgeSuccessText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#137333',
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.success,
   },
   badgePending: {
-    backgroundColor: '#fef7e0',
+    backgroundColor: semantic.color.warningSoft,
   },
   badgePendingText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#b06000',
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.warning,
+  },
+  badgeAccent: {
+    backgroundColor: semantic.color.accentSoft,
+  },
+  badgeAccentText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.accent,
   },
   badgeNeutral: {
-    backgroundColor: '#f1f3f4',
+    backgroundColor: semantic.color.bgTrack,
   },
   badgeNeutralText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#5f6368',
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.textSecondary,
   },
   badgeDanger: {
-    backgroundColor: '#fff0ec',
+    backgroundColor: semantic.color.dangerSoft,
   },
   badgeDangerText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: colors.danger,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.danger,
   },
   badgeBuyer: {
-    backgroundColor: '#e8f0fe',
+    backgroundColor: semantic.color.freeBg,
   },
   badgeBuyerText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: '#1a73e8',
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.freeFg,
   },
   badgeSeller: {
-    backgroundColor: '#f3e8fd',
+    backgroundColor: semantic.color.accentSoft,
   },
   badgeSellerText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: '#7627bb',
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.accent,
   },
   emptyContainer: {
-    padding: space.xl,
-    borderRadius: radius.md,
-    backgroundColor: '#f2ede4',
+    padding: primitive.space[6],
+    borderRadius: primitive.radius.lg,
+    backgroundColor: semantic.color.bgSurface,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
     alignItems: 'center',
-    gap: space.sm,
-    marginTop: space.xl,
+    gap: primitive.space[2.5],
+    marginTop: primitive.space[6],
+  },
+  emptyIconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.ink,
+    ...semantic.type.sectionTitle,
+  },
+  emptyCaption: {
+    textAlign: 'center',
   },
 });

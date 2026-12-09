@@ -73,6 +73,7 @@ export interface ConversationSummary {
   listingPrice: number | null;
   listingType: ListingType | null;
   listingStatus: ListingStatus | null;
+  listingThumbnailUrl?: string | null;
   buyer: Participant;
   buyerId: string;
   buyerName: string;
@@ -91,6 +92,8 @@ export interface ConversationSummary {
   canSendMessage: boolean;
   canMakeOffer: boolean;
   restrictionReason: RestrictionReason;
+  activeOrderId?: string | null;
+  activeOrderStatus?: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -105,6 +108,7 @@ export interface ConversationDetail {
   listingPrice: number | null;
   listingType: ListingType | null;
   listingStatus: ListingStatus | null;
+  listingThumbnailUrl?: string | null;
   buyer: Participant;
   buyerId: string;
   buyerName: string;
@@ -123,7 +127,11 @@ export interface ConversationDetail {
   reservationNotice: string | null;
   canSendMessage: boolean;
   canMakeOffer: boolean;
+  canReserve?: boolean;
   restrictionReason: RestrictionReason;
+  activeOrderId?: string | null;
+  activeOrderStatus?: string | null;
+  activeOrderAgreedPrice?: number | null;
   messages: ChatMessage[];
   version: number;
   createdAt: string;
