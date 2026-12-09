@@ -274,36 +274,38 @@ export function FormField({
 
       {/* Lỗi #8: trước đây khối này luôn chiếm 20dp + padding kể cả khi không có
           helper/counter, nên ô nhập giá cách hàng chip ~39dp nhìn rất rời. Chỉ
-          render khi thật sự có nội dung. */}
-      {feedbackText || showLengthCounter ? (
-        <View
-          style={styles.messageRow}
-          testID={testID ? `${testID}-message` : undefined}
-          accessibilityLiveRegion="polite"
-        >
-          {feedbackText ? (
-            <Text
-              style={[
-                styles.messageText,
-                hasError ? styles.errorText : styles.helperText,
-              ]}
-            >
-              {feedbackText}
-            </Text>
-          ) : null}
-          {showLengthCounter ? (
-            <Text
-              testID={testID ? `${testID}-counter` : undefined}
-              style={[
-                styles.counterText,
-                nearLimit && !hasError && styles.counterWarning,
-              ]}
-            >
-              {currentLength}/{maxLengthValue}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
+          render khi thật sự có nội dung.
+
+          F-31: vùng `accessibilityLiveRegion` vẫn mount thường trực (TalkBack bỏ sót
+          lần hiện lỗi đầu tiên nếu node chỉ được tạo lúc có lỗi), nhưng co về 0dp khi
+          rỗng để không tái phát lỗi #8. testID `-message` chỉ có khi thật sự có chữ. */}
+      <View
+        style={[styles.messageRow, !(feedbackText || showLengthCounter) && styles.messageRowIdle]}
+        testID={feedbackText || showLengthCounter ? (testID ? `${testID}-message` : undefined) : undefined}
+        accessibilityLiveRegion="polite"
+      >
+        {feedbackText ? (
+          <Text
+            style={[
+              styles.messageText,
+              hasError ? styles.errorText : styles.helperText,
+            ]}
+          >
+            {feedbackText}
+          </Text>
+        ) : null}
+        {showLengthCounter ? (
+          <Text
+            testID={testID ? `${testID}-counter` : undefined}
+            style={[
+              styles.counterText,
+              nearLimit && !hasError && styles.counterWarning,
+            ]}
+          >
+            {currentLength}/{maxLengthValue}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -404,6 +406,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: primitive.space[2],
   },
+  /* F-31: vùng live region rỗng phải co về 0dp để giữ nguyên kết quả của lỗi #8. */
+  messageRowIdle: {
+    minHeight: 0,
+    paddingTop: 0,
+  },
   messageText: {
     ...semantic.type.micro,
     flexShrink: 1,
@@ -412,6 +419,9 @@ const styles = StyleSheet.create({
     ...semantic.type.micro,
     color: semantic.color.textSecondary,
     fontVariant: ['tabular-nums'],
+    /* F-30: chỉ có 1 node con khi không có helper/lỗi → `space-between` đẩy counter
+       sang trái; ghim về mép phải. */
+    marginLeft: 'auto',
   },
   counterWarning: {
     color: semantic.color.warning,
