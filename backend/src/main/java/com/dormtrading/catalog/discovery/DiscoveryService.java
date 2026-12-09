@@ -677,6 +677,58 @@ public class DiscoveryService {
         boolean ownerCanMutate = isOwner && isActiveMember;
         boolean buyerCanInteract = !isOwner && sellerActive && (jwt == null || isActiveMember);
 
+        Integer viewerAgreedPriceVnd = null;
+        UUID viewerConversationId = null;
+        UUID viewerPendingOrderId = null;
+        UUID viewerActiveOrderId = null;
+        if (viewerId != null && !isOwner) {
+            List<Map<String, Object>> convRows = db.queryForList(
+                    """
+                    SELECT ma_hoi_thoai, gia_thoa_thuan
+                    FROM hoi_thoais
+                    WHERE ma_tin = ? AND nguoi_mua_id = ? AND nguoi_ban_id = ?
+                    LIMIT 1
+                    """,
+                    listingId,
+                    viewerId,
+                    row.sellerId()
+            );
+            if (!convRows.isEmpty()) {
+                Map<String, Object> convRow = convRows.getFirst();
+                viewerConversationId = (UUID) convRow.get("ma_hoi_thoai");
+                Object rawAgreed = convRow.get("gia_thoa_thuan");
+                if (!isFree && rawAgreed instanceof Number num) {
+                    int candidatePrice = num.intValue();
+                    if (candidatePrice > 0 && candidatePrice <= row.priceVnd()) {
+                        viewerAgreedPriceVnd = candidatePrice;
+                    }
+                }
+            }
+
+            List<Map<String, Object>> orderRows = db.queryForList(
+                    """
+                    SELECT ma_giao_dich, trang_thai
+                    FROM giao_dichs
+                    WHERE ma_tin = ?
+                      AND nguoi_mua_id = ?
+                      AND trang_thai IN ('YEU_CAU', 'GIU_CHO', 'DANG_GIAO', 'CHO_XAC_NHAN', 'CHO_XU_LY')
+                    ORDER BY CASE WHEN trang_thai = 'YEU_CAU' THEN 1 ELSE 0 END, thoi_diem_tao DESC
+                    LIMIT 2
+                    """,
+                    listingId,
+                    viewerId
+            );
+            for (Map<String, Object> orderRow : orderRows) {
+                String orderStatus = String.valueOf(orderRow.get("trang_thai"));
+                UUID orderId = (UUID) orderRow.get("ma_giao_dich");
+                if ("YEU_CAU".equals(orderStatus) && viewerPendingOrderId == null) {
+                    viewerPendingOrderId = orderId;
+                } else if (!"YEU_CAU".equals(orderStatus) && viewerActiveOrderId == null) {
+                    viewerActiveOrderId = orderId;
+                }
+            }
+        }
+
         ListingDtos.ListingViewerContextDto viewer = new ListingDtos.ListingViewerContextDto(
                 isOwner,
                 ownerCanMutate && !isLockedStatus && !hasActiveTx,
@@ -686,7 +738,11 @@ public class DiscoveryService {
                 ownerCanMutate && !isLockedStatus && !hasActiveTx && (isPublic || isExpired),
                 buyerCanInteract && isPublic && !isFree && !hasUnavailableItems,
                 buyerCanInteract && isPublic && !hasUnavailableItems,
-                buyerCanInteract && (isPublic || isReserved)
+                buyerCanInteract && (isPublic || isReserved),
+                viewerAgreedPriceVnd,
+                viewerConversationId,
+                viewerPendingOrderId,
+                viewerActiveOrderId
         );
 
         String hiddenReason = isOwner ? row.hiddenReason() : null;

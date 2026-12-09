@@ -1965,4 +1965,94 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
       );
     });
   });
+
+  test('UC-21 -> UC-22: ReservationRequestScreen auto-applies detail.viewer.agreedPriceVnd without route param and blocks duplicate pendingOrderId', async () => {
+    act(() => {
+      useSession.setState({ token: 'buyer-jwt-token', user: buyerUser, loading: false });
+      useDiscovery.getState().reset();
+    });
+
+    mockRouteParams = {
+      listingId: 'listing-1',
+    };
+
+    const detailWithNegotiatedPrice = makeListingDetailPayload({
+      priceVnd: 150000,
+      viewer: {
+        isOwner: false,
+        canEdit: false,
+        canWithdraw: false,
+        canDelete: false,
+        canPublish: false,
+        canRenew: false,
+        canMakeOffer: true,
+        canReserve: true,
+        canMessage: true,
+        agreedPriceVnd: 115000,
+        conversationId: 'conv-1',
+        pendingOrderId: null,
+        activeOrderId: null,
+      },
+    });
+
+    mockedApi
+      .mockResolvedValueOnce(detailWithNegotiatedPrice)
+      .mockResolvedValueOnce(makeOrderDetail({ id: 'order-neg-1', agreedPriceVnd: 115000 }));
+
+    const { unmount } = render(<ReservationRequestScreen />);
+
+    expect(await screen.findByTestId('reservation-negotiated-badge')).toBeTruthy();
+    expect(screen.getByTestId('reservation-applied-price').props.children).toBe('115.000đ');
+    expect(screen.getByTestId('reservation-sticky-price').props.children).toBe('115.000đ');
+
+    fireEvent.press(screen.getByTestId('reservation-open-chat-link'));
+    expect(mockNavigate).toHaveBeenCalledWith('Chat', { conversationId: 'conv-1' });
+
+    fireEvent.press(screen.getByTestId('submit-reservation-request'));
+
+    await waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledWith(
+        '/orders',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"agreedPriceVnd":115000'),
+        }),
+      );
+    });
+    unmount();
+
+    // Existing pendingOrderId blocks duplicate submit and offers shortcut to existing order
+    useDiscovery.getState().reset();
+    mockNavigate.mockClear();
+    mockReplace.mockClear();
+    mockedApi.mockResolvedValueOnce(
+      makeListingDetailPayload({
+        priceVnd: 150000,
+        viewer: {
+          isOwner: false,
+          canEdit: false,
+          canWithdraw: false,
+          canDelete: false,
+          canPublish: false,
+          canRenew: false,
+          canMakeOffer: true,
+          canReserve: true,
+          canMessage: true,
+          agreedPriceVnd: 115000,
+          conversationId: 'conv-1',
+          pendingOrderId: 'order-existing-88',
+          activeOrderId: null,
+        },
+      }),
+    );
+
+    render(<ReservationRequestScreen />);
+    expect(await screen.findByTestId('reservation-existing-pending-banner')).toBeTruthy();
+    expect(
+      screen.getByTestId('submit-reservation-request').props.accessibilityState.disabled,
+    ).toBe(true);
+
+    fireEvent.press(screen.getByTestId('reservation-open-existing-order'));
+    expect(mockReplace).toHaveBeenCalledWith('OrderDetail', { id: 'order-existing-88' });
+  });
 });

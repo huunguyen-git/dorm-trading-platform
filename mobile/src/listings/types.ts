@@ -68,6 +68,10 @@ export interface ListingViewerContext {
   canMakeOffer: boolean;
   canReserve: boolean;
   canMessage: boolean;
+  agreedPriceVnd?: number | null;
+  conversationId?: string | null;
+  pendingOrderId?: string | null;
+  activeOrderId?: string | null;
 }
 
 export interface ListingQuota {
@@ -470,6 +474,10 @@ function normalizeViewerContext(raw: unknown): ListingViewerContext {
     canMakeOffer: asBoolean(rec.canMakeOffer ?? rec.can_make_offer, false),
     canReserve: asBoolean(rec.canReserve ?? rec.can_reserve, false),
     canMessage: asBoolean(rec.canMessage ?? rec.can_message, false),
+    agreedPriceVnd: asNullableNumber(rec.agreedPriceVnd ?? rec.agreed_price_vnd),
+    conversationId: asNullableString(rec.conversationId ?? rec.conversation_id),
+    pendingOrderId: asNullableString(rec.pendingOrderId ?? rec.pending_order_id),
+    activeOrderId: asNullableString(rec.activeOrderId ?? rec.active_order_id),
   };
 }
 

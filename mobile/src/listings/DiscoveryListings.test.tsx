@@ -1434,4 +1434,59 @@ describe('UC-20 ListingScreen (Rich Detail, Gallery, Trust Card, Role/State Alte
       listingTitle: sampleDetail1.title,
     });
   });
+
+  test('UC-21 -> UC-22: ListingScreen surfaces negotiated agreedPriceVnd, passes it to ReservationRequest, and links pendingOrderId', async () => {
+    useSession.setState({ token: 'buyer-jwt', user: activeMember, loading: false });
+    mockRouteParams.id = 'listing-1';
+    mockedApi.mockResolvedValueOnce({
+      ...sampleDetail1,
+      viewer: {
+        ...sampleDetail1.viewer,
+        agreedPriceVnd: 95000,
+        conversationId: 'conv-99',
+        pendingOrderId: null,
+        activeOrderId: null,
+      },
+    });
+
+    const { unmount } = render(<ListingScreen />);
+    expect(await screen.findByTestId('listing-agreed-price-banner')).toBeTruthy();
+    expect(screen.getByTestId('listing-agreed-price-value').props.children).toBe('95.000đ');
+
+    fireEvent.press(screen.getByTestId('listing-agreed-open-chat'));
+    expect(mockNavigate).toHaveBeenCalledWith('Chat', { conversationId: 'conv-99' });
+
+    mockNavigate.mockClear();
+    fireEvent.press(screen.getByTestId('reserve-button'));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      'ReservationRequest',
+      expect.objectContaining({
+        listingId: 'listing-1',
+        agreedPriceVnd: 95000,
+      }),
+    );
+    unmount();
+
+    // Buyer with existing pendingOrderId sees warning banner and reserve CTA opens OrderDetail
+    mockNavigate.mockClear();
+    useDiscovery.getState().clearDetail();
+    mockedApi.mockResolvedValueOnce({
+      ...sampleDetail1,
+      viewer: {
+        ...sampleDetail1.viewer,
+        agreedPriceVnd: 95000,
+        conversationId: 'conv-99',
+        pendingOrderId: 'order-pending-77',
+      },
+    });
+
+    render(<ListingScreen />);
+    expect(await screen.findByTestId('listing-pending-order-banner')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('listing-view-pending-order-btn'));
+    expect(mockNavigate).toHaveBeenCalledWith('OrderDetail', { id: 'order-pending-77' });
+
+    mockNavigate.mockClear();
+    fireEvent.press(screen.getByTestId('reserve-button'));
+    expect(mockNavigate).toHaveBeenCalledWith('OrderDetail', { id: 'order-pending-77' });
+  });
 });

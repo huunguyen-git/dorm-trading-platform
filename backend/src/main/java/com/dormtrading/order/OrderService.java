@@ -204,15 +204,44 @@ public class OrderService {
             throw new AuthFailure(409, "LISTING_ALREADY_RESERVED", "Tin đăng này hiện đang có giữ chỗ hiệu lực.");
         }
 
-        int agreedPrice = req.agreedPriceVnd() != null ? req.agreedPriceVnd() : listing.priceVnd();
-        if (agreedPrice < 0) {
-            throw new AuthFailure(400, "INVALID_INPUT", "Giá thỏa thuận không được âm.");
-        }
-        if (listing.priceVnd() == 0 && agreedPrice != 0) {
-            throw new AuthFailure(400, "INVALID_INPUT", "Tin cho tặng miễn phí chỉ áp dụng mức giá 0đ.");
-        }
-        if (listing.priceVnd() > 0 && agreedPrice == 0) {
-            throw new AuthFailure(400, "INVALID_INPUT", "Tin đăng có phí không thể đặt giá thỏa thuận bằng 0đ.");
+        int agreedPrice;
+        if (listing.priceVnd() == 0) {
+            int requestedPrice = req.agreedPriceVnd() != null ? req.agreedPriceVnd() : 0;
+            if (requestedPrice < 0) {
+                throw new AuthFailure(400, "INVALID_INPUT", "Giá thỏa thuận không được âm.");
+            }
+            if (requestedPrice != 0) {
+                throw new AuthFailure(400, "INVALID_INPUT", "Tin cho tặng miễn phí chỉ áp dụng mức giá 0đ.");
+            }
+            agreedPrice = 0;
+        } else {
+            if (req.agreedPriceVnd() != null) {
+                if (req.agreedPriceVnd() < 0) {
+                    throw new AuthFailure(400, "INVALID_INPUT", "Giá thỏa thuận không được âm.");
+                }
+                if (req.agreedPriceVnd() == 0) {
+                    throw new AuthFailure(400, "INVALID_INPUT", "Tin đăng có phí không thể đặt giá thỏa thuận bằng 0đ.");
+                }
+            }
+            Integer convAgreedPrice = findEffectiveConversationAgreedPrice(
+                    listing.id(), buyerId, listing.sellerId(), listing.priceVnd());
+            if (convAgreedPrice != null) {
+                if (req.agreedPriceVnd() == null
+                        || req.agreedPriceVnd().equals(listing.priceVnd())
+                        || req.agreedPriceVnd().equals(convAgreedPrice)) {
+                    agreedPrice = convAgreedPrice;
+                } else {
+                    throw new AuthFailure(
+                            409,
+                            "AGREED_PRICE_MISMATCH",
+                            "Mức giá gửi lên không khớp với giá đã thỏa thuận trong hội thoại ("
+                                    + formatVndForMessage(convAgreedPrice)
+                                    + "). Vui lòng tải lại trang và thử lại."
+                    );
+                }
+            } else {
+                agreedPrice = req.agreedPriceVnd() != null ? req.agreedPriceVnd() : listing.priceVnd();
+            }
         }
 
         List<UUID> itemIds = findListingItemIdsSorted(listing.id());
@@ -270,11 +299,14 @@ public class OrderService {
         replaceOrderItems(orderId, itemIds, false);
 
         String buyerName = loadDisplayName(buyerId);
+        String notificationBody = (listing.priceVnd() > 0 && agreedPrice != listing.priceVnd())
+                ? buyerName + " vừa gửi yêu cầu giữ chỗ cho tin \"" + listing.title() + "\" với giá thỏa thuận " + formatVndForMessage(agreedPrice) + "."
+                : buyerName + " vừa gửi yêu cầu giữ chỗ cho tin \"" + listing.title() + "\".";
         notificationService.notifyUser(
                 listing.sellerId(),
                 OrderDtos.NotificationType.RESERVATION_REQUESTED,
                 "Có yêu cầu giữ chỗ mới",
-                buyerName + " vừa gửi yêu cầu giữ chỗ cho tin \"" + listing.title() + "\".",
+                notificationBody,
                 listing.id(),
                 orderId
         );
@@ -2026,6 +2058,36 @@ public class OrderService {
                 listingId
         );
         return unavailable == null || unavailable == 0;
+    }
+
+    private Integer findEffectiveConversationAgreedPrice(UUID listingId, UUID buyerId, UUID sellerId, int listingPriceVnd) {
+        if (listingPriceVnd <= 0) {
+            return null;
+        }
+        List<Integer> prices = db.query(
+                """
+                SELECT gia_thoa_thuan
+                FROM hoi_thoais
+                WHERE ma_tin = ? AND nguoi_mua_id = ? AND nguoi_ban_id = ?
+                LIMIT 1
+                """,
+                (rs, rowNum) -> (Integer) rs.getObject("gia_thoa_thuan"),
+                listingId,
+                buyerId,
+                sellerId
+        );
+        if (prices.isEmpty()) {
+            return null;
+        }
+        Integer raw = prices.getFirst();
+        if (raw == null || raw <= 0 || raw > listingPriceVnd) {
+            return null;
+        }
+        return raw;
+    }
+
+    private static String formatVndForMessage(int amount) {
+        return String.format(Locale.ROOT, "%,d", amount).replace(',', '.') + "đ";
     }
 
     private String loadDisplayName(UUID userId) {

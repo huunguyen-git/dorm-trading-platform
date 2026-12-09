@@ -1,27 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { useRoute, type RouteProp } from '@react-navigation/native';
-import type { RootStack } from '../navigation';
+import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { Nav, RootStack } from '../navigation';
+import { MediaImage } from '../components/MediaImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
 import { useConversationRefresh } from '../chat/useConversationRefresh';
-import type { ChatMessage, ConversationLoadOptions, OfferStatus, PendingOutgoingMessage, RestrictionReason } from '../chat/types';
+import type {
+  ChatMessage,
+  ConversationLoadOptions,
+  ListingStatus,
+  OfferStatus,
+  PendingOutgoingMessage,
+  RestrictionReason,
+} from '../chat/types';
 import { Action, Notice, ui } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
-import { colors, radius, space } from '../theme';
+import { Icon, StatusIndicator, Toast, UserAvatar, type StatusTone, type ToastTone } from '../components/ui';
+import { component, primitive, semantic } from '../theme';
 
 const EMPTY_PENDING: PendingOutgoingMessage[] = [];
 const MAX_OFFER_NOTE_LENGTH = 1000;
+const POST_DELIVERY_DETAIL_STATUSES = new Set(['CHO_XAC_NHAN', 'CHO_XU_LY']);
 
 type TimelineItem =
   | { kind: 'message'; message: ChatMessage }
@@ -102,20 +114,183 @@ function getRestrictionMessage(
 function renderOfferStatusLabel(status: OfferStatus | null): { label: string; bg: string; fg: string } {
   switch (status) {
     case 'DA_DONG_Y':
-      return { label: 'Đã đồng ý giá', bg: '#e6f4ea', fg: '#137333' };
+      return {
+        label: 'Đã đồng ý giá',
+        bg: semantic.color.successSoft,
+        fg: semantic.color.success,
+      };
     case 'DA_TU_CHOI':
-      return { label: 'Đã từ chối', bg: '#fff0ec', fg: colors.danger };
+      return {
+        label: 'Đã từ chối',
+        bg: semantic.color.dangerSoft,
+        fg: semantic.color.danger,
+      };
     case 'DA_THAY_THE':
-      return { label: 'Đã thay thế', bg: '#f1f3f4', fg: '#5f6368' };
+      return {
+        label: 'Đã thay thế',
+        bg: semantic.color.bgTrack,
+        fg: semantic.color.textSecondary,
+      };
     case 'CHO_PHAN_HOI':
     default:
-      return { label: 'Đang chờ phản hồi', bg: '#fef7e0', fg: '#b06000' };
+      return {
+        label: 'Đang chờ phản hồi',
+        bg: semantic.color.warningSoft,
+        fg: semantic.color.warning,
+      };
   }
 }
 
+function getListingStatusBadge(
+  status: ListingStatus | null | undefined,
+): { label: string; tone: StatusTone } | null {
+  switch (status) {
+    case 'CONG_KHAI':
+      return { label: 'Đang mở', tone: 'success' };
+    case 'GIU_CHO':
+      return { label: 'Đang giữ chỗ', tone: 'warning' };
+    case 'DA_RUT':
+      return { label: 'Đã rút', tone: 'neutral' };
+    case 'HET_HAN':
+      return { label: 'Hết hạn', tone: 'danger' };
+    case 'KET_THUC':
+      return { label: 'Đã kết thúc', tone: 'neutral' };
+    case 'AN':
+      return { label: 'Đang ẩn', tone: 'danger' };
+    default:
+      return null;
+  }
+}
+
+function getOrderBannerCopy(
+  status: string | null | undefined,
+  isBuyer: boolean,
+): { title: string; ctaLabel: string; tone: 'warning' | 'success' | 'accent' } {
+  if (status === 'YEU_CAU') {
+    return isBuyer
+      ? {
+          title: 'Đã gửi yêu cầu giữ chỗ · Chờ người bán duyệt',
+          ctaLabel: 'Xem yêu cầu giữ chỗ',
+          tone: 'warning',
+        }
+      : {
+          title: 'Người mua đã gửi yêu cầu giữ chỗ',
+          ctaLabel: 'Xem & duyệt giữ chỗ',
+          tone: 'warning',
+        };
+  }
+  if (status === 'DANG_GIAO') {
+    return {
+      title: 'Đang giao nhận · Hẹn gặp bàn giao',
+      ctaLabel: 'Mở đơn hàng',
+      tone: 'accent',
+    };
+  }
+  if (status === 'CHO_XAC_NHAN' || status === 'CHO_XU_LY') {
+    return {
+      title: 'Đã báo giao · Chờ xác nhận hoàn tất',
+      ctaLabel: 'Mở giao dịch',
+      tone: 'accent',
+    };
+  }
+  return {
+    title: 'Đã giữ chỗ · Sẵn sàng hẹn giao nhận',
+    ctaLabel: 'Mở đơn hàng',
+    tone: 'success',
+  };
+}
+
+function computeQuickOffers(listingPrice: number | null | undefined): { label: string; amount: number }[] {
+  if (typeof listingPrice !== 'number' || !Number.isFinite(listingPrice) || listingPrice < 10000) {
+    return [];
+  }
+  const presets = [
+    { label: '-5%', ratio: 0.95 },
+    { label: '-10%', ratio: 0.9 },
+    { label: '-15%', ratio: 0.85 },
+  ];
+  const seen = new Set<number>();
+  const result: { label: string; amount: number }[] = [];
+  for (const preset of presets) {
+    const raw = Math.floor((listingPrice * preset.ratio) / 1000) * 1000;
+    if (raw > 0 && raw < listingPrice && !seen.has(raw)) {
+      seen.add(raw);
+      result.push({ label: preset.label, amount: raw });
+    }
+  }
+  return result;
+}
+
+function computeCounterQuickOffers(
+  incomingOfferPrice: number | null | undefined,
+  listingPrice: number | null | undefined,
+): { label: string; amount: number }[] {
+  if (
+    typeof incomingOfferPrice !== 'number' ||
+    typeof listingPrice !== 'number' ||
+    !Number.isFinite(incomingOfferPrice) ||
+    !Number.isFinite(listingPrice) ||
+    incomingOfferPrice <= 0 ||
+    incomingOfferPrice >= listingPrice
+  ) {
+    return [];
+  }
+  const midpoint = Math.round(((incomingOfferPrice + listingPrice) / 2) / 1000) * 1000;
+  const higherStep = Math.round(((midpoint + listingPrice) / 2) / 1000) * 1000;
+  const candidates: { label: string; amount: number }[] = [
+    { label: 'Mức giữa', amount: midpoint },
+    { label: 'Nhích nhẹ', amount: higherStep },
+    { label: 'Giá niêm yết', amount: listingPrice },
+  ];
+  const seen = new Set<number>();
+  const result: { label: string; amount: number }[] = [];
+  for (const item of candidates) {
+    if (item.amount > incomingOfferPrice && item.amount <= listingPrice && !seen.has(item.amount)) {
+      seen.add(item.amount);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+function formatOfferDeltaHint(
+  rawInput: string,
+  listingPrice: number | null | undefined,
+): { text: string; tone: 'success' | 'warning' | 'neutral' } | null {
+  const parsed = parsePositiveIntegerPrice(rawInput);
+  if (
+    parsed === null ||
+    parsed <= 0 ||
+    typeof listingPrice !== 'number' ||
+    !Number.isFinite(listingPrice) ||
+    listingPrice <= 0 ||
+    parsed > listingPrice
+  ) {
+    return null;
+  }
+  if (parsed === listingPrice) {
+    return { text: 'Bằng giá niêm yết', tone: 'neutral' };
+  }
+  const diff = listingPrice - parsed;
+  const pct = Math.round((diff / listingPrice) * 100);
+  if (pct >= 50) {
+    return {
+      text: `Thấp hơn giá niêm yết ${diff.toLocaleString('vi-VN')} ₫ (-${pct}%) · Kiểm tra lại số 0 nếu nhập nhầm`,
+      tone: 'warning',
+    };
+  }
+  return {
+    text: `Thấp hơn giá niêm yết ${diff.toLocaleString('vi-VN')} ₫ (-${pct}%)`,
+    tone: 'success',
+  };
+}
+
 export default function ChatScreen() {
+  const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'Chat'>>();
   const { conversationId, autoOpenOffer } = params;
+  const insets = useContext(SafeAreaInsetsContext);
+  const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[3]);
 
   const user = useSession((s) => s.user);
   const restriction = useSession((s) => s.restriction);
@@ -146,8 +321,17 @@ export default function ChatScreen() {
   const [localError, setLocalError] = useState('');
   const [submittingOffer, setSubmittingOffer] = useState(false);
   const [respondingMessageId, setRespondingMessageId] = useState<string | null>(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const [toast, setToast] = useState<{ message: string; tone: ToastTone; seq: number } | null>(
+    null,
+  );
 
+  const shellRef = useRef<ComponentRef<typeof View> | null>(null);
   const autoOpenedOfferRef = useRef(false);
+
+  const showToast = useCallback((message: string, tone: ToastTone = 'success') => {
+    setToast((prev) => ({ message, tone, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
   const sendingTextRef = useRef(false);
   const submittingOfferRef = useRef(false);
   const respondingOfferRef = useRef(false);
@@ -185,6 +369,8 @@ export default function ChatScreen() {
   const { refreshing, refresh } = useConversationRefresh(loadDetail, clearRefreshError);
 
   const currentUserId = detail?.currentUserId ?? user?.id ?? '';
+  const isBuyer = Boolean(detail && currentUserId && detail.buyerId === currentUserId);
+  const isSeller = Boolean(detail && currentUserId && detail.sellerId === currentUserId);
   const isFreeListing =
     detail?.listingType === 'CHO_TANG' ||
     detail?.listingPrice === 0 ||
@@ -205,11 +391,39 @@ export default function ChatScreen() {
   const restrictionBanner =
     getRestrictionMessage(detail?.restrictionReason ?? null, detail?.canSendMessage) ||
     (isCounterpartyRestricted ? getRestrictionMessage('COUNTERPARTY_RESTRICTED') : null);
+
   const reservationNotice =
     detail?.agreedPrice != null
       ? detail.reservationNotice ||
         'Đã ghi nhận mức giá thỏa thuận. Lưu ý: Đồng ý giá chưa phải là giữ chỗ hàng, bạn cần gửi yêu cầu giữ chỗ để chính thức giữ đồ.'
       : null;
+
+  const canBuyerReserve = Boolean(
+    detail &&
+      isBuyer &&
+      detail.listingId &&
+      !detail.activeOrderId &&
+      (detail.canReserve ?? (detail.listingStatus === 'CONG_KHAI' && !isCounterpartyRestricted)) &&
+      isCallerMember,
+  );
+
+  const priceSavings =
+    detail?.listingPrice != null &&
+    detail?.agreedPrice != null &&
+    detail.agreedPrice < detail.listingPrice
+      ? detail.listingPrice - detail.agreedPrice
+      : 0;
+
+  const quickOffers = useMemo(
+    () => computeQuickOffers(detail?.listingPrice),
+    [detail?.listingPrice],
+  );
+
+  const counterpartyAvatar = isBuyer ? detail?.seller?.avatarUrl : detail?.buyer?.avatarUrl;
+  const listingStatusBadge = getListingStatusBadge(detail?.listingStatus ?? detail?.listing?.status);
+  const orderBannerCopy = detail?.activeOrderId
+    ? getOrderBannerCopy(detail.activeOrderStatus, isBuyer)
+    : null;
 
   useEffect(() => {
     autoOpenedOfferRef.current = false;
@@ -221,7 +435,31 @@ export default function ChatScreen() {
     setCounterPriceInput('');
     setResponseNoteInput('');
     setLocalError('');
+    setToast(null);
   }, [conversationId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setToast(null);
+      };
+    }, []),
+  );
+
+  const measureShellOffset = useCallback(() => {
+    if (Platform.OS === 'ios') return;
+    shellRef.current?.measureInWindow?.((_x: number, y: number) => {
+      if (typeof y === 'number' && Number.isFinite(y) && y >= 0) {
+        setKeyboardOffset(Math.round(y));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'ios' || typeof Keyboard?.addListener !== 'function') return;
+    const sub = Keyboard.addListener('keyboardDidShow', measureShellOffset);
+    return () => sub.remove();
+  }, [measureShellOffset]);
 
   useEffect(() => {
     autoOpenedOfferRef.current = false;
@@ -254,6 +492,30 @@ export default function ChatScreen() {
       flatListRef.current?.scrollToEnd?.({ animated: true });
     }
   }, [conversationId, timelineItems.length]);
+
+  const handleOpenListing = () => {
+    if (!detail?.listingId) return;
+    navigation.navigate('Listing', { id: detail.listingId });
+  };
+
+  const handleReserveFromChat = () => {
+    if (!detail?.listingId || !canBuyerReserve) return;
+    navigation.navigate('ReservationRequest', {
+      listingId: detail.listingId,
+      ...(detail.agreedPrice != null && !isFreeListing
+        ? { agreedPriceVnd: detail.agreedPrice }
+        : {}),
+    });
+  };
+
+  const handleOpenActiveOrder = () => {
+    if (!detail?.activeOrderId) return;
+    if (detail.activeOrderStatus && POST_DELIVERY_DETAIL_STATUSES.has(detail.activeOrderStatus)) {
+      navigation.navigate('TransactionDetail', { id: detail.activeOrderId });
+      return;
+    }
+    navigation.navigate('OrderDetail', { id: detail.activeOrderId });
+  };
 
   const handleSendText = async () => {
     if (sendingTextRef.current) return;
@@ -325,6 +587,7 @@ export default function ChatScreen() {
       setOfferPriceInput('');
       setOfferNoteInput('');
       setShowOfferForm(false);
+      showToast(`Đã gửi đề nghị giá ${validation.price.toLocaleString('vi-VN')} ₫`, 'info');
     } catch (err: any) {
       setLocalError(err?.message || 'Không thể gửi đề nghị giá.');
     } finally {
@@ -336,6 +599,7 @@ export default function ChatScreen() {
   const handleRespondOffer = async (
     messageId: string,
     action: 'ACCEPT' | 'REJECT' | 'COUNTER',
+    targetOfferPrice?: number | null,
   ) => {
     if (respondingOfferRef.current || respondingMessageId !== null) return;
     setLocalError('');
@@ -366,6 +630,18 @@ export default function ChatScreen() {
       setActiveCounterMessageId(null);
       setCounterPriceInput('');
       setResponseNoteInput('');
+      if (action === 'ACCEPT') {
+        showToast(
+          targetOfferPrice
+            ? `Đã chốt giá ${targetOfferPrice.toLocaleString('vi-VN')} ₫!`
+            : 'Đã chấp nhận mức giá thỏa thuận!',
+          'success',
+        );
+      } else if (action === 'REJECT') {
+        showToast('Đã từ chối đề nghị giá.', 'info');
+      } else if (counterPrice != null) {
+        showToast(`Đã gửi đề xuất giá mới ${counterPrice.toLocaleString('vi-VN')} ₫`, 'info');
+      }
     } catch (err: any) {
       setLocalError(err?.message || 'Không thể phản hồi đề nghị giá.');
     } finally {
@@ -400,6 +676,7 @@ export default function ChatScreen() {
                 {pending.retryable !== false ? (
                   <Action
                     secondary
+                    compact
                     title="Thử gửi lại"
                     testID={`retry-message-${pending.clientMessageId}`}
                     onPress={() => void handleRetryMessage(pending.clientMessageId)}
@@ -407,6 +684,7 @@ export default function ChatScreen() {
                 ) : null}
                 <Action
                   secondary
+                  compact
                   title="Xóa"
                   testID={`dismiss-message-${pending.clientMessageId}`}
                   onPress={() => dismissPendingMessage(conversationId, pending.clientMessageId)}
@@ -430,17 +708,43 @@ export default function ChatScreen() {
 
     if (isOffer) {
       const statusBadge = renderOfferStatusLabel(msg.offerStatus);
+      const isAcceptedOffer = msg.offerStatus === 'DA_DONG_Y';
+      const isCurrentAgreedOffer =
+        isAcceptedOffer && (!detail?.agreedOfferId || msg.id === detail.agreedOfferId);
+      const showInlineReserveCta = isCurrentAgreedOffer && isBuyer && canBuyerReserve;
       const isCounterOpen = activeCounterMessageId === msg.id;
       const isResponding = respondingMessageId === msg.id;
       const respondedTime = formatChatTime(msg.respondedAt);
+      const counterQuickOffers = isCounterOpen
+        ? computeCounterQuickOffers(msg.offeredPrice, detail?.listingPrice)
+        : [];
+      const counterDeltaHint = isCounterOpen
+        ? formatOfferDeltaHint(counterPriceInput, detail?.listingPrice)
+        : null;
 
       return (
         <View
           testID={`offer-card-${msg.id}`}
-          style={[styles.offerCard, isMine ? styles.myMessageAlign : styles.theirMessageAlign]}
+          style={[
+            styles.offerCard,
+            isAcceptedOffer && styles.offerCardAccepted,
+            isMine ? styles.myMessageAlign : styles.theirMessageAlign,
+          ]}
         >
           <View style={styles.offerHeader}>
-            <Text style={styles.offerTitle}>Đề nghị giá · {msg.senderName}</Text>
+            <View style={styles.offerTitleRow}>
+              <Icon
+                name={isAcceptedOffer ? 'check-circle' : 'tag'}
+                size={14}
+                color={isAcceptedOffer ? semantic.color.success : semantic.color.accent}
+              />
+              <Text
+                style={[styles.offerTitle, isAcceptedOffer && styles.offerTitleAccepted]}
+                numberOfLines={1}
+              >
+                Đề nghị giá · {msg.senderName}
+              </Text>
+            </View>
             <View style={[styles.badge, { backgroundColor: statusBadge.bg }]}>
               <Text style={[styles.badgeText, { color: statusBadge.fg }]}>{statusBadge.label}</Text>
             </View>
@@ -477,27 +781,48 @@ export default function ChatScreen() {
             </View>
           ) : null}
 
+          {showInlineReserveCta ? (
+            <Pressable
+              testID="offer-card-reserve-button"
+              accessibilityRole="button"
+              accessibilityLabel={`Giữ chỗ ngay với giá ${(msg.offeredPrice ?? 0).toLocaleString('vi-VN')} đồng`}
+              onPress={handleReserveFromChat}
+              style={({ pressed }) => [
+                styles.inlineReserveCta,
+                pressed && styles.primaryCtaPressed,
+              ]}
+            >
+              <Icon name="bookmark" size={15} color={component.button.primaryFg} />
+              <Text style={styles.inlineReserveCtaText}>
+                Giữ chỗ ngay với giá {(msg.offeredPrice ?? 0).toLocaleString('vi-VN')} ₫
+              </Text>
+              <Icon name="arrow-right" size={15} color={component.button.primaryFg} />
+            </Pressable>
+          ) : null}
+
           {canUserRespond ? (
             <View style={styles.offerActionsContainer} testID={`offer-actions-${msg.id}`}>
               <TextInput
                 testID={`offer-response-note-input-${msg.id}`}
                 accessibilityLabel="Ghi chú phản hồi"
                 placeholder="Ghi chú phản hồi (tùy chọn)"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={semantic.color.textSecondary}
                 value={responseNoteInput}
                 onChangeText={setResponseNoteInput}
                 style={styles.smallInput}
               />
               <View style={styles.offerButtonsRow}>
                 <Action
+                  compact
                   title="Chấp nhận"
                   testID={`accept-offer-${msg.id}`}
                   busy={isResponding}
                   disabled={isResponding}
-                  onPress={() => void handleRespondOffer(msg.id, 'ACCEPT')}
+                  onPress={() => void handleRespondOffer(msg.id, 'ACCEPT', msg.offeredPrice)}
                 />
                 <Action
                   secondary
+                  compact
                   title="Từ chối"
                   testID={`reject-offer-${msg.id}`}
                   disabled={isResponding}
@@ -505,6 +830,7 @@ export default function ChatScreen() {
                 />
                 <Action
                   secondary
+                  compact
                   title="Đề xuất lại giá"
                   testID={`toggle-counter-offer-${msg.id}`}
                   disabled={isResponding}
@@ -516,17 +842,60 @@ export default function ChatScreen() {
 
               {isCounterOpen ? (
                 <View style={styles.counterForm} testID={`counter-offer-form-${msg.id}`}>
+                  {counterQuickOffers.length > 0 ? (
+                    <View style={styles.quickOfferRow}>
+                      {counterQuickOffers.map((preset) => {
+                        const active = counterPriceInput.trim() === String(preset.amount);
+                        return (
+                          <Pressable
+                            key={preset.label}
+                            testID={`counter-quick-chip-${msg.id}-${preset.amount}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Đề xuất lại ${preset.amount.toLocaleString('vi-VN')} đồng`}
+                            onPress={() => setCounterPriceInput(String(preset.amount))}
+                            style={({ pressed }) => [
+                              styles.quickOfferChip,
+                              active && styles.quickOfferChipActive,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.quickOfferChipText,
+                                active && styles.quickOfferChipTextActive,
+                              ]}
+                            >
+                              {preset.label} · {preset.amount.toLocaleString('vi-VN')} ₫
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
                   <TextInput
                     testID={`counter-price-input-${msg.id}`}
                     accessibilityLabel="Mức giá đề xuất lại"
                     placeholder="Nhập mức giá đề xuất lại (VND)"
-                    placeholderTextColor={colors.muted}
+                    placeholderTextColor={semantic.color.textSecondary}
                     keyboardType="numeric"
                     value={counterPriceInput}
                     onChangeText={setCounterPriceInput}
                     style={styles.smallInput}
                   />
+                  {counterDeltaHint ? (
+                    <Text
+                      testID={`counter-price-preview-${msg.id}`}
+                      style={[
+                        styles.deltaHintText,
+                        counterDeltaHint.tone === 'success' && styles.deltaHintSuccess,
+                        counterDeltaHint.tone === 'warning' && styles.deltaHintWarning,
+                      ]}
+                    >
+                      {counterDeltaHint.text}
+                    </Text>
+                  ) : null}
                   <Action
+                    compact
                     title="Gửi đề xuất lại"
                     testID={`submit-counter-offer-${msg.id}`}
                     busy={isResponding}
@@ -561,6 +930,11 @@ export default function ChatScreen() {
     );
   };
 
+  const offerDeltaHint = useMemo(
+    () => formatOfferDeltaHint(offerPriceInput, detail?.listingPrice),
+    [offerPriceInput, detail?.listingPrice],
+  );
+
   const listingTitle =
     detail?.listingTitle ??
     detail?.listing?.title ??
@@ -569,11 +943,13 @@ export default function ChatScreen() {
       : 'Đang tải thông tin tin đăng...');
 
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
+    <SafeAreaView edges={['left', 'right']} style={styles.container}>
+      <View ref={shellRef} style={styles.flex} onLayout={measureShellOffset}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : keyboardOffset}
+          style={styles.flex}
+        >
         {hasVisibleRestriction ? (
           <View style={styles.restrictedNoticeWrapper}>
             <RestrictedAccountNotice />
@@ -582,46 +958,222 @@ export default function ChatScreen() {
 
         <View style={styles.topBar}>
           <View style={styles.topBarRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={ui.brand}>
-                {detail?.counterpartyName ? `Đối phương: ${detail.counterpartyName}` : 'CUỘC HỘI THOẠI'}
-              </Text>
-              <Text style={styles.headerListingTitle} numberOfLines={1}>
-                {listingTitle}
-              </Text>
-              {detail?.listingPrice != null ? (
-                <Text style={styles.headerPrice}>
-                  Giá niêm yết: {detail.listingPrice.toLocaleString('vi-VN')} ₫
-                </Text>
-              ) : null}
-              {detail?.agreedPrice != null ? (
-                <Text style={styles.agreedPriceHighlight} testID="agreed-price-banner">
-                  Giá thỏa thuận: {detail.agreedPrice.toLocaleString('vi-VN')} ₫
-                </Text>
-              ) : null}
-            </View>
-            <Action
-              secondary
-              title="Làm mới"
-              testID="chat-refresh-button"
-              onPress={refresh}
+            <UserAvatar
+              size={38}
+              uri={counterpartyAvatar}
+              name={detail?.counterpartyName || 'Thành viên'}
             />
+            <View style={styles.counterpartyMeta}>
+              <View style={styles.counterpartyNameRow}>
+                <Text style={styles.counterpartyName} numberOfLines={1}>
+                  {detail?.counterpartyName
+                    ? `Đối phương: ${detail.counterpartyName}`
+                    : 'CUỘC HỘI THOẠI'}
+                </Text>
+                {isBuyer || isSeller ? (
+                  <View style={styles.rolePill}>
+                    <Text style={styles.rolePillText}>
+                      {isBuyer ? 'Người bán' : 'Người mua'}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+            <Pressable
+              testID="chat-refresh-button"
+              accessibilityRole="button"
+              accessibilityLabel="Làm mới"
+              onPress={refresh}
+              style={({ pressed }) => [styles.refreshPillBtn, pressed && styles.pressed]}
+            >
+              <Icon name="refresh-cw" size={14} color={semantic.color.textPrimary} />
+              <Text style={styles.refreshPillText}>Làm mới</Text>
+            </Pressable>
           </View>
 
-          {reservationNotice ? (
+          <Pressable
+            testID="chat-listing-context"
+            accessibilityRole="button"
+            accessibilityLabel={`Xem tin đăng ${listingTitle}`}
+            disabled={!detail?.listingId}
+            onPress={handleOpenListing}
+            style={({ pressed }) => [
+              styles.listingContextCard,
+              pressed && detail?.listingId ? styles.listingContextCardPressed : null,
+            ]}
+          >
+            {detail?.listingThumbnailUrl ? (
+              <MediaImage
+                uri={detail.listingThumbnailUrl}
+                style={styles.listingThumb}
+                resizeMode="cover"
+                accessibilityLabel={listingTitle}
+              />
+            ) : (
+              <View style={styles.listingThumbPlaceholder}>
+                <Icon name="package" size={20} color={semantic.color.textSecondary} />
+              </View>
+            )}
+            <View style={styles.listingContextBody}>
+              <View style={styles.listingTitleRow}>
+                <Text style={styles.headerListingTitle} numberOfLines={1}>
+                  {listingTitle}
+                </Text>
+                {listingStatusBadge ? (
+                  <StatusIndicator
+                    variant="dot"
+                    tone={listingStatusBadge.tone}
+                    label={listingStatusBadge.label}
+                  />
+                ) : null}
+              </View>
+              <View style={styles.listingPriceLine}>
+                {isFreeListing ? (
+                  <Text style={styles.freePriceTag}>Miễn phí (0đ)</Text>
+                ) : detail?.listingPrice != null ? (
+                  <Text
+                    style={[
+                      styles.headerPrice,
+                      detail.agreedPrice != null &&
+                        detail.agreedPrice < detail.listingPrice &&
+                        styles.headerPriceStrike,
+                    ]}
+                  >
+                    Giá niêm yết: {detail.listingPrice.toLocaleString('vi-VN')} ₫
+                  </Text>
+                ) : null}
+                {detail?.agreedPrice != null ? (
+                  <View style={styles.agreedPriceRow}>
+                    <Text style={styles.agreedPriceHighlight} testID="agreed-price-banner">
+                      Giá thỏa thuận: {detail.agreedPrice.toLocaleString('vi-VN')} ₫
+                    </Text>
+                    {priceSavings > 0 ? (
+                      <View style={styles.savingsPill}>
+                        <Text style={styles.savingsPillText}>
+                          -{priceSavings.toLocaleString('vi-VN')} ₫
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            </View>
+            {detail?.listingId ? (
+              <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
+            ) : null}
+          </Pressable>
+
+          {detail?.activeOrderId && orderBannerCopy ? (
+            <View
+              testID="chat-active-order-banner"
+              style={[
+                styles.orderStatusBanner,
+                orderBannerCopy.tone === 'warning' && styles.orderStatusBannerWarning,
+                orderBannerCopy.tone === 'success' && styles.orderStatusBannerSuccess,
+                orderBannerCopy.tone === 'accent' && styles.orderStatusBannerAccent,
+              ]}
+            >
+              <View style={styles.orderStatusRow}>
+                <Icon
+                  name={orderBannerCopy.tone === 'warning' ? 'clock' : 'shopping-bag'}
+                  size={16}
+                  color={
+                    orderBannerCopy.tone === 'warning'
+                      ? semantic.color.warning
+                      : orderBannerCopy.tone === 'success'
+                        ? semantic.color.success
+                        : semantic.color.accent
+                  }
+                />
+                <View style={styles.orderStatusTextWrap}>
+                  <Text style={styles.orderStatusTitle}>{orderBannerCopy.title}</Text>
+                  {(detail.activeOrderAgreedPrice ?? detail.agreedPrice) != null ? (
+                    <Text style={styles.orderStatusSub}>
+                      Giá giữ chỗ:{' '}
+                      {(
+                        detail.activeOrderAgreedPrice ??
+                        detail.agreedPrice ??
+                        0
+                      ).toLocaleString('vi-VN')}{' '}
+                      ₫
+                    </Text>
+                  ) : null}
+                </View>
+                <Pressable
+                  testID="chat-view-order-button"
+                  accessibilityRole="button"
+                  accessibilityLabel={orderBannerCopy.ctaLabel}
+                  onPress={handleOpenActiveOrder}
+                  style={({ pressed }) => [
+                    styles.orderStatusCta,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.orderStatusCtaText}>{orderBannerCopy.ctaLabel}</Text>
+                  <Icon name="chevron-right" size={14} color={semantic.color.textPrimary} />
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {reservationNotice && !detail?.activeOrderId ? (
             <View style={styles.reservationNoticeBox} testID="reservation-notice-banner">
+              <View style={styles.dealBannerHeader}>
+                <View style={styles.dealBannerTitleRow}>
+                  <Icon name="check-circle" size={16} color={semantic.color.success} />
+                  <Text style={styles.dealBannerTitle}>
+                    Đã chốt giá {(detail?.agreedPrice ?? 0).toLocaleString('vi-VN')} ₫
+                  </Text>
+                </View>
+                {priceSavings > 0 ? (
+                  <View style={styles.savingsBadgeLarge}>
+                    <Text style={styles.savingsBadgeLargeText}>
+                      Tiết kiệm {priceSavings.toLocaleString('vi-VN')} ₫
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={styles.reservationNoticeText}>{reservationNotice}</Text>
+              {isBuyer && canBuyerReserve ? (
+                <Pressable
+                  testID="chat-reserve-agreed-button"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Giữ chỗ với giá ${(detail?.agreedPrice ?? 0).toLocaleString('vi-VN')} đồng`}
+                  onPress={handleReserveFromChat}
+                  style={({ pressed }) => [
+                    styles.reserveBannerCta,
+                    pressed && styles.primaryCtaPressed,
+                  ]}
+                >
+                  <Icon name="bookmark" size={16} color={component.button.primaryFg} />
+                  <Text style={styles.reserveBannerCtaText}>
+                    Giữ chỗ với giá {(detail?.agreedPrice ?? 0).toLocaleString('vi-VN')} ₫
+                  </Text>
+                  <Icon name="arrow-right" size={16} color={component.button.primaryFg} />
+                </Pressable>
+              ) : isSeller ? (
+                <Text style={styles.dealRoleHint}>
+                  Đang chờ người mua gửi yêu cầu giữ chỗ với mức giá đã chốt.
+                </Text>
+              ) : isBuyer && !canBuyerReserve ? (
+                <Text style={styles.dealRoleHint}>
+                  {detail?.listingStatus === 'GIU_CHO'
+                    ? 'Tin đăng hiện đang được giữ chỗ cho một giao dịch khác.'
+                    : 'Tin đăng tạm thời không thể gửi yêu cầu giữ chỗ mới.'}
+                </Text>
+              ) : null}
             </View>
           ) : null}
 
           {restrictionBanner ? (
             <View style={styles.restrictionBox} testID="chat-restriction-banner">
+              <Icon name="info" size={15} color={semantic.color.warning} />
               <Text style={styles.restrictionText}>{restrictionBanner}</Text>
             </View>
           ) : null}
 
           {localError || storeError ? (
-            <View style={{ marginTop: space.xs }}>
+            <View style={styles.errorStrip}>
               <Notice message={localError || storeError || ''} error />
             </View>
           ) : null}
@@ -631,16 +1183,25 @@ export default function ChatScreen() {
           ref={flatListRef}
           data={timelineItems}
           keyExtractor={(item) =>
-            item.kind === 'message' ? `msg:${item.message.id}` : `pending:${item.pending.clientMessageId}`
+            item.kind === 'message'
+              ? `msg:${item.message.id}`
+              : `pending:${item.pending.clientMessageId}`
           }
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              tintColor={semantic.color.accent}
+            />
           }
           contentContainerStyle={styles.messagesList}
           ListEmptyComponent={
             !refreshing ? (
               <View style={styles.emptyChat} testID="chat-empty-messages">
-                <Text style={ui.caption}>
+                <View style={styles.emptyIconWrap}>
+                  <Icon name="message-circle" size={22} color={semantic.color.accent} />
+                </View>
+                <Text style={styles.emptyChatText}>
                   Chưa có tin nhắn nào. Hãy gửi lời chào hoặc đề nghị mức giá phù hợp!
                 </Text>
               </View>
@@ -652,39 +1213,92 @@ export default function ChatScreen() {
         {canMakeOffer ? (
           <View style={styles.offerComposerSection} testID="offer-composer-section">
             {!showOfferForm ? (
-              <Action
-                secondary
-                title="Đề nghị giá"
+              <Pressable
                 testID="open-offer-form-button"
+                accessibilityRole="button"
+                accessibilityLabel="Đề nghị giá"
                 onPress={() => {
                   setLocalError('');
                   setShowOfferForm(true);
                 }}
-              />
+                style={({ pressed }) => [styles.openOfferPill, pressed && styles.pressed]}
+              >
+                <Icon name="tag" size={15} color={semantic.color.accent} />
+                <Text style={styles.openOfferPillText}>Đề nghị giá</Text>
+              </Pressable>
             ) : (
               <View style={styles.offerFormBox} testID="offer-form-box">
-                <Text style={ui.label}>Đề nghị mức giá mới (VND)</Text>
+                <View style={styles.offerFormHeader}>
+                  <Text style={ui.label}>Đề nghị mức giá mới (VND)</Text>
+                  {detail?.listingPrice ? (
+                    <Text style={styles.offerFormListedHint}>
+                      Niêm yết: {detail.listingPrice.toLocaleString('vi-VN')} ₫
+                    </Text>
+                  ) : null}
+                </View>
+                {quickOffers.length > 0 ? (
+                  <View style={styles.quickOfferRow}>
+                    {quickOffers.map((preset) => {
+                      const active = offerPriceInput.trim() === String(preset.amount);
+                      return (
+                        <Pressable
+                          key={preset.label}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Chọn giá ${preset.amount.toLocaleString('vi-VN')} đồng`}
+                          onPress={() => setOfferPriceInput(String(preset.amount))}
+                          style={({ pressed }) => [
+                            styles.quickOfferChip,
+                            active && styles.quickOfferChipActive,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.quickOfferChipText,
+                              active && styles.quickOfferChipTextActive,
+                            ]}
+                          >
+                            {preset.label} · {preset.amount.toLocaleString('vi-VN')} ₫
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
                 <TextInput
                   testID="offer-price-input"
                   accessibilityLabel="Số tiền đề nghị"
                   placeholder="Nhập mức giá mong muốn (VND)"
-                  placeholderTextColor={colors.muted}
+                  placeholderTextColor={semantic.color.textSecondary}
                   keyboardType="numeric"
                   value={offerPriceInput}
                   onChangeText={setOfferPriceInput}
                   style={styles.smallInput}
                 />
+                {offerDeltaHint ? (
+                  <Text
+                    testID="offer-price-preview"
+                    style={[
+                      styles.deltaHintText,
+                      offerDeltaHint.tone === 'success' && styles.deltaHintSuccess,
+                      offerDeltaHint.tone === 'warning' && styles.deltaHintWarning,
+                    ]}
+                  >
+                    {offerDeltaHint.text}
+                  </Text>
+                ) : null}
                 <TextInput
                   testID="offer-note-input"
                   accessibilityLabel="Ghi chú đề nghị giá"
                   placeholder="Ghi chú kèm đề nghị (tùy chọn)"
-                  placeholderTextColor={colors.muted}
+                  placeholderTextColor={semantic.color.textSecondary}
                   value={offerNoteInput}
                   onChangeText={setOfferNoteInput}
                   style={styles.smallInput}
                 />
                 <View style={styles.offerButtonsRow}>
                   <Action
+                    compact
                     title="Gửi đề nghị giá"
                     testID="submit-offer-button"
                     busy={submittingOffer}
@@ -693,6 +1307,7 @@ export default function ChatScreen() {
                   />
                   <Action
                     secondary
+                    compact
                     title="Đóng"
                     testID="cancel-offer-button"
                     disabled={submittingOffer}
@@ -704,7 +1319,7 @@ export default function ChatScreen() {
           </View>
         ) : null}
 
-        <View style={styles.composerBar}>
+        <View style={[styles.composerBar, { paddingBottom: bottomPad }]}>
           <TextInput
             testID="chat-message-input"
             accessibilityLabel="Tin nhắn"
@@ -714,20 +1329,40 @@ export default function ChatScreen() {
                 ? 'Nhập tin nhắn trao đổi đồ dùng, địa điểm hẹn gặp...'
                 : 'Tính năng nhắn tin hiện đang bị khóa'
             }
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={semantic.color.textSecondary}
             editable={canSendMessage}
             value={messageInput}
             onChangeText={setMessageInput}
-            style={[styles.textInput, !canSendMessage && { backgroundColor: '#ecebe4' }]}
+            style={[styles.textInput, !canSendMessage && styles.textInputDisabled]}
           />
-          <Action
-            title="Gửi"
+          <Pressable
             testID="chat-send-button"
+            accessibilityRole="button"
+            accessibilityLabel="Gửi"
+            accessibilityState={{ disabled: !canSendMessage }}
             disabled={!canSendMessage}
             onPress={() => void handleSendText()}
-          />
+            style={({ pressed }) => [
+              styles.sendBtn,
+              !canSendMessage && styles.disabledControl,
+              pressed && canSendMessage && styles.primaryCtaPressed,
+            ]}
+          >
+            <Icon name="send" size={16} color={component.button.primaryFg} />
+            <Text style={styles.sendBtnText}>Gửi</Text>
+          </Pressable>
         </View>
       </KeyboardAvoidingView>
+      <Toast
+        visible={Boolean(toast)}
+        message={toast?.message ?? ''}
+        tone={toast?.tone ?? 'success'}
+        triggerKey={toast?.seq}
+        onDismiss={() => setToast(null)}
+        bottomOffset={bottomPad + 72}
+        testID="chat-action-toast"
+      />
+      </View>
     </SafeAreaView>
   );
 }
@@ -735,90 +1370,320 @@ export default function ChatScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f4ef',
+    backgroundColor: semantic.color.bgCanvas,
+  },
+  flex: {
+    flex: 1,
   },
   restrictedNoticeWrapper: {
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingTop: primitive.space[2],
+    backgroundColor: semantic.color.bgSurface,
   },
   topBar: {
-    padding: space.md,
-    backgroundColor: colors.surface,
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingVertical: primitive.space[3],
+    backgroundColor: semantic.color.bgSurface,
     borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-    gap: space.xs,
+    borderBottomColor: semantic.color.borderHairline,
+    gap: primitive.space[2.5],
   },
   topBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: primitive.space[2.5],
+  },
+  counterpartyMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  counterpartyNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
+  },
+  counterpartyName: {
+    ...semantic.type.cardTitle,
+    flexShrink: 1,
+  },
+  rolePill: {
+    paddingHorizontal: primitive.space[2],
+    paddingVertical: 2,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgTrack,
+  },
+  rolePillText: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+  },
+  refreshPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1],
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1.5],
+    borderRadius: primitive.radius.full,
+    borderWidth: 1,
+    borderColor: semantic.color.borderStrong,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  refreshPillText: {
+    ...semantic.type.micro,
+    color: semantic.color.textPrimary,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  listingContextCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2.5],
+    padding: primitive.space[2.5],
+    borderRadius: primitive.radius.md,
+    backgroundColor: semantic.color.bgSubtle,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+  },
+  listingContextCardPressed: {
+    backgroundColor: semantic.color.bgTrack,
+  },
+  listingThumb: {
+    width: 46,
+    height: 46,
+    borderRadius: primitive.radius.sm,
+    backgroundColor: semantic.color.bgTrack,
+  },
+  listingThumbPlaceholder: {
+    width: 46,
+    height: 46,
+    borderRadius: primitive.radius.sm,
+    backgroundColor: semantic.color.bgTrack,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listingContextBody: {
+    flex: 1,
+    gap: 3,
+  },
+  listingTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: space.sm,
+    gap: primitive.space[2],
   },
   headerListingTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.ink,
+    ...semantic.type.label,
+    flex: 1,
+  },
+  listingPriceLine: {
+    gap: 2,
   },
   headerPrice: {
-    fontSize: 13,
-    color: colors.muted,
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  headerPriceStrike: {
+    textDecorationLine: 'line-through',
+  },
+  freePriceTag: {
+    ...semantic.type.micro,
+    color: semantic.color.freeFg,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  agreedPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: primitive.space[1.5],
   },
   agreedPriceHighlight: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#137333',
-    marginTop: 2,
+    ...semantic.type.label,
+    color: semantic.color.success,
+    fontVariant: ['tabular-nums'],
+  },
+  savingsPill: {
+    paddingHorizontal: primitive.space[1.5],
+    paddingVertical: 1,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.successSoft,
+  },
+  savingsPillText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.bold,
+    color: semantic.color.success,
+    fontVariant: ['tabular-nums'],
+  },
+  orderStatusBanner: {
+    padding: primitive.space[2.5],
+    borderRadius: primitive.radius.md,
+    borderWidth: 1,
+  },
+  orderStatusBannerWarning: {
+    backgroundColor: semantic.color.warningSoft,
+    borderColor: semantic.color.warning,
+  },
+  orderStatusBannerSuccess: {
+    backgroundColor: semantic.color.successSoft,
+    borderColor: semantic.color.success,
+  },
+  orderStatusBannerAccent: {
+    backgroundColor: semantic.color.accentSoft,
+    borderColor: semantic.color.accentBorder,
+  },
+  orderStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
+  },
+  orderStatusTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  orderStatusTitle: {
+    ...semantic.type.label,
+    fontSize: primitive.fontSize.xs,
+  },
+  orderStatusSub: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  orderStatusCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1.5],
+    borderRadius: primitive.radius.md,
+    backgroundColor: semantic.color.bgSurface,
+    borderWidth: 1,
+    borderColor: semantic.color.borderStrong,
+  },
+  orderStatusCtaText: {
+    ...semantic.type.micro,
+    color: semantic.color.textPrimary,
+    fontWeight: primitive.fontWeight.semibold,
   },
   reservationNoticeBox: {
-    padding: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: '#e6f4ea',
+    padding: primitive.space[3],
+    borderRadius: primitive.radius.lg,
+    backgroundColor: semantic.color.successSoft,
     borderWidth: 1,
-    borderColor: '#137333',
-    marginTop: space.xs,
+    borderColor: semantic.color.success,
+    gap: primitive.space[2],
+  },
+  dealBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: primitive.space[1.5],
+  },
+  dealBannerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+  },
+  dealBannerTitle: {
+    ...semantic.type.label,
+    color: semantic.color.success,
+    fontWeight: primitive.fontWeight.bold,
+    fontVariant: ['tabular-nums'],
+  },
+  savingsBadgeLarge: {
+    paddingHorizontal: primitive.space[2],
+    paddingVertical: 2,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  savingsBadgeLargeText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.success,
+    fontVariant: ['tabular-nums'],
   },
   reservationNoticeText: {
-    fontSize: 13,
-    color: '#137333',
-    fontWeight: '600',
-    lineHeight: 18,
+    fontSize: primitive.fontSize.sm,
+    color: semantic.color.textPrimary,
+    lineHeight: 19,
+  },
+  reserveBannerCta: {
+    minHeight: 42,
+    borderRadius: primitive.radius.md,
+    backgroundColor: component.button.primaryBg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: primitive.space[2],
+    paddingHorizontal: primitive.space[3],
+  },
+  reserveBannerCtaText: {
+    fontSize: primitive.fontSize.sm,
+    fontWeight: primitive.fontWeight.semibold,
+    color: component.button.primaryFg,
+    fontVariant: ['tabular-nums'],
+  },
+  dealRoleHint: {
+    ...semantic.type.micro,
+    color: semantic.color.success,
   },
   restrictionBox: {
-    padding: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: '#fef7e0',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: primitive.space[2],
+    padding: primitive.space[2.5],
+    borderRadius: primitive.radius.md,
+    backgroundColor: semantic.color.warningSoft,
     borderWidth: 1,
-    borderColor: '#b06000',
-    marginTop: space.xs,
+    borderColor: semantic.color.warning,
   },
   restrictionText: {
-    fontSize: 13,
-    color: '#b06000',
+    flex: 1,
+    fontSize: primitive.fontSize.sm,
+    color: semantic.color.warning,
     lineHeight: 18,
   },
+  errorStrip: {
+    marginTop: primitive.space[1],
+  },
   messagesList: {
-    padding: space.md,
-    gap: space.sm,
+    padding: semantic.spacing.pageX,
+    gap: primitive.space[2.5],
     flexGrow: 1,
   },
   emptyChat: {
-    padding: space.xl,
+    paddingVertical: primitive.space[8],
+    paddingHorizontal: primitive.space[5],
     alignItems: 'center',
+    gap: primitive.space[2.5],
+  },
+  emptyIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyChatText: {
+    ...semantic.type.caption,
+    textAlign: 'center',
+    lineHeight: 19,
   },
   messageBubble: {
-    maxWidth: '85%',
-    padding: space.md,
-    borderRadius: radius.md,
+    maxWidth: '84%',
+    paddingHorizontal: primitive.space[3],
+    paddingVertical: primitive.space[2.5],
+    borderRadius: primitive.radius.lg,
     borderWidth: 1,
     gap: 4,
   },
   myBubble: {
-    backgroundColor: '#fdf6f0',
-    borderColor: colors.brand,
+    backgroundColor: semantic.color.bgWarmTint,
+    borderColor: semantic.color.accentBorder,
   },
   theirBubble: {
-    backgroundColor: colors.surface,
-    borderColor: colors.line,
+    backgroundColor: semantic.color.bgSurface,
+    borderColor: semantic.color.borderHairline,
   },
   myMessageAlign: {
     alignSelf: 'flex-end',
@@ -827,145 +1692,274 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   senderLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.muted,
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
   },
   messageText: {
-    fontSize: 15,
-    color: colors.ink,
-    lineHeight: 20,
+    ...semantic.type.body,
+    lineHeight: 21,
   },
   timestampRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: space.xs,
+    gap: primitive.space[1],
     marginTop: 2,
   },
   timestampText: {
     fontSize: 11,
-    color: colors.muted,
+    color: semantic.color.textSecondary,
   },
   pendingBubble: {
     borderStyle: 'dashed',
   },
   pendingStatusText: {
-    fontSize: 12,
-    color: colors.muted,
+    ...semantic.type.micro,
     fontStyle: 'italic',
   },
   failedRow: {
-    marginTop: space.xs,
-    gap: space.xs,
+    marginTop: primitive.space[1],
+    gap: primitive.space[1],
   },
   failedStatusText: {
-    fontSize: 12,
-    color: colors.danger,
-    fontWeight: '600',
+    ...semantic.type.micro,
+    color: semantic.color.danger,
+    fontWeight: primitive.fontWeight.semibold,
   },
   offerCard: {
     width: '90%',
-    padding: space.md,
-    borderRadius: radius.md,
-    borderWidth: 2,
-    borderColor: colors.brand,
-    backgroundColor: '#fffaf5',
-    gap: space.xs,
+    padding: primitive.space[3],
+    borderRadius: primitive.radius.lg,
+    borderWidth: 1.5,
+    borderColor: semantic.color.accent,
+    backgroundColor: semantic.color.bgSurface,
+    gap: primitive.space[1.5],
+    ...primitive.elevation.thumb,
+  },
+  offerCardAccepted: {
+    borderColor: semantic.color.success,
+    backgroundColor: semantic.color.successSoft,
   },
   offerHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: space.xs,
+    gap: primitive.space[1.5],
+  },
+  offerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+    flexShrink: 1,
   },
   offerTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.brand,
+    ...semantic.type.label,
+    fontSize: primitive.fontSize.xs,
+    color: semantic.color.accent,
+    flexShrink: 1,
+  },
+  offerTitleAccepted: {
+    color: semantic.color.success,
   },
   offerAmount: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: colors.ink,
+    fontSize: primitive.fontSize.xl,
+    lineHeight: primitive.lineHeight.xl,
+    fontWeight: primitive.fontWeight.bold,
+    color: semantic.color.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   offerContent: {
-    fontSize: 14,
-    color: colors.ink,
+    ...semantic.type.body,
+    fontSize: primitive.fontSize.sm,
+    lineHeight: 20,
   },
   responseNote: {
-    fontSize: 13,
-    color: colors.muted,
+    ...semantic.type.caption,
     fontStyle: 'italic',
   },
+  inlineReserveCta: {
+    marginTop: primitive.space[1],
+    minHeight: 40,
+    borderRadius: primitive.radius.md,
+    backgroundColor: component.button.primaryBg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: primitive.space[1.5],
+    paddingHorizontal: primitive.space[3],
+  },
+  inlineReserveCtaText: {
+    fontSize: primitive.fontSize.sm,
+    fontWeight: primitive.fontWeight.semibold,
+    color: component.button.primaryFg,
+    fontVariant: ['tabular-nums'],
+  },
   offerActionsContainer: {
-    marginTop: space.sm,
-    paddingTop: space.sm,
+    marginTop: primitive.space[2],
+    paddingTop: primitive.space[2.5],
     borderTopWidth: 1,
-    borderTopColor: colors.line,
-    gap: space.sm,
+    borderTopColor: semantic.color.borderHairline,
+    gap: primitive.space[2],
   },
   offerButtonsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space.xs,
+    gap: primitive.space[1.5],
   },
   counterForm: {
-    gap: space.xs,
-    marginTop: space.xs,
+    gap: primitive.space[1.5],
+    marginTop: primitive.space[1],
   },
   badge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: 12,
+    paddingHorizontal: primitive.space[2],
+    paddingVertical: 3,
+    borderRadius: primitive.radius.full,
   },
   badgeText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: primitive.fontWeight.semibold,
   },
   offerComposerSection: {
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-    backgroundColor: colors.surface,
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingTop: primitive.space[2.5],
+    paddingBottom: primitive.space[1],
+    backgroundColor: semantic.color.bgSurface,
     borderTopWidth: 1,
-    borderTopColor: colors.line,
+    borderTopColor: semantic.color.borderHairline,
+  },
+  openOfferPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+    paddingHorizontal: primitive.space[3],
+    paddingVertical: primitive.space[2],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accentSoft,
+    borderWidth: 1,
+    borderColor: semantic.color.accentBorder,
+  },
+  openOfferPillText: {
+    ...semantic.type.label,
+    fontSize: primitive.fontSize.sm,
+    color: semantic.color.accent,
   },
   offerFormBox: {
-    gap: space.xs,
-    paddingBottom: space.xs,
+    gap: primitive.space[2],
+    paddingBottom: primitive.space[1.5],
+  },
+  offerFormHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
+  },
+  offerFormListedHint: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  quickOfferRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: primitive.space[1.5],
+  },
+  quickOfferChip: {
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSubtle,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+  },
+  quickOfferChipActive: {
+    backgroundColor: semantic.color.accentSoft,
+    borderColor: semantic.color.accentBorder,
+  },
+  quickOfferChipText: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  quickOfferChipTextActive: {
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.semibold,
+  },
+  deltaHintText: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  deltaHintSuccess: {
+    color: semantic.color.success,
+    fontWeight: primitive.fontWeight.medium,
+  },
+  deltaHintWarning: {
+    color: semantic.color.warning,
+    fontWeight: primitive.fontWeight.semibold,
   },
   smallInput: {
     borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    fontSize: 14,
-    color: colors.ink,
-    backgroundColor: colors.surface,
+    borderColor: component.input.border,
+    borderRadius: primitive.radius.md,
+    paddingHorizontal: primitive.space[3],
+    paddingVertical: primitive.space[2],
+    fontSize: primitive.fontSize.sm,
+    color: semantic.color.textPrimary,
+    backgroundColor: semantic.color.bgSurface,
   },
   composerBar: {
     flexDirection: 'row',
-    alignItems: 'center',
-    padding: space.md,
-    gap: space.sm,
-    backgroundColor: colors.surface,
+    alignItems: 'flex-end',
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingTop: primitive.space[2.5],
+    gap: primitive.space[2],
+    backgroundColor: semantic.color.bgSurface,
     borderTopWidth: 1,
-    borderTopColor: colors.line,
+    borderTopColor: semantic.color.borderHairline,
   },
   textInput: {
     flex: 1,
     borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
+    borderColor: component.input.border,
+    borderRadius: component.input.radius,
+    paddingHorizontal: primitive.space[3],
+    paddingVertical: primitive.space[2.5],
     minHeight: 44,
     maxHeight: 120,
-    fontSize: 15,
-    color: colors.ink,
-    backgroundColor: colors.surface,
+    fontSize: primitive.fontSize.base,
+    color: semantic.color.textPrimary,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  textInputDisabled: {
+    backgroundColor: component.input.disabledBg,
+    borderColor: semantic.color.borderHairline,
+    color: semantic.color.textSecondary,
+  },
+  sendBtn: {
+    minHeight: 44,
+    paddingHorizontal: primitive.space[4],
+    borderRadius: component.button.radius,
+    backgroundColor: component.button.primaryBg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: primitive.space[1.5],
+  },
+  sendBtnText: {
+    fontSize: primitive.fontSize.sm,
+    fontWeight: primitive.fontWeight.semibold,
+    color: component.button.primaryFg,
+  },
+  primaryCtaPressed: {
+    backgroundColor: component.button.primaryPressedBg,
+  },
+  disabledControl: {
+    opacity: primitive.opacity.disabled,
+  },
+  pressed: {
+    opacity: primitive.opacity.pressed,
   },
 });

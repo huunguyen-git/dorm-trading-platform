@@ -2074,4 +2074,179 @@ describe('P2-03 V12 Review Fixes: draft clientMessageId retry, double-tap refs, 
     expect(screen.getByTestId('chat-send-button').props.accessibilityState.disabled).toBe(true);
     expect(screen.queryByTestId('offer-composer-section')).toBeNull();
   });
+
+  test('UC-21 -> UC-22: buyer sees reserve CTAs after agreedPrice and navigates to ReservationRequest with agreedPriceVnd', async () => {
+    mockRouteParams.conversationId = 'conv-1';
+    const acceptedOffer = makeOfferMessage({
+      id: 'offer-accepted-1',
+      offeredPrice: 120000,
+      offerStatus: 'DA_DONG_Y',
+      responseAction: 'ACCEPT',
+    });
+
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        agreedPrice: 120000,
+        agreedOfferId: 'offer-accepted-1',
+        canReserve: true,
+        activeOrderId: null,
+        reservationNotice:
+          'Đã ghi nhận mức giá thỏa thuận. Lưu ý: Đồng ý giá chưa phải là giữ chỗ hàng, bạn cần gửi yêu cầu giữ chỗ để chính thức giữ đồ.',
+        messages: [acceptedOffer],
+      }),
+    );
+
+    render(<ChatScreen />);
+
+    const bannerReserveBtn = await screen.findByTestId('chat-reserve-agreed-button');
+    expect(screen.getByTestId('offer-card-reserve-button')).toBeTruthy();
+
+    fireEvent.press(bannerReserveBtn);
+    expect(mockNavigate).toHaveBeenCalledWith('ReservationRequest', {
+      listingId: 'listing-1',
+      agreedPriceVnd: 120000,
+    });
+
+    mockNavigate.mockClear();
+    fireEvent.press(screen.getByTestId('offer-card-reserve-button'));
+    expect(mockNavigate).toHaveBeenCalledWith('ReservationRequest', {
+      listingId: 'listing-1',
+      agreedPriceVnd: 120000,
+    });
+
+    mockNavigate.mockClear();
+    fireEvent.press(screen.getByTestId('chat-listing-context'));
+    expect(mockNavigate).toHaveBeenCalledWith('Listing', { id: 'listing-1' });
+  });
+
+  test('UC-21 -> UC-22: shows activeOrderId banner and OrderDetail CTA for buyer and seller, hiding reserve button for seller', async () => {
+    mockRouteParams.conversationId = 'conv-1';
+    mockedChatApi.fetchConversationDetail.mockResolvedValueOnce(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        agreedPrice: 120000,
+        canReserve: false,
+        activeOrderId: 'order-pending-1',
+        activeOrderStatus: 'YEU_CAU',
+        activeOrderAgreedPrice: 120000,
+      }),
+    );
+
+    const { unmount } = render(<ChatScreen />);
+    const viewOrderBtn = await screen.findByTestId('chat-view-order-button');
+    expect(screen.queryByTestId('chat-reserve-agreed-button')).toBeNull();
+    expect(screen.getByText(/Đã gửi yêu cầu giữ chỗ/)).toBeTruthy();
+
+    fireEvent.press(viewOrderBtn);
+    expect(mockNavigate).toHaveBeenCalledWith('OrderDetail', { id: 'order-pending-1' });
+    unmount();
+
+    mockNavigate.mockClear();
+    useSession.setState({ token: 'seller-token', user: sellerUser });
+    mockedChatApi.fetchConversationDetail.mockResolvedValueOnce(
+      makeSampleDetail({
+        currentUserId: sellerUser.id,
+        agreedPrice: 120000,
+        canReserve: false,
+        activeOrderId: 'order-pending-1',
+        activeOrderStatus: 'YEU_CAU',
+        activeOrderAgreedPrice: 120000,
+      }),
+    );
+
+    render(<ChatScreen />);
+    const sellerViewOrderBtn = await screen.findByTestId('chat-view-order-button');
+    expect(screen.queryByTestId('chat-reserve-agreed-button')).toBeNull();
+    expect(screen.getByText(/Người mua đã gửi yêu cầu giữ chỗ/)).toBeTruthy();
+    fireEvent.press(sellerViewOrderBtn);
+    expect(mockNavigate).toHaveBeenCalledWith('OrderDetail', { id: 'order-pending-1' });
+  });
+
+  test('UC-21 UX polish: quick-offer chips, live discount preview & missing-zero warning, and floating Toast feedback', async () => {
+    mockRouteParams.conversationId = 'conv-1';
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        listingPrice: 150000,
+        messages: [],
+      }),
+    );
+
+    const createdOfferMsg = makeOfferMessage({
+      id: 'offer-quick-1',
+      offeredPrice: 135000,
+      offerStatus: 'CHO_PHAN_HOI',
+    });
+    mockedChatApi.createPriceOffer.mockResolvedValueOnce(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        listingPrice: 150000,
+        pendingOfferId: createdOfferMsg.id,
+        pendingOfferPrice: 135000,
+        pendingOfferSenderId: buyerUser.id,
+        messages: [createdOfferMsg],
+        version: 2,
+      }),
+    );
+
+    render(<ChatScreen />);
+    fireEvent.press(await screen.findByTestId('open-offer-form-button'));
+
+    // Quick chip -10% on 150000 => 135000
+    fireEvent.press(screen.getByText(/-10% · 135[.,]000 ₫/));
+    expect(screen.getByTestId('offer-price-input').props.value).toBe('135000');
+    expect(screen.getByTestId('offer-price-preview').props.children).toMatch(
+      /Thấp hơn giá niêm yết 15[.,]000 ₫ \(-10%\)/,
+    );
+
+    // Missing-zero warning when discount >= 50%
+    fireEvent.changeText(screen.getByTestId('offer-price-input'), '15000');
+    expect(screen.getByTestId('offer-price-preview').props.children).toMatch(
+      /Kiểm tra lại số 0 nếu nhập nhầm/,
+    );
+
+    // Select quick chip -10% again and submit -> shows Toast
+    fireEvent.press(screen.getByText(/-10% · 135[.,]000 ₫/));
+    fireEvent.press(screen.getByTestId('submit-offer-button'));
+
+    expect(await screen.findByTestId('chat-action-toast')).toBeTruthy();
+    expect(screen.getByText(/Đã gửi đề nghị giá 135[.,]000 ₫/)).toBeTruthy();
+  });
+
+  test('UC-21 UX polish: counter-offer midpoint quick-chips and live delta preview for seller', async () => {
+    useSession.setState({ token: 'seller-token', user: sellerUser });
+    mockRouteParams.conversationId = 'conv-1';
+
+    const incomingOffer = makeOfferMessage({
+      id: 'offer-counter-src',
+      senderId: buyerUser.id,
+      senderName: buyerUser.name,
+      offeredPrice: 110000,
+      offerStatus: 'CHO_PHAN_HOI',
+      canRespond: true,
+    });
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(
+      makeSampleDetail({
+        currentUserId: sellerUser.id,
+        listingPrice: 150000,
+        pendingOfferId: incomingOffer.id,
+        pendingOfferPrice: 110000,
+        pendingOfferSenderId: buyerUser.id,
+        messages: [incomingOffer],
+      }),
+    );
+
+    render(<ChatScreen />);
+    fireEvent.press(await screen.findByTestId('toggle-counter-offer-offer-counter-src'));
+
+    // Midpoint between 110000 and 150000 = 130000
+    const midpointChip = await screen.findByTestId('counter-quick-chip-offer-counter-src-130000');
+    fireEvent.press(midpointChip);
+
+    expect(screen.getByTestId('counter-price-input-offer-counter-src').props.value).toBe('130000');
+    expect(screen.getByTestId('counter-price-preview-offer-counter-src').props.children).toMatch(
+      /Thấp hơn giá niêm yết 20[.,]000 ₫ \(-13%\)/,
+    );
+  });
 });
