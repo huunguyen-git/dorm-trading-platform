@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { NavigationContainer, type NavigationState } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
@@ -26,9 +27,15 @@ import ChatScreen from '../screens/ChatScreen';
 import SellerReviewsScreen from '../screens/SellerReviewsScreen';
 import ReportScreen from '../screens/ReportScreen';
 import { semantic } from '../theme';
+import { useSession } from '../auth/session';
+import { useInboxRead } from '../chat/inboxRead';
+import { useChat } from '../chat/store';
+import { useOrders } from '../orders/store';
+import { useTransactions } from '../transactions/store';
 
 const Stack = createNativeStackNavigator<RootStack>();
 const TERRACOTTA_HEADER_ROUTES = new Set(['Listings', 'Profile', 'Login', 'HelpCenter']);
+const ACTIVITY_POLL_ROUTES = new Set(['Listings', 'Profile', 'Orders', 'Transactions', 'MyListings']);
 
 function getActiveRouteName(state: NavigationState | undefined): string {
   if (!state || !state.routes || state.routes.length === 0) {
@@ -45,6 +52,66 @@ function getActiveRouteName(state: NavigationState | undefined): string {
 export default function AppNavigator() {
   const [activeRoute, setActiveRoute] = useState<string>('Listings');
   const hasTerracottaHeader = TERRACOTTA_HEADER_ROUTES.has(activeRoute);
+  const memberId = useSession((state) =>
+    state.token && state.user?.roles.includes('MEMBER') ? state.user.id : null,
+  );
+  const lastActivityRefresh = useRef<{ viewerId: string; time: number } | null>(null);
+
+  useEffect(() => {
+    if (memberId) {
+      void useInboxRead.getState().hydrate(memberId);
+    }
+  }, [memberId]);
+
+  useEffect(() => {
+    if (!memberId || !ACTIVITY_POLL_ROUTES.has(activeRoute)) return;
+    const controller = new AbortController();
+    let loading = false;
+    const refreshActivity = async () => {
+      if (
+        controller.signal.aborted ||
+        loading ||
+        AppState.currentState === 'background' ||
+        AppState.currentState === 'inactive'
+      ) {
+        return;
+      }
+      const now = Date.now();
+      const last = lastActivityRefresh.current;
+      if (last?.viewerId === memberId && now - last.time < 4000) return;
+      lastActivityRefresh.current = { viewerId: memberId, time: now };
+      loading = true;
+      try {
+        await useInboxRead.getState().hydrate(memberId);
+        const [chatResult] = await Promise.allSettled([
+          useChat.getState().loadConversations({ silent: true, signal: controller.signal }),
+          useOrders.getState().loadNotifications(),
+          useTransactions.getState().loadPendingActionCount(),
+        ]);
+        if (
+          chatResult.status === 'fulfilled' &&
+          !controller.signal.aborted &&
+          useSession.getState().user?.id === memberId
+        ) {
+          useInboxRead.getState().syncBaseline(memberId, chatResult.value);
+        }
+      } catch {
+        // Ignore transient background poll failures
+      } finally {
+        loading = false;
+      }
+    };
+    void refreshActivity();
+    const timer = setInterval(() => void refreshActivity(), 8000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshActivity();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+      controller.abort();
+    };
+  }, [activeRoute, memberId]);
 
   return (
     <NavigationContainer
@@ -156,7 +223,7 @@ export default function AppNavigator() {
         <Stack.Screen
           name="Orders"
           component={OrdersScreen}
-          options={{ title: 'Giao dịch của tôi', headerShown: false }}
+          options={{ title: 'Giữ chỗ & lịch hẹn', headerShown: false }}
         />
         <Stack.Screen
           name="OrderDetail"

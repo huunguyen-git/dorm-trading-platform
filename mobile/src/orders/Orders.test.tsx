@@ -1,11 +1,12 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { api } from '../api/client';
 import { useSession, type User } from '../auth/session';
 import { useDiscovery } from '../listings/discoveryStore';
 import { useSellerListings } from '../listings/sellerStore';
+import { useTransactions } from '../transactions/store';
 import { useOrders } from './store';
 import {
   buildPresetMeetingTime,
@@ -18,6 +19,7 @@ import {
 import ReservationRequestScreen from '../screens/ReservationRequestScreen';
 import OrdersScreen from '../screens/OrdersScreen';
 import OrderDetailScreen from '../screens/OrderDetailScreen';
+import TransactionsScreen from '../screens/TransactionsScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import MyListingsScreen from '../screens/MyListingsScreen';
 
@@ -372,12 +374,18 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     });
     mockedApi
       .mockResolvedValueOnce(makeListingDetailPayload())
+      .mockResolvedValueOnce([{ listingId: 'listing-1', buyerId: buyerUser.id, agreedPrice: 140000 }])
+      .mockResolvedValueOnce([{ listingId: 'listing-1', buyerId: buyerUser.id, agreedPrice: 140000 }])
       .mockResolvedValueOnce(createdOrder);
 
     render(<ReservationRequestScreen />);
 
     expect(screen.getByTestId('reservation-not-locked-warning')).toBeTruthy();
     expect(screen.getByTestId('reservation-combo-note')).toBeTruthy();
+    expect(screen.getByTestId('reservation-time-input').props.value).toBe('');
+    await waitFor(() =>
+      expect(screen.getByTestId('reservation-applied-price').props.children).toBe('140.000đ'),
+    );
 
     fireEvent.changeText(screen.getByTestId('reservation-location-input'), 'Cổng KTX Khu A');
     fireEvent.changeText(screen.getByTestId('reservation-note-input'), 'Mình lấy nguyên bộ');
@@ -388,6 +396,7 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
         '/orders',
         expect.objectContaining({
           method: 'POST',
+          body: expect.stringContaining('"agreedPriceVnd":140000'),
         }),
       );
       expect(mockReplace).toHaveBeenCalledWith('OrderDetail', {
@@ -422,11 +431,11 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
 
     render(<ReservationRequestScreen />);
 
-    // Syncs default location from loaded detail when opened without params.listing
+    // The listing's area does not become a meeting point automatically.
     await waitFor(() => {
-      expect(screen.getByTestId('reservation-location-input').props.value).toBe('Cổng KTX Khu B');
+      expect(screen.getByTestId('reservation-applied-price').props.children).toBe('0đ · Cho tặng');
     });
-    expect(screen.getByTestId('reservation-applied-price').props.children).toBe('0đ · Cho tặng');
+    expect(screen.getByTestId('reservation-location-input').props.value).toBe('');
 
     // Invalid calendar rollover date 2026-02-31
     fireEvent.changeText(screen.getByTestId('reservation-time-input'), '2026-02-31 18:00');
@@ -1172,7 +1181,8 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     expect(orderShortcuts).toHaveLength(1);
     const unreadBadge = await screen.findByTestId('profile-orders-unread-badge');
     expect(unreadBadge).toBeTruthy();
-    expect(screen.getByText('3')).toBeTruthy();
+    expect(within(unreadBadge).getByText('3')).toBeTruthy();
+    expect(within(screen.getByTestId('bottom-nav-orders-badge')).getByText('3')).toBeTruthy();
     expect(
       mockedApi.mock.calls.some((call) => String(call[0]).startsWith('/notifications?')),
     ).toBe(true);
@@ -1462,7 +1472,8 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     mockRouteParams = { listingId: 'listing-net-err' };
     mockedApi
       .mockRejectedValueOnce(new Error('Không thể kết nối máy chủ.'))
-      .mockResolvedValueOnce(makeListingDetailPayload({ id: 'listing-net-err', priceVnd: 150000 }));
+      .mockResolvedValueOnce(makeListingDetailPayload({ id: 'listing-net-err', priceVnd: 150000 }))
+      .mockResolvedValueOnce([]);
 
     const { unmount } = render(<ReservationRequestScreen />);
 
@@ -1480,8 +1491,10 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     // Pressing retry loads preview and unblocks submit
     fireEvent.press(screen.getByTestId('reservation-detail-retry-button'));
     expect(await screen.findByTestId('reservation-listing-summary')).toBeTruthy();
-    expect(screen.getByTestId('submit-reservation-request').props.accessibilityState.disabled).toBe(
-      false,
+    await waitFor(() =>
+      expect(screen.getByTestId('submit-reservation-request').props.accessibilityState.disabled).toBe(
+        false,
+      ),
     );
     unmount();
 
@@ -1499,17 +1512,18 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
         itemCount: 1,
         locationName: 'KTX Khu A ĐHQG-HCM',
       },
-      agreedPriceVnd: 0,
     };
-    mockedApi.mockResolvedValueOnce(
-      makeListingDetailPayload({
-        id: 'listing-paid',
-        title: 'Quạt đứng Senko',
-        priceVnd: 150000,
-        isCombo: false,
-        isFree: false,
-      }),
-    );
+    mockedApi
+      .mockResolvedValueOnce(
+        makeListingDetailPayload({
+          id: 'listing-paid',
+          title: 'Quạt đứng Senko',
+          priceVnd: 150000,
+          isCombo: false,
+          isFree: false,
+        }),
+      )
+      .mockResolvedValueOnce([{ listingId: 'listing-paid', buyerId: buyerUser.id, agreedPrice: 0 }]);
 
     render(<ReservationRequestScreen />);
 
@@ -1964,5 +1978,138 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
         }),
       );
     });
+  });
+
+  test('UC-25 modern booking UX: hides duplicate propose buttons during pending schedule proposal and leaves schedule inputs empty by default', async () => {
+    mockRouteParams = { id: 'order-schedule-ux' };
+    act(() => {
+      useSession.setState({ token: 'buyer-jwt-token', user: buyerUser, loading: false });
+    });
+
+    const pendingProp = {
+      id: 'prop-pending-1',
+      orderId: 'order-schedule-ux',
+      proposedById: sellerUser.id,
+      proposedByName: sellerUser.name,
+      proposedTime: '2026-12-20T11:00:00Z',
+      proposedLocation: 'Sảnh tòa A1 KTX Khu A',
+      note: null,
+      status: 'CHO_XAC_NHAN' as const,
+      rejectReason: null,
+      respondedById: null,
+      respondedAt: null,
+      createdAt: '2026-12-08T10:00:00Z',
+      canConfirm: true,
+      canReject: true,
+    };
+
+    mockedApi.mockResolvedValueOnce(
+      makeOrderDetail({
+        id: 'order-schedule-ux',
+        status: 'GIU_CHO',
+        pendingScheduleProposal: pendingProp,
+        scheduleProposals: [pendingProp],
+        viewer: {
+          isBuyer: true,
+          isSeller: false,
+          canAccept: false,
+          canReject: false,
+          canCancel: true,
+          canProposeSchedule: true,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: false,
+        },
+      }),
+    );
+
+    const first = render(<OrderDetailScreen />);
+    expect(await first.findByTestId('confirm-schedule-button')).toBeTruthy();
+    expect(first.getByTestId('reject-schedule-button')).toBeTruthy();
+    // Duplicate standalone & dock propose buttons must be hidden while a proposal awaits response
+    expect(first.queryByTestId('open-schedule-form-button')).toBeNull();
+    expect(first.queryByTestId('dock-propose-schedule-button')).toBeNull();
+    first.unmount();
+
+    // When no pending schedule proposal awaits response, standalone button appears and opens with empty inputs
+    useOrders.getState().reset();
+    mockedApi.mockResolvedValueOnce(
+      makeOrderDetail({
+        id: 'order-schedule-ux',
+        status: 'GIU_CHO',
+        pendingScheduleProposal: null,
+        scheduleProposals: [],
+        viewer: {
+          isBuyer: true,
+          isSeller: false,
+          canAccept: false,
+          canReject: false,
+          canCancel: true,
+          canProposeSchedule: true,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: false,
+        },
+      }),
+    );
+
+    render(<OrderDetailScreen />);
+    const openBtn = await screen.findByTestId('open-schedule-form-button');
+    fireEvent.press(openBtn);
+
+    expect(screen.getByTestId('schedule-time-input').props.value).toBe('');
+    expect(screen.getByTestId('schedule-location-input').props.value).toBe('');
+
+    // Submitting blank time shows inline validation message
+    fireEvent.press(screen.getByTestId('submit-schedule-proposal-button'));
+    expect(screen.getByText('Vui lòng chọn hoặc nhập thời gian hẹn giao nhận.')).toBeTruthy();
+  });
+
+  test('OrdersScreen and TransactionsScreen render unified 2-segment switcher with badges and switch both ways', async () => {
+    useOrders.setState({ unreadCount: 2 });
+    useTransactions.setState({ pendingActionCount: 3 });
+
+    mockedApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/notifications')) {
+        return { unreadCount: 2, items: [] };
+      }
+      if (path.startsWith('/orders')) {
+        return { items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
+      }
+      if (path.startsWith('/transactions')) {
+        return {
+          items: [],
+          page: 0,
+          size: 20,
+          totalElements: 0,
+          totalPages: 0,
+          counts: {
+            all: 0,
+            actionRequired: 3,
+            dangGiao: 0,
+            choXacNhan: 0,
+            choXuLy: 0,
+            hoanTat: 0,
+            huy: 0,
+          },
+        };
+      }
+      return {};
+    });
+
+    const ordersView = render(<OrdersScreen />);
+    expect(await ordersView.findByTestId('order-mode-switcher')).toBeTruthy();
+    expect(ordersView.getByTestId('orders-mode-reservations-badge')).toBeTruthy();
+    expect(ordersView.getByTestId('orders-mode-transactions-badge')).toBeTruthy();
+    fireEvent.press(ordersView.getByTestId('orders-mode-transactions'));
+    expect(mockNavigate).toHaveBeenCalledWith('Transactions');
+    ordersView.unmount();
+
+    mockNavigate.mockClear();
+    const txView = render(<TransactionsScreen />);
+    expect(await txView.findByTestId('order-mode-switcher')).toBeTruthy();
+    expect(txView.getByTestId('orders-mode-reservations-badge')).toBeTruthy();
+    expect(txView.getByTestId('orders-mode-transactions-badge')).toBeTruthy();
+    fireEvent.press(txView.getByTestId('orders-mode-reservations'));
+    expect(mockNavigate).toHaveBeenCalledWith('Orders');
+    txView.unmount();
   });
 });

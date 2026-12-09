@@ -204,7 +204,19 @@ public class OrderService {
             throw new AuthFailure(409, "LISTING_ALREADY_RESERVED", "Tin đăng này hiện đang có giữ chỗ hiệu lực.");
         }
 
-        int agreedPrice = req.agreedPriceVnd() != null ? req.agreedPriceVnd() : listing.priceVnd();
+        Integer negotiatedPrice = listing.priceVnd() == 0 ? null : db.queryForList(
+                """
+                SELECT gia_thoa_thuan FROM hoi_thoais
+                WHERE ma_tin = ? AND nguoi_mua_id = ? AND nguoi_ban_id = ?
+                    AND gia_thoa_thuan IS NOT NULL
+                """,
+                Integer.class, listing.id(), buyerId, listing.sellerId()
+        ).stream().findFirst().orElse(null);
+        if (negotiatedPrice != null && req.agreedPriceVnd() != null && !negotiatedPrice.equals(req.agreedPriceVnd())) {
+            throw new AuthFailure(409, "RESERVATION_PRICE_CHANGED", "Giá giữ chỗ đã thay đổi. Vui lòng kiểm tra lại giá thỏa thuận.");
+        }
+        int agreedPrice = negotiatedPrice != null ? negotiatedPrice
+                : req.agreedPriceVnd() != null ? req.agreedPriceVnd() : listing.priceVnd();
         if (agreedPrice < 0) {
             throw new AuthFailure(400, "INVALID_INPUT", "Giá thỏa thuận không được âm.");
         }

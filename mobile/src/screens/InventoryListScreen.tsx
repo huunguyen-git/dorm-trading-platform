@@ -1,9 +1,9 @@
+import CatalogImage from '../components/CatalogImage';
 import { useCallback, useContext, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -13,7 +13,6 @@ import {
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
 import { useSession } from '../auth/session';
 import { useInventory } from '../inventory/store';
 import type { InventoryItem, InventoryItemStatus } from '../inventory/types';
@@ -24,7 +23,6 @@ import {
   Icon,
   InlineBanner,
   StatusIndicator,
-  type BottomNavTab,
   type StatusTone,
 } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
@@ -51,6 +49,7 @@ export default function InventoryListScreen() {
   const { items, loading, error, loadItems, deleteItem, clearError } = useInventory();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string>('');
+  const [refreshing, setRefreshing] = useState(false);
 
   const canCreate = Boolean(token) && !(user && !user.roles.includes('MEMBER'));
   const readyCount = items.filter((entry) => entry.trangThai === 'KHA_DUNG').length;
@@ -65,12 +64,15 @@ export default function InventoryListScreen() {
   );
 
   const handleRefresh = async () => {
+    setRefreshing(true);
     setActionError('');
     clearError();
     try {
       await loadItems();
     } catch {
       // error handled in store
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -106,15 +108,6 @@ export default function InventoryListScreen() {
     } finally {
       setDeletingId(null);
     }
-  };
-
-  const handleBottomNav = (target: BottomNavTab) => {
-    if (target === 'InventoryList') return;
-    if (target === 'CreateListing') {
-      navigation.navigate('CreateListing');
-      return;
-    }
-    navigation.navigate(target);
   };
 
   return (
@@ -176,7 +169,7 @@ export default function InventoryListScreen() {
         keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl
-            refreshing={loading}
+            refreshing={refreshing || (loading && items.length === 0)}
             onRefresh={handleRefresh}
             tintColor={semantic.color.accent}
             colors={[semantic.color.accent]}
@@ -230,8 +223,8 @@ export default function InventoryListScreen() {
               >
                 <View style={styles.thumbWrap}>
                   {item.hinhAnh && item.hinhAnh.length > 0 ? (
-                    <Image
-                      source={buildMediaImageSource(item.hinhAnh[0], token)}
+                    <CatalogImage
+                      url={item.hinhAnh[0]}
                       style={styles.thumbnail}
                       accessibilityLabel={item.ten}
                     />
@@ -352,7 +345,7 @@ export default function InventoryListScreen() {
         }}
       />
 
-      <BottomNavBar activeTab="InventoryList" onNavigate={handleBottomNav} />
+      <BottomNavBar activeTab="InventoryList" />
     </View>
   );
 }

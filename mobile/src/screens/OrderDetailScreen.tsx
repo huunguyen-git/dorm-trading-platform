@@ -2,7 +2,6 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,7 +13,7 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { resolveMediaUrl } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { formatReputationSummary } from '../listings/types';
@@ -111,7 +110,7 @@ export default function OrderDetailScreen() {
 
   // Lucian #305 BottomSheet modal states
   const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
-  const [scheduleTimeText, setScheduleTimeText] = useState(() => buildPresetMeetingTime(1, 18));
+  const [scheduleTimeText, setScheduleTimeText] = useState('');
   const [scheduleLocation, setScheduleLocation] = useState('');
   const [scheduleNote, setScheduleNote] = useState('');
   const [scheduleTimeError, setScheduleTimeError] = useState('');
@@ -292,16 +291,13 @@ export default function OrderDetailScreen() {
   };
 
   const openScheduleSheet = () => {
-    if (!order) return;
+    if (!order || submitting) return;
     setActionError('');
     setScheduleTimeError('');
     setScheduleLocationError('');
-    setScheduleLocation(
-      order.meetingLocation ??
-        order.pendingScheduleProposal?.proposedLocation ??
-        order.listing.locationName ??
-        QUICK_MEETING_LOCATIONS[0],
-    );
+    setScheduleTimeText('');
+    setScheduleLocation('');
+    setScheduleNote('');
     setScheduleSheetOpen(true);
   };
 
@@ -310,6 +306,10 @@ export default function OrderDetailScreen() {
     setScheduleTimeError('');
     setScheduleLocationError('');
 
+    if (!scheduleTimeText.trim()) {
+      setScheduleTimeError('Vui lòng chọn hoặc nhập thời gian hẹn giao nhận.');
+      return;
+    }
     const iso = parseMeetingTimeInput(scheduleTimeText);
     if (!iso) {
       setScheduleTimeError('Định dạng thời gian không hợp lệ. Dùng YYYY-MM-DD HH:mm.');
@@ -446,12 +446,16 @@ export default function OrderDetailScreen() {
   const isHighTrustCounterparty = counterparty.reputationScore >= 120;
   const isFreeListing = Boolean(order.listing.isFree || order.listing.listedPriceVnd === 0);
   const hasPriceDiff = order.agreedPriceVnd !== order.listing.listedPriceVnd;
-  const listingThumbUri = order.listing.thumbnailUrl
-    ? resolveMediaUrl(order.listing.thumbnailUrl)
-    : null;
+  const listingThumbUrl = order.listing.thumbnailUrl ?? null;
   const pastProposals = order.scheduleProposals.filter(
     (p) => p.id !== order.pendingScheduleProposal?.id,
   );
+  const hasPendingScheduleAwaitingResponse = Boolean(
+    order.pendingScheduleProposal &&
+      (order.pendingScheduleProposal.canConfirm || order.pendingScheduleProposal.canReject),
+  );
+  const showStandaloneProposeSchedule =
+    order.viewer.canProposeSchedule && !hasPendingScheduleAwaitingResponse;
   const isWithdrawPending = order.status === 'YEU_CAU';
   const hasPendingUnavailability =
     order.status === 'YEU_CAU' &&
@@ -620,9 +624,9 @@ export default function OrderDetailScreen() {
               onPress={() => navigation.navigate('Listing', { id: order.listing.id })}
               style={({ pressed }) => [styles.listingRow, pressed && styles.pressed]}
             >
-              {listingThumbUri ? (
-                <Image
-                  source={{ uri: listingThumbUri }}
+              {listingThumbUrl ? (
+                <CatalogImage
+                  url={listingThumbUrl}
                   style={styles.listingThumb}
                   resizeMode="cover"
                 />
@@ -734,14 +738,14 @@ export default function OrderDetailScreen() {
 
             <View style={styles.itemsList}>
               {order.items.map((item, idx) => {
-                const itemThumb = item.images[0] ? resolveMediaUrl(item.images[0]) : null;
+                const itemThumb = item.images[0] ?? null;
                 return (
                   <Fragment key={item.id}>
                     {idx > 0 ? <HairlineDivider insetLeft={64} /> : null}
                     <View style={styles.itemRow}>
                       {itemThumb ? (
-                        <Image
-                          source={{ uri: itemThumb }}
+                        <CatalogImage
+                          url={itemThumb}
                           style={styles.itemThumb}
                           resizeMode="cover"
                         />
@@ -851,7 +855,8 @@ export default function OrderDetailScreen() {
                           testID="reject-schedule-button"
                           disabled={submitting}
                           accessibilityRole="button"
-                          accessibilityLabel="Chưa đồng ý lịch hẹn"
+                          accessibilityLabel="Chưa đồng ý hoặc đề xuất lịch khác"
+                          accessibilityState={{ disabled: submitting }}
                           onPress={() => {
                             setActionError('');
                             setScheduleRejectReason('');
@@ -859,16 +864,18 @@ export default function OrderDetailScreen() {
                           }}
                           style={({ pressed }) => [
                             styles.secondaryBtn,
-                            pressed && styles.pressed,
+                            submitting && styles.disabledBtn,
+                            pressed && !submitting && styles.pressed,
                           ]}
                         >
-                          <Text style={styles.secondaryBtnText}>Chưa đồng ý</Text>
+                          <Text style={styles.secondaryBtnText}>Chưa đồng ý / Đổi lịch</Text>
                         </Pressable>
                         <Pressable
                           testID="confirm-schedule-button"
                           disabled={submitting}
                           accessibilityRole="button"
                           accessibilityLabel="Xác nhận lịch hẹn"
+                          accessibilityState={{ disabled: submitting, busy: submitting }}
                           onPress={() => handleConfirmProposal(order.pendingScheduleProposal!.id)}
                           style={({ pressed }) => [
                             styles.primaryBtn,
@@ -877,8 +884,14 @@ export default function OrderDetailScreen() {
                             pressed && !submitting && styles.primaryBtnPressed,
                           ]}
                         >
-                          <Icon name="check" size={15} color={component.button.primaryFg} />
-                          <Text style={styles.primaryBtnText}>Xác nhận lịch hẹn</Text>
+                          {submitting ? (
+                            <ActivityIndicator size="small" color={component.button.primaryFg} />
+                          ) : (
+                            <Icon name="check" size={15} color={component.button.primaryFg} />
+                          )}
+                          <Text style={styles.primaryBtnText}>
+                            {submitting ? 'Đang xử lý…' : 'Xác nhận lịch hẹn'}
+                          </Text>
                         </Pressable>
                       </View>
                     ) : order.pendingScheduleProposal.canReject ? (
@@ -893,6 +906,7 @@ export default function OrderDetailScreen() {
                             disabled={submitting}
                             accessibilityRole="button"
                             accessibilityLabel="Chưa đồng ý lịch hẹn"
+                            accessibilityState={{ disabled: submitting }}
                             onPress={() => {
                               setActionError('');
                               setScheduleRejectReason('');
@@ -900,10 +914,12 @@ export default function OrderDetailScreen() {
                             }}
                             style={({ pressed }) => [
                               styles.secondaryBtn,
-                              pressed && styles.pressed,
+                              styles.flex,
+                              submitting && styles.disabledBtn,
+                              pressed && !submitting && styles.pressed,
                             ]}
                           >
-                            <Text style={styles.secondaryBtnText}>Chưa đồng ý</Text>
+                            <Text style={styles.secondaryBtnText}>Chưa đồng ý / Đổi lịch</Text>
                           </Pressable>
                         </View>
                       </View>
@@ -915,17 +931,23 @@ export default function OrderDetailScreen() {
                   </View>
                 ) : null}
 
-                {order.viewer.canProposeSchedule ? (
+                {showStandaloneProposeSchedule ? (
                   <Pressable
                     testID="open-schedule-form-button"
+                    disabled={submitting}
                     accessibilityRole="button"
+                    accessibilityState={{ disabled: submitting }}
                     accessibilityLabel={
                       order.scheduleConfirmed
                         ? 'Đề xuất đổi lịch hẹn'
                         : 'Đề xuất thời gian & địa điểm'
                     }
                     onPress={openScheduleSheet}
-                    style={({ pressed }) => [styles.scheduleTriggerBtn, pressed && styles.pressed]}
+                    style={({ pressed }) => [
+                      styles.scheduleTriggerBtn,
+                      submitting && styles.disabledBtn,
+                      pressed && !submitting && styles.pressed,
+                    ]}
                   >
                     <Icon name="calendar" size={16} color={semantic.color.accent} />
                     <Text style={styles.scheduleTriggerText}>
@@ -1102,15 +1124,19 @@ export default function OrderDetailScreen() {
                   </Text>
                 ) : null}
                 <View style={styles.rowActions}>
-                  {order.viewer.canProposeSchedule ? (
+                  {showStandaloneProposeSchedule ? (
                     <Pressable
+                      testID="dock-propose-schedule-button"
+                      disabled={submitting}
                       accessibilityRole="button"
                       accessibilityLabel="Đề xuất lịch hẹn"
+                      accessibilityState={{ disabled: submitting }}
                       onPress={openScheduleSheet}
                       style={({ pressed }) => [
                         styles.secondaryBtn,
                         styles.flex,
-                        pressed && styles.pressed,
+                        submitting && styles.disabledBtn,
+                        pressed && !submitting && styles.pressed,
                       ]}
                     >
                       <Text style={styles.secondaryBtnText}>
@@ -1122,6 +1148,7 @@ export default function OrderDetailScreen() {
                     testID="cancel-reservation-button"
                     disabled={submitting}
                     accessibilityRole="button"
+                    accessibilityState={{ disabled: submitting }}
                     accessibilityLabel={
                       isWithdrawPending ? 'Rút yêu cầu giữ chỗ' : 'Hủy giữ chỗ'
                     }
@@ -1132,9 +1159,9 @@ export default function OrderDetailScreen() {
                     }}
                     style={({ pressed }) => [
                       styles.dangerSoftBtn,
-                      !order.viewer.canProposeSchedule && styles.flex,
+                      !showStandaloneProposeSchedule && styles.flex,
                       submitting && styles.disabledBtn,
-                      pressed && styles.pressed,
+                      pressed && !submitting && styles.pressed,
                     ]}
                   >
                     <Text style={styles.dangerSoftBtnText}>
@@ -1170,11 +1197,19 @@ export default function OrderDetailScreen() {
               return (
                 <Pressable
                   key={preset.label}
+                  disabled={submitting}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active, disabled: submitting }}
                   onPress={() => {
                     setScheduleTimeText(preset.value);
                     setScheduleTimeError('');
                   }}
-                  style={[styles.chip, active && styles.chipActive]}
+                  style={({ pressed }) => [
+                    styles.chip,
+                    active && styles.chipActive,
+                    submitting && styles.disabledBtn,
+                    pressed && !submitting && styles.pressed,
+                  ]}
                 >
                   <Icon
                     name="clock"
@@ -1202,6 +1237,7 @@ export default function OrderDetailScreen() {
             }}
             error={scheduleTimeError}
             leadingIcon="calendar"
+            editable={!submitting}
           />
 
           <FormField
@@ -1216,6 +1252,7 @@ export default function OrderDetailScreen() {
             }}
             error={scheduleLocationError}
             leadingIcon="map-pin"
+            editable={!submitting}
           />
 
           <View style={styles.chipRow}>
@@ -1225,11 +1262,19 @@ export default function OrderDetailScreen() {
                 <Pressable
                   key={loc}
                   testID={`schedule-loc-chip-${i}`}
+                  disabled={submitting}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active, disabled: submitting }}
                   onPress={() => {
                     setScheduleLocation(loc);
                     setScheduleLocationError('');
                   }}
-                  style={[styles.chip, active && styles.chipActive]}
+                  style={({ pressed }) => [
+                    styles.chip,
+                    active && styles.chipActive,
+                    submitting && styles.disabledBtn,
+                    pressed && !submitting && styles.pressed,
+                  ]}
                 >
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>{loc}</Text>
                 </Pressable>
@@ -1243,6 +1288,7 @@ export default function OrderDetailScreen() {
             placeholder="Ví dụ: Gặp trước cổng bảo vệ"
             value={scheduleNote}
             onChangeText={setScheduleNote}
+            editable={!submitting}
           />
         </View>
       </BottomSheet>
@@ -1257,20 +1303,28 @@ export default function OrderDetailScreen() {
         footerSlot={
           <View style={styles.rowActions}>
             <Pressable
+              disabled={submitting}
+              accessibilityState={{ disabled: submitting }}
               onPress={() => setRejectSheetOpen(false)}
-              style={[styles.secondaryBtn, styles.flex]}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                styles.flex,
+                submitting && styles.disabledBtn,
+                pressed && !submitting && styles.pressed,
+              ]}
             >
               <Text style={styles.secondaryBtnText}>Quay lại</Text>
             </Pressable>
             <Pressable
               testID="confirm-reject-reservation-button"
               disabled={submitting}
+              accessibilityState={{ disabled: submitting, busy: submitting }}
               onPress={() => void handleConfirmRejectReservation()}
               style={({ pressed }) => [
                 styles.dangerPrimaryBtn,
                 styles.flex,
                 submitting && styles.disabledBtn,
-                pressed && styles.pressed,
+                pressed && !submitting && styles.pressed,
               ]}
             >
               <Text style={styles.dangerPrimaryBtnText}>
@@ -1290,8 +1344,10 @@ export default function OrderDetailScreen() {
               return (
                 <Pressable
                   key={preset}
+                  disabled={submitting}
+                  accessibilityState={{ selected: active, disabled: submitting }}
                   onPress={() => setReasonText(preset)}
-                  style={[styles.chip, active && styles.chipActive]}
+                  style={[styles.chip, active && styles.chipActive, submitting && styles.disabledBtn]}
                 >
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>{preset}</Text>
                 </Pressable>
@@ -1325,20 +1381,28 @@ export default function OrderDetailScreen() {
         footerSlot={
           <View style={styles.rowActions}>
             <Pressable
+              disabled={submitting}
+              accessibilityState={{ disabled: submitting }}
               onPress={() => setCancelSheetOpen(false)}
-              style={[styles.secondaryBtn, styles.flex]}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                styles.flex,
+                submitting && styles.disabledBtn,
+                pressed && !submitting && styles.pressed,
+              ]}
             >
               <Text style={styles.secondaryBtnText}>Giữ lại</Text>
             </Pressable>
             <Pressable
               testID="confirm-cancel-reservation-button"
               disabled={submitting}
+              accessibilityState={{ disabled: submitting, busy: submitting }}
               onPress={() => void handleConfirmCancelReservation()}
               style={({ pressed }) => [
                 styles.dangerPrimaryBtn,
                 styles.flex,
                 submitting && styles.disabledBtn,
-                pressed && styles.pressed,
+                pressed && !submitting && styles.pressed,
               ]}
             >
               <Text style={styles.dangerPrimaryBtnText}>
@@ -1375,8 +1439,10 @@ export default function OrderDetailScreen() {
               return (
                 <Pressable
                   key={preset}
+                  disabled={submitting}
+                  accessibilityState={{ selected: active, disabled: submitting }}
                   onPress={() => setReasonText(preset)}
-                  style={[styles.chip, active && styles.chipActive]}
+                  style={[styles.chip, active && styles.chipActive, submitting && styles.disabledBtn]}
                 >
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>{preset}</Text>
                 </Pressable>
@@ -1446,8 +1512,10 @@ export default function OrderDetailScreen() {
               return (
                 <Pressable
                   key={preset}
+                  disabled={submitting}
+                  accessibilityState={{ selected: active, disabled: submitting }}
                   onPress={() => setScheduleRejectReason(preset)}
-                  style={[styles.chip, active && styles.chipActive]}
+                  style={[styles.chip, active && styles.chipActive, submitting && styles.disabledBtn]}
                 >
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>{preset}</Text>
                 </Pressable>

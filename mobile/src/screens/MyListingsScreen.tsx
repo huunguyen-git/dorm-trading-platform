@@ -2,7 +2,6 @@ import { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -12,7 +11,7 @@ import {
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { useSellerListings } from '../listings/sellerStore';
@@ -135,6 +134,7 @@ export default function MyListingsScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [actionSheetItem, setActionSheetItem] = useState<ListingSummary | null>(null);
 
   const topPad = (insets?.top ?? 0) + primitive.space[3];
@@ -157,10 +157,13 @@ export default function MyListingsScreen() {
 
   const handleRefresh = () => {
     if (!isActiveMember) return;
+    setRefreshing(true);
     setActionError('');
     setActionSuccess('');
     clearError();
-    void loadMyListings({ status: statusFilter, page: 0 }).catch(() => {});
+    void loadMyListings({ status: statusFilter, page: 0 })
+      .catch(() => {})
+      .finally(() => setRefreshing(false));
   };
 
   const handleLoadMore = () => {
@@ -498,6 +501,16 @@ export default function MyListingsScreen() {
             ) : null}
           </Pressable>
           <Pressable
+            testID="my-listings-inventory-btn"
+            accessibilityRole="button"
+            accessibilityLabel="Kho đồ cá nhân"
+            onPress={() => navigation.navigate('InventoryList')}
+            style={({ pressed }) => [styles.ordersBtn, pressed && styles.pressedState]}
+          >
+            <Icon name="package" size={14} color={semantic.color.textPrimary} />
+            <Text style={styles.ordersBtnText}>Kho đồ</Text>
+          </Pressable>
+          <Pressable
             testID="my-listings-orders-btn"
             accessibilityRole="button"
             accessibilityLabel="Yêu cầu giữ chỗ & lịch hẹn"
@@ -596,7 +609,7 @@ export default function MyListingsScreen() {
         keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl
-            refreshing={loading}
+            refreshing={refreshing || (loading && myListings.length === 0)}
             onRefresh={handleRefresh}
             tintColor={semantic.color.accent}
           />
@@ -670,11 +683,9 @@ export default function MyListingsScreen() {
               >
                 <View style={styles.thumbWrap}>
                   {thumb ? (
-                    <Image
-                      source={buildMediaImageSource(
-                        thumb,
-                        item.status === 'CONG_KHAI' || item.status === 'GIU_CHO' ? null : token,
-                      )}
+                    <CatalogImage
+                      url={thumb}
+                      authenticated={item.status !== 'CONG_KHAI' && item.status !== 'GIU_CHO'}
                       style={styles.thumb}
                       resizeMode="cover"
                       accessibilityLabel={item.title}

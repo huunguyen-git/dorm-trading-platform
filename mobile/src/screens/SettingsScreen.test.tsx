@@ -146,4 +146,29 @@ describe('UC-15 · Tự xóa tài khoản trên màn hình Cài đặt', () => {
     fireEvent.press(screen.getByTestId('settings-customer-care'));
     expect(mockNavigate).toHaveBeenCalledWith('HelpCenter', { initialTab: 'support' });
   });
+
+  test('bỏ hàng Hồ sơ cá nhân, dùng nhãn Đăng xuất thống nhất và yêu cầu xác nhận trước khi đăng xuất', async () => {
+    render(<SettingsScreen />);
+
+    expect(screen.queryByTestId('settings-profile-row')).toBeNull();
+    expect(screen.queryByText('Hồ sơ cá nhân')).toBeNull();
+    expect(screen.queryByText('Đăng xuất thiết bị này')).toBeNull();
+    expect(screen.getByText('Phiên đăng nhập & Quản lý tài khoản')).toBeTruthy();
+
+    // Tapping Đăng xuất must open confirmation BottomSheet instead of logging out silently
+    fireEvent.press(screen.getByTestId('settings-logout-row'));
+    expect(screen.getByTestId('settings-logout-sheet')).toBeTruthy();
+    expect(mockedLogout).not.toHaveBeenCalled();
+
+    // Cancelling keeps the session intact
+    fireEvent.press(screen.getByTestId('settings-logout-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('settings-logout-sheet')).toBeNull());
+    expect(mockedLogout).not.toHaveBeenCalled();
+
+    // Re-opening and confirming performs logout and resets to Listings
+    fireEvent.press(screen.getByTestId('settings-logout-row'));
+    fireEvent.press(screen.getByTestId('settings-logout-confirm'));
+    await waitFor(() => expect(mockedLogout).toHaveBeenCalledTimes(1));
+    expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'Listings' }] });
+  });
 });

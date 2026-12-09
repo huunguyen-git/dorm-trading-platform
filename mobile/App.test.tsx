@@ -306,12 +306,14 @@ test('locked BI_KHOA account can sign in with limited permissions on listings an
   expect(screen.getByRole('button', { name: 'Cập nhật hồ sơ' }).props.accessibilityState.disabled).toBe(true);
   expect(screen.getByRole('button', { name: 'Trung tâm trợ giúp' }).props.accessibilityState?.disabled).not.toBe(true);
 
-  // Tài khoản bị khóa vẫn phải mở được Cài đặt để đăng xuất thiết bị này.
+  // Tài khoản bị khóa vẫn phải mở được Cài đặt để đăng xuất (qua hộp thoại xác nhận).
   expect(screen.getByRole('button', { name: 'Cài đặt tài khoản' }).props.accessibilityState.disabled).toBe(false);
   fireEvent.press(screen.getByRole('button', { name: 'Cài đặt tài khoản' }));
   expect(await screen.findByText('Cài đặt tài khoản')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Đăng xuất thiết bị này' }).props.accessibilityState.disabled).toBe(false);
-  fireEvent.press(screen.getByRole('button', { name: 'Đăng xuất thiết bị này' }));
+  expect(screen.getByRole('button', { name: 'Đăng xuất' }).props.accessibilityState.disabled).toBe(false);
+  fireEvent.press(screen.getByRole('button', { name: 'Đăng xuất' }));
+  expect(await screen.findByTestId('settings-logout-sheet')).toBeTruthy();
+  fireEvent.press(screen.getByTestId('settings-logout-confirm'));
   expect(await screen.findByRole('button', { name: 'Đăng nhập' })).toBeTruthy();
 });
 

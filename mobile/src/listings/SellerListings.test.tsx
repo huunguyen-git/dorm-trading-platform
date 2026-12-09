@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { RestrictedAccountError } from '../api/client';
@@ -520,8 +520,12 @@ describe('UC-10: CreateListingScreen', () => {
     // Select item-1
     fireEvent.press(screen.getByTestId('inventory-picker-item-item-1'));
     expect(screen.getByText('Đã chọn 1 món · Tin đơn')).toBeTruthy();
+    expect(screen.getByText('1/5 ảnh thực tế')).toBeTruthy();
 
-    // Select child textbook category -> auto-highlights textbook fields
+    // Child categories & textbook fields stay hidden until parent is opened / textbook selected
+    expect(screen.queryByTestId('category-chip-GT_DAI_CUONG')).toBeNull();
+    expect(screen.queryByTestId('textbook-fields-section')).toBeNull();
+    fireEvent.press(screen.getByTestId('toggle-category-GIAO_TRINH'));
     fireEvent.press(screen.getByTestId('category-chip-GT_DAI_CUONG'));
     expect(screen.getByTestId('textbook-recommended-badge')).toBeTruthy();
     expect(screen.getByTestId('selected-category-path').props.children).toBe(
@@ -536,7 +540,7 @@ describe('UC-10: CreateListingScreen', () => {
     fireEvent.changeText(screen.getByTestId('listing-condition-input'), 'Mới 95%, không ghi chú');
     fireEvent.changeText(screen.getByTestId('listing-price-input'), '120000');
     fireEvent.press(screen.getByTestId('location-chip-KTX_KHU_A'));
-    expect(screen.getByText('Khu vực đã chọn: KTX Khu A')).toBeTruthy();
+    expect(screen.getByText('Xem KTX Khu A trên bản đồ')).toBeTruthy();
     expect(screen.queryByText(/10\.8782/)).toBeNull();
     expect(screen.queryByText(/FR-05/)).toBeNull();
     expect(screen.queryByText('DORM TRADING')).toBeNull();
@@ -548,7 +552,7 @@ describe('UC-10: CreateListingScreen', () => {
 
     // Pick & upload photo from library
     fireEvent.press(screen.getByTestId('listing-pick-library-btn'));
-    expect(await screen.findByText('1/5 ảnh thực tế')).toBeTruthy();
+    expect(await screen.findByText('2/5 ảnh thực tế')).toBeTruthy();
     expect(screen.getByTestId('listing-image-cover-badge')).toBeTruthy();
 
     // Publish listing
@@ -569,7 +573,7 @@ describe('UC-10: CreateListingScreen', () => {
         courseCode: 'SE100',
         courseName: 'Nhập môn CNPM',
         author: 'Nguyễn Văn A',
-        images: ['https://cdn.dorm.vn/media/media-1.jpg'],
+        images: ['https://example.com/item1.jpg', 'https://cdn.dorm.vn/media/media-1.jpg'],
         itemIds: ['item-1'],
       });
       expect(mockReplace).toHaveBeenCalledWith('MyListings');
@@ -619,7 +623,7 @@ describe('UC-10: CreateListingScreen', () => {
 
     // Take photo with camera
     fireEvent.press(screen.getByTestId('listing-take-photo-btn'));
-    expect(await screen.findByText('1/5 ảnh thực tế')).toBeTruthy();
+    expect(await screen.findByText('3/5 ảnh thực tế')).toBeTruthy();
 
     // Add second photo via leading + Thêm ảnh ActionSheet -> link input, then move it left to become cover
     fireEvent.press(screen.getByTestId('add-photo-tile'));
@@ -631,8 +635,10 @@ describe('UC-10: CreateListingScreen', () => {
       'https://cdn.dorm.vn/media/url-2.png',
     );
     fireEvent.press(screen.getByTestId('listing-add-url-btn'));
-    expect(screen.getByText('2/5 ảnh thực tế')).toBeTruthy();
+    expect(screen.getByText('4/5 ảnh thực tế')).toBeTruthy();
 
+    fireEvent.press(screen.getByTestId('listing-image-move-left-3'));
+    fireEvent.press(screen.getByTestId('listing-image-move-left-2'));
     fireEvent.press(screen.getByTestId('listing-image-move-left-1'));
 
     fireEvent.press(screen.getByTestId('submit-publish-listing'));
@@ -645,6 +651,8 @@ describe('UC-10: CreateListingScreen', () => {
           itemIds: ['item-1', 'item-2'],
           images: [
             'https://cdn.dorm.vn/media/url-2.png',
+            'https://example.com/item1.jpg',
+            'https://example.com/item2.jpg',
             'https://cdn.dorm.vn/media/cam-1.jpg',
           ],
         }),
@@ -1520,12 +1528,80 @@ describe('UC-18 & FR-13: MyListingsScreen', () => {
     fireEvent.press(screen.getByTestId('listing-mode-combo'));
     expect(screen.getByText('0/4 mục')).toBeTruthy();
 
-    // Selecting 1 item in combo mode must NOT mark Đồ vật complete
+    // Selecting 1 item in combo mode adopts its cover photo (1/4) but must NOT mark Đồ vật complete
     fireEvent.press(screen.getByTestId('inventory-picker-item-item-1'));
-    expect(screen.getByText('0/4 mục')).toBeTruthy();
+    expect(screen.getByText('1/4 mục')).toBeTruthy();
 
     // Selecting 2nd item completes the Đồ vật step
     fireEvent.press(screen.getByTestId('inventory-picker-item-item-2'));
-    expect(screen.getByText('1/4 mục')).toBeTruthy();
+    expect(screen.getByText('2/4 mục')).toBeTruthy();
+  });
+
+  test('CreateListingScreen lets seller restore inventory cover photos after clearing all images', async () => {
+    render(<CreateListingScreen />);
+    await screen.findByTestId('inventory-picker-item-item-1');
+
+    fireEvent.press(screen.getByTestId('inventory-picker-item-item-1'));
+    expect(screen.getByText('1/5 ảnh thực tế')).toBeTruthy();
+    expect(screen.getByTestId('inventory-cover-hint')).toBeTruthy();
+
+    // Seller clears the adopted cover image
+    fireEvent.press(screen.getByTestId('remove-image-0'));
+    expect(screen.getByText('0/5 ảnh thực tế')).toBeTruthy();
+
+    // Recovery action appears while inventory item is still selected
+    const restoreBtn = screen.getByTestId('restore-inventory-images-btn');
+    expect(restoreBtn).toBeTruthy();
+    fireEvent.press(restoreBtn);
+
+    expect(screen.getByText('1/5 ảnh thực tế')).toBeTruthy();
+    expect(screen.queryByTestId('restore-inventory-images-btn')).toBeNull();
+  });
+
+  test('CreateListingScreen opens Google Maps deep link for selected zone and uses updated location validation text', async () => {
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined);
+
+    render(<CreateListingScreen />);
+    await screen.findByTestId('inventory-picker-item-item-1');
+
+    // Submitting without location displays updated copy ("gợi ý giao nhận", not stale "điểm hẹn chi tiết")
+    fireEvent.press(screen.getByTestId('submit-publish-listing'));
+    expect(
+      screen.getByText('Vui lòng chọn khu vực ĐHQG-HCM hoặc nhập gợi ý giao nhận.'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/điểm hẹn chi tiết/i)).toBeNull();
+
+    // Selecting zone shows Google Maps deep link with encoded coordinates
+    fireEvent.press(screen.getByTestId('location-chip-KTX_KHU_A'));
+    fireEvent.press(screen.getByTestId('listing-open-zone-map'));
+    expect(openUrlSpy).toHaveBeenCalledWith(
+      'https://www.google.com/maps/search/?api=1&query=10.8782%2C106.8063',
+    );
+    openUrlSpy.mockRestore();
+  });
+
+  test('EditListingScreen disables category accordion toggle in read-only mode', async () => {
+    mockRouteParams.id = 'tin-readonly-cat';
+    mockedSellerApi.fetchSellerListingDetail.mockResolvedValueOnce(
+      makeListingDetail({
+        id: 'tin-readonly-cat',
+        status: 'GIU_CHO',
+        viewer: {
+          isOwner: true,
+          canEdit: false,
+          canPublish: false,
+          canWithdraw: false,
+          canRenew: false,
+          canDelete: false,
+          canReserve: false,
+          canMakeOffer: false,
+          canMessage: false,
+        },
+      }),
+    );
+
+    render(<EditListingScreen />);
+    const toggle = await screen.findByTestId('toggle-category-GIAO_TRINH');
+    expect(toggle.props.accessibilityState?.disabled).toBe(true);
   });
 });

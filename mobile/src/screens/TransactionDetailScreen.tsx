@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,7 +13,7 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import type { InventoryItemStatus } from '../inventory/types';
 import { formatReputationSummary, formatVnd } from '../listings/types';
@@ -824,8 +823,8 @@ export default function TransactionDetailScreen() {
             style={({ pressed }) => [styles.listingRow, pressed && styles.pressed]}
           >
             {detail.listing.thumbnailUrl ? (
-              <Image
-                source={buildMediaImageSource(detail.listing.thumbnailUrl, null)}
+              <CatalogImage
+                url={detail.listing.thumbnailUrl}
                 style={styles.listingThumb}
                 resizeMode="cover"
               />

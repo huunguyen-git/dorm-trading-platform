@@ -1,8 +1,8 @@
+import CatalogImage from '../components/CatalogImage';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +14,6 @@ import type { RouteProp } from '@react-navigation/native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
 import { useSession } from '../auth/session';
 import { useInventory } from '../inventory/store';
 import type { InventoryItem, InventoryItemStatus } from '../inventory/types';
@@ -204,9 +203,10 @@ export default function InventoryDetailScreen() {
                 scrollEventThrottle={16}
               >
                 {images.map((imgUri, index) => (
-                  <Image
+                  <CatalogImage
                     key={`${imgUri}-${index}`}
-                    source={buildMediaImageSource(imgUri, token)}
+                    url={imgUri}
+                    showLoadingIndicator
                     style={{ width: carouselWidth, height: carouselHeight }}
                     resizeMode="cover"
                     accessibilityLabel={`${item.ten} - ảnh ${index + 1}`}

@@ -19,6 +19,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../navigation';
 import { buildMediaImageSource, RestrictedAccountError } from '../api/client';
 import { resolveUserRestriction, useSession } from '../auth/session';
+import { useInboxUnreadCount } from '../chat/inboxRead';
+import { useOrders } from '../orders/store';
+import { useTransactions } from '../transactions/store';
 import {
   normalizeSearchTypeParam,
   type DiscoverySearchFilters,
@@ -47,7 +50,6 @@ import {
   Icon,
   InlineBanner,
   type AppIconName,
-  type BottomNavTab,
   type FilterLoosenSuggestion,
 } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
@@ -138,6 +140,10 @@ export default function ListingsScreen() {
   );
   const isMember = Boolean(token && user?.roles.includes('MEMBER'));
   const inboxDisabled = Boolean(token && !isMember);
+  const unreadChats = useInboxUnreadCount();
+  const unreadOrders = useOrders((state) => (isMember ? state.unreadCount : 0));
+  const pendingTxCount = useTransactions((state) => (isMember ? state.pendingActionCount : 0));
+  const totalOrderAttention = unreadOrders + pendingTxCount;
 
   const legacyLoad = useListings((state) => state.load);
   const legacyListings = useListings((state) => state.listings);
@@ -333,16 +339,14 @@ export default function ListingsScreen() {
     [navigation],
   );
 
-  const handleBottomNavigate = useCallback(
-    (route: BottomNavTab) => {
-      if (route === 'CreateListing') {
-        navigation.navigate('CreateListing');
-      } else {
-        navigation.navigate(route);
-      }
-    },
-    [navigation],
-  );
+  const handleOpenOrdersHub = useCallback(() => {
+    if (inboxDisabled) return;
+    if (!token) {
+      navigation.navigate('Login');
+      return;
+    }
+    navigation.navigate(unreadOrders > 0 ? 'Orders' : pendingTxCount > 0 ? 'Transactions' : 'Orders');
+  }, [inboxDisabled, navigation, pendingTxCount, token, unreadOrders]);
 
   const handleHeroAction = useCallback(
     (action: HeroSlide['action']) => {
@@ -577,6 +581,42 @@ export default function ListingsScreen() {
         </View>
       ) : null}
 
+      {/* Prominent Open-App Action Banner for Pending Reservations & Handovers */}
+      {isMember && totalOrderAttention > 0 ? (
+        <Pressable
+          testID="home-order-attention-banner"
+          accessibilityRole="button"
+          accessibilityLabel={`Bạn có ${totalOrderAttention} giữ chỗ hoặc giao dịch cần xử lý. Xem ngay`}
+          onPress={handleOpenOrdersHub}
+          style={({ pressed }) => [
+            styles.orderAttentionBanner,
+            pressed && styles.heroCardPressed,
+          ]}
+        >
+          <View style={styles.orderAttentionIconBox}>
+            <Icon name="bell" size={16} color={semantic.color.textInverse} />
+          </View>
+          <View style={styles.orderAttentionBody}>
+            <Text style={styles.orderAttentionTitle} numberOfLines={1}>
+              {unreadOrders > 0 && pendingTxCount > 0
+                ? `Bạn có ${totalOrderAttention} giữ chỗ & giao dịch cần xử lý`
+                : unreadOrders > 0
+                  ? `Bạn có ${unreadOrders} giữ chỗ / lịch hẹn cần xử lý`
+                  : `Bạn có ${pendingTxCount} giao dịch cần xác nhận`}
+            </Text>
+            <Text style={styles.orderAttentionSub} numberOfLines={1}>
+              {unreadOrders > 0 && pendingTxCount > 0
+                ? `${unreadOrders} giữ chỗ · ${pendingTxCount} bàn giao đang chờ`
+                : 'Chạm để mở và phản hồi ngay'}
+            </Text>
+          </View>
+          <View style={styles.orderAttentionCta}>
+            <Text style={styles.orderAttentionCtaText}>Xem ngay</Text>
+            <Icon name="chevron-right" size={14} color={semantic.color.accent} />
+          </View>
+        </Pressable>
+      ) : null}
+
       {/* Hero Campus Discovery Banner Carousel (FR-06 filters with live photo preview) */}
       {showDiscoveryShowcase ? (
         <View style={styles.heroSection} testID="discovery-hero-carousel">
@@ -767,48 +807,66 @@ export default function ListingsScreen() {
               </Text>
             </View>
 
-            {displayItems.length > 0 ? (
-              <View style={styles.viewToggleWrap}>
-                <Pressable
-                  testID="view-mode-grid"
-                  accessibilityRole="button"
-                  accessibilityLabel="Xem dạng lưới 2 cột"
-                  accessibilityState={{ selected: viewMode === 'grid' }}
-                  onPress={() => setViewMode('grid')}
-                  style={[
-                    styles.viewToggleBtn,
-                    viewMode === 'grid' && styles.viewToggleBtnActive,
-                  ]}
-                >
-                  <Icon
-                    name="grid"
-                    size={15}
-                    color={
-                      viewMode === 'grid' ? semantic.color.accent : semantic.color.textSecondary
-                    }
-                  />
-                </Pressable>
-                <Pressable
-                  testID="view-mode-list"
-                  accessibilityRole="button"
-                  accessibilityLabel="Xem dạng danh sách"
-                  accessibilityState={{ selected: viewMode === 'list' }}
-                  onPress={() => setViewMode('list')}
-                  style={[
-                    styles.viewToggleBtn,
-                    viewMode === 'list' && styles.viewToggleBtnActive,
-                  ]}
-                >
-                  <Icon
-                    name="list"
-                    size={15}
-                    color={
-                      viewMode === 'list' ? semantic.color.accent : semantic.color.textSecondary
-                    }
-                  />
-                </Pressable>
-              </View>
-            ) : null}
+            <View style={styles.feedControlsGroup}>
+              <Pressable
+                testID="listings-refresh-button"
+                onPress={handleRefresh}
+                disabled={effectiveLoading || refreshing}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Làm mới danh sách tin đăng"
+                style={({ pressed }) => [
+                  styles.feedRefreshBtn,
+                  pressed && styles.refreshBtnPressed,
+                  (effectiveLoading || refreshing) && styles.refreshBtnDisabled,
+                ]}
+              >
+                <Icon name="refresh-cw" size={14} color={semantic.color.textSecondary} />
+              </Pressable>
+
+              {displayItems.length > 0 ? (
+                <View style={styles.viewToggleWrap}>
+                  <Pressable
+                    testID="view-mode-grid"
+                    accessibilityRole="button"
+                    accessibilityLabel="Xem dạng lưới 2 cột"
+                    accessibilityState={{ selected: viewMode === 'grid' }}
+                    onPress={() => setViewMode('grid')}
+                    style={[
+                      styles.viewToggleBtn,
+                      viewMode === 'grid' && styles.viewToggleBtnActive,
+                    ]}
+                  >
+                    <Icon
+                      name="grid"
+                      size={15}
+                      color={
+                        viewMode === 'grid' ? semantic.color.accent : semantic.color.textSecondary
+                      }
+                    />
+                  </Pressable>
+                  <Pressable
+                    testID="view-mode-list"
+                    accessibilityRole="button"
+                    accessibilityLabel="Xem dạng danh sách"
+                    accessibilityState={{ selected: viewMode === 'list' }}
+                    onPress={() => setViewMode('list')}
+                    style={[
+                      styles.viewToggleBtn,
+                      viewMode === 'list' && styles.viewToggleBtnActive,
+                    ]}
+                  >
+                    <Icon
+                      name="list"
+                      size={15}
+                      color={
+                        viewMode === 'list' ? semantic.color.accent : semantic.color.textSecondary
+                      }
+                    />
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
           </View>
         </View>
       ) : null}
@@ -910,7 +968,11 @@ export default function ListingsScreen() {
               }}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Hộp thư cá nhân"
+              accessibilityLabel={
+                unreadChats > 0
+                  ? `Hộp thư cá nhân, ${unreadChats} cuộc trò chuyện có tin mới`
+                  : 'Hộp thư cá nhân'
+              }
               accessibilityState={{ disabled: inboxDisabled }}
               style={({ pressed }) => [
                 styles.refreshBtn,
@@ -919,22 +981,41 @@ export default function ListingsScreen() {
               ]}
             >
               <Icon name="message-circle" size={16} color={semantic.color.textInverse} />
+              {unreadChats > 0 ? (
+                <View style={styles.headerBadge} testID="discovery-inbox-badge">
+                  <Text style={styles.headerBadgeText}>
+                    {unreadChats > 9 ? '9+' : unreadChats}
+                  </Text>
+                </View>
+              ) : null}
             </Pressable>
 
             <Pressable
-              testID="listings-refresh-button"
-              onPress={handleRefresh}
-              disabled={effectiveLoading || refreshing}
+              testID="discovery-orders-button"
+              disabled={inboxDisabled}
+              onPress={handleOpenOrdersHub}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Làm mới danh sách tin đăng"
+              accessibilityLabel={
+                totalOrderAttention > 0
+                  ? `Đơn hàng và giao dịch, ${totalOrderAttention} cần xử lý`
+                  : 'Đơn hàng và giao dịch'
+              }
+              accessibilityState={{ disabled: inboxDisabled }}
               style={({ pressed }) => [
                 styles.refreshBtn,
-                pressed && styles.refreshBtnPressed,
-                (effectiveLoading || refreshing) && styles.refreshBtnDisabled,
+                pressed && !inboxDisabled && styles.refreshBtnPressed,
+                inboxDisabled && styles.refreshBtnDisabled,
               ]}
             >
-              <Icon name="refresh-cw" size={16} color={semantic.color.textInverse} />
+              <Icon name="shopping-bag" size={16} color={semantic.color.textInverse} />
+              {totalOrderAttention > 0 ? (
+                <View style={styles.headerBadge} testID="discovery-orders-badge">
+                  <Text style={styles.headerBadgeText}>
+                    {totalOrderAttention > 9 ? '9+' : totalOrderAttention}
+                  </Text>
+                </View>
+              ) : null}
             </Pressable>
           </View>
         </View>
@@ -1124,7 +1205,7 @@ export default function ListingsScreen() {
         ))}
       </BottomSheet>
 
-      <BottomNavBar activeTab="Listings" onNavigate={handleBottomNavigate} />
+      <BottomNavBar activeTab="Listings" />
     </SafeAreaView>
   );
 }
@@ -1250,14 +1331,18 @@ const styles = StyleSheet.create({
   headerRightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: primitive.space[2],
-    flexShrink: 1,
+    gap: primitive.space[1.5],
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'flex-end',
   },
   zonePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     height: 32,
+    flexShrink: 1,
+    minWidth: 0,
     maxWidth: 168,
     paddingHorizontal: primitive.space[2.5],
     borderRadius: primitive.radius.full,
@@ -1276,18 +1361,96 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   refreshBtn: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: primitive.radius.full,
     backgroundColor: semantic.color.inversePillBg,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -3,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  headerBadgeText: {
+    ...semantic.type.micro,
+    color: semantic.color.accent,
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: primitive.fontWeight.bold,
   },
   refreshBtnPressed: {
     opacity: primitive.opacity.pressed,
   },
   refreshBtnDisabled: {
     opacity: primitive.opacity.disabled,
+  },
+  orderAttentionBanner: {
+    marginHorizontal: semantic.spacing.pageX,
+    marginTop: primitive.space[3],
+    paddingHorizontal: primitive.space[3],
+    paddingVertical: primitive.space[2.5],
+    borderRadius: primitive.radius.lg,
+    backgroundColor: semantic.color.accentSoft,
+    borderWidth: 1,
+    borderColor: semantic.color.accentBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2.5],
+  },
+  orderAttentionIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orderAttentionBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  orderAttentionTitle: {
+    ...semantic.type.label,
+    color: semantic.color.textPrimary,
+  },
+  orderAttentionSub: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+  },
+  orderAttentionCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  orderAttentionCtaText: {
+    ...semantic.type.label,
+    fontSize: 12,
+    color: semantic.color.accent,
+  },
+  feedControlsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+  },
+  feedRefreshBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: primitive.radius.md,
+    backgroundColor: semantic.color.bgSurface,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   list: {
     flex: 1,

@@ -1,7 +1,7 @@
+import CatalogImage from './CatalogImage';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -12,8 +12,8 @@ import {
   type NavigationProp,
   type ParamListBase,
 } from '@react-navigation/native';
-import { buildMediaImageSource } from '../api/client';
 import { fetchInventoryItems } from '../inventory/api';
+import { toPersistableMediaUrl } from '../api/client';
 import type { InventoryItem, InventoryItemStatus } from '../inventory/types';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { useSession } from '../auth/session';
@@ -33,6 +33,7 @@ export type InventoryPickerMode = 'single' | 'combo';
 export interface InventoryPickerSectionProps {
   selectedItemIds: string[];
   onChangeSelectedItemIds: (nextIds: string[]) => void;
+  onSelectedImagesChange?: (images: string[]) => void;
   mode: InventoryPickerMode;
   onChangeMode: (nextMode: InventoryPickerMode) => void;
   disabled?: boolean;
@@ -83,6 +84,7 @@ function useOptionalNavigation(): NavigationProp<ParamListBase> | null {
 export default function InventoryPickerSection({
   selectedItemIds,
   onChangeSelectedItemIds,
+  onSelectedImagesChange,
   mode,
   onChangeMode,
   disabled = false,
@@ -93,12 +95,17 @@ export default function InventoryPickerSection({
   onNavigateToInventoryCreate,
 }: InventoryPickerSectionProps) {
   const navigation = useOptionalNavigation();
-  const token = useSession((s) => s.token);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const appliedPreselectRef = useRef<string | null>(null);
   const loadingRef = useRef(false);
+
+  useEffect(() => {
+    if (!onSelectedImagesChange) return;
+    const images = selectedItemIds.flatMap((id) => items.find((item) => item.id === id)?.hinhAnh ?? []);
+    onSelectedImagesChange([...new Set(images.map(toPersistableMediaUrl).filter(Boolean))].slice(0, 5));
+  }, [items, selectedItemIds, onSelectedImagesChange]);
 
   const loadInventory = useCallback(async () => {
     loadingRef.current = true;
@@ -333,8 +340,8 @@ export default function InventoryPickerSection({
                   </View>
 
                   {thumb ? (
-                    <Image
-                      source={buildMediaImageSource(thumb, token)}
+                    <CatalogImage
+                      url={thumb}
                       style={styles.thumb}
                       resizeMode="cover"
                       accessibilityLabel={item.ten}

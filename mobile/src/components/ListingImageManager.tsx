@@ -1,7 +1,7 @@
+import CatalogImage from './CatalogImage';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,7 +16,7 @@ import {
   uploadListingImages,
   validateImageUrl,
 } from '../media/imagePicker';
-import { buildMediaImageSource, toPersistableMediaUrl } from '../api/client';
+import { toPersistableMediaUrl } from '../api/client';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { useSession } from '../auth/session';
 import { ActionSheet, Icon, InlineBanner, type ActionSheetOption } from './ui';
@@ -39,7 +39,6 @@ export default function ListingImageManager({
   maxImages = MAX_LISTING_IMAGES,
   onUploadingChange,
 }: ListingImageManagerProps) {
-  const token = useSession((s) => s.token);
   const [uploading, setUploading] = useState(false);
   const [localError, setLocalError] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
@@ -224,12 +223,9 @@ export default function ListingImageManager({
   return (
     <View style={styles.container} testID="listing-image-manager">
       <View style={styles.headerRow}>
-        <View style={styles.titleWrap}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">
-            Ảnh thực tế
-          </Text>
-          <Text style={styles.requiredMark}>*</Text>
-        </View>
+        <Text style={styles.sectionTitle} accessibilityRole="header">
+          Ảnh thực tế <Text style={styles.requiredMark}>*</Text>
+        </Text>
         <Text
           style={[styles.counterText, images.length > 0 && styles.counterTextActive]}
           testID="listing-image-count"
@@ -292,8 +288,9 @@ export default function ListingImageManager({
               testID={`listing-image-card-${index}`}
             >
               <View style={styles.photoTile}>
-                <Image
-                  source={buildMediaImageSource(uri, token)}
+                <CatalogImage
+                  url={uri}
+                  showLoadingIndicator
                   style={styles.photoImage}
                   resizeMode="cover"
                   accessibilityLabel={`Ảnh tin đăng ${index + 1}`}
@@ -495,16 +492,13 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'baseline',
-    gap: primitive.space[2],
-  },
-  titleWrap: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: primitive.space[1],
+    flexWrap: 'wrap',
+    gap: primitive.space[2],
   },
   sectionTitle: {
     ...semantic.type.sectionTitle,
+    flexShrink: 1,
   },
   requiredMark: {
     ...semantic.type.sectionTitle,

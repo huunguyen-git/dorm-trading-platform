@@ -481,8 +481,8 @@ export async function apiMultipart<T>(
 }
 
 /** Tải tệp nhị phân cần Authorization (ảnh thẻ). Trả null khi 404. */
-export async function attachment(path: string) {
-  const response = await authorizedSend(path, () => ({}));
+export async function attachment(path: string, signal?: AbortSignal) {
+  const response = await authorizedSend(path, () => (signal ? { signal } : {}));
   if (response.status === 404) return null;
   if (!response.ok) throw await errorOf(response);
   return {

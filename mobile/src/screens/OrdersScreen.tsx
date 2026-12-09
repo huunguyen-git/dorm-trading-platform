@@ -2,7 +2,6 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -12,9 +11,10 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { resolveMediaUrl } from '../api/client';
+import CatalogImage from '../components/CatalogImage';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useOrders } from '../orders/store';
+import { useTransactions } from '../transactions/store';
 import { isOrderWithinReviewWindow } from '../reviews/types';
 import {
   formatExactVnd,
@@ -26,7 +26,9 @@ import {
   type OrderSummary,
 } from '../orders/types';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
+import { OrderModeSwitcher } from '../components/orders/OrderModeSwitcher';
 import {
+  BottomNavBar,
   CollapsibleAlert,
   EmptyState,
   HairlineDivider,
@@ -97,6 +99,7 @@ export default function OrdersScreen() {
     markNotificationRead,
     markAllNotificationsRead,
   } = useOrders();
+  const pendingTxCount = useTransactions((s) => s.pendingActionCount);
 
   const initialRole = route.params?.initialRole;
   const initialStatus = route.params?.initialStatus;
@@ -199,7 +202,7 @@ export default function OrdersScreen() {
       </Pressable>
 
       <Text accessibilityRole="header" style={styles.screenTitle} numberOfLines={1}>
-        Giao dịch của tôi
+        Giữ chỗ & lịch hẹn
       </Text>
 
       {showUnreadBadge && unreadCount > 0 ? (
@@ -276,9 +279,7 @@ export default function OrdersScreen() {
     const counterparty = isSeller ? order.buyer : order.seller;
     const isFreeListing = Boolean(order.listing.isFree || order.listing.listedPriceVnd === 0);
     const hasPriceDiff = order.agreedPriceVnd !== order.listing.listedPriceVnd;
-    const thumbUri = order.listing.thumbnailUrl
-      ? resolveMediaUrl(order.listing.thumbnailUrl)
-      : null;
+    const thumbUrl = order.listing.thumbnailUrl ?? null;
 
     return (
       <Pressable
@@ -290,9 +291,9 @@ export default function OrdersScreen() {
       >
         <View style={styles.rowMain}>
           <View style={styles.thumbWrap}>
-            {thumbUri ? (
-              <Image
-                source={{ uri: thumbUri }}
+            {thumbUrl ? (
+              <CatalogImage
+                url={thumbUrl}
                 style={styles.thumb}
                 resizeMode="cover"
                 accessibilityLabel={order.listing.title}
@@ -411,8 +412,18 @@ export default function OrdersScreen() {
     <View style={styles.screen}>
       {renderHeaderBar(true)}
 
-      {/* Role Filter Strip (Lucian #416 SegmentedControl) */}
+      {/* Unified 2-Segment Switcher + Role Filter */}
       <View style={styles.controlsStrip}>
+        <OrderModeSwitcher
+          active="reservations"
+          reservationsCount={unreadCount}
+          transactionsCount={pendingTxCount}
+          onSelect={(mode) => {
+            if (mode === 'transactions') {
+              navigation.navigate('Transactions');
+            }
+          }}
+        />
         <SegmentedControl
           testID="orders-role-segmented"
           options={ROLE_OPTIONS}
@@ -615,6 +626,7 @@ export default function OrdersScreen() {
           ) : undefined
         }
       />
+      <BottomNavBar activeTab="Orders" />
     </View>
   );
 }

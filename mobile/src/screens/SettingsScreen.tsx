@@ -83,6 +83,9 @@ export default function SettingsScreen() {
   const [otpShakeKey, setOtpShakeKey] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -111,19 +114,6 @@ export default function SettingsScreen() {
     setEmailSheetMessage('');
   }
 
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError('');
-    setMessage('');
-    try {
-      await action();
-    } catch (e) {
-      setError(sanitizeSettingsError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function runEmailAction(action: () => Promise<void>, isOtpVerify = false) {
     setBusy(true);
     setEmailSheetError('');
@@ -137,6 +127,25 @@ export default function SettingsScreen() {
       }
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function runLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setLogoutError('');
+    try {
+      await useSession.getState().logout();
+      setConfirmLogout(false);
+      if (typeof nav.reset === 'function') {
+        nav.reset({ index: 0, routes: [{ name: 'Listings' }] });
+      } else {
+        nav.replace('Listings');
+      }
+    } catch (e) {
+      setLogoutError(sanitizeSettingsError(e));
+    } finally {
+      setLoggingOut(false);
     }
   }
 
@@ -300,25 +309,6 @@ export default function SettingsScreen() {
             <Text style={styles.groupHeading}>Tài khoản & Bảo mật</Text>
             <View style={styles.groupedRows}>
               <Pressable
-                testID="settings-profile-row"
-                accessibilityRole="button"
-                accessibilityLabel="Hồ sơ cá nhân"
-                onPress={() => nav.navigate('Profile')}
-                style={({ pressed }) => [
-                  styles.settingRow,
-                  pressed && styles.rowPressed,
-                ]}
-              >
-                <View style={styles.rowIcon}>
-                  <Icon name="user" size={18} color={semantic.color.accent} />
-                </View>
-                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Hồ sơ cá nhân</Text>
-                <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
-              </Pressable>
-
-              <HairlineDivider insetLeft={54} />
-
-              <Pressable
                 testID="settings-change-email-row"
                 accessibilityRole="button"
                 accessibilityLabel="Đổi email đăng nhập"
@@ -335,7 +325,7 @@ export default function SettingsScreen() {
                   <Icon name="mail" size={18} color={semantic.color.accent} />
                 </View>
                 <View style={styles.rowBody}>
-                  <Text style={styles.rowTitle}>Email đăng nhập</Text>
+                  <Text style={styles.rowTitle}>Đổi email</Text>
                 </View>
                 <Text style={styles.rowTrailingValue} numberOfLines={1}>
                   {displayedEmail}
@@ -346,6 +336,7 @@ export default function SettingsScreen() {
               <HairlineDivider insetLeft={54} />
 
               <Pressable
+                testID="settings-change-password-row"
                 accessibilityRole="button"
                 accessibilityLabel="Đổi mật khẩu"
                 accessibilityState={{ disabled: busy || readOnly }}
@@ -434,9 +425,9 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          {/* Group 3: Hỗ trợ & Tài khoản */}
+          {/* Group 3: Hỗ trợ & An toàn */}
           <View style={styles.groupBlock}>
-            <Text style={styles.groupHeading}>Hỗ trợ & Tài khoản</Text>
+            <Text style={styles.groupHeading}>Hỗ trợ & An toàn</Text>
             <View style={styles.groupedRows}>
               <Pressable
                 testID="settings-help-center"
@@ -492,6 +483,37 @@ export default function SettingsScreen() {
                 <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Quy tắc giao dịch an toàn</Text>
                 <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
               </Pressable>
+            </View>
+          </View>
+
+          {/* Group 4: Phiên đăng nhập & Quản lý tài khoản */}
+          <View style={styles.groupBlock}>
+            <Text style={styles.groupHeading}>Phiên đăng nhập & Quản lý tài khoản</Text>
+            <View style={styles.groupedRows}>
+              <Pressable
+                testID="settings-logout-row"
+                accessibilityRole="button"
+                accessibilityLabel="Đăng xuất"
+                accessibilityState={{ disabled: busy || loggingOut }}
+                disabled={busy || loggingOut}
+                onPress={() => {
+                  setLogoutError('');
+                  setConfirmLogout(true);
+                }}
+                style={({ pressed }) => [
+                  styles.settingRow,
+                  (busy || loggingOut) && styles.rowDisabled,
+                  pressed && !busy && !loggingOut && styles.rowPressed,
+                ]}
+              >
+                <View style={[styles.rowIcon, styles.rowIconDanger]}>
+                  <Icon name="log-out" size={18} color={semantic.color.danger} />
+                </View>
+                <Text style={[styles.rowTitle, styles.rowTitleFlex, styles.rowTitleDanger]}>
+                  Đăng xuất
+                </Text>
+                <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
+              </Pressable>
 
               {!readOnly ? (
                 <>
@@ -501,8 +523,8 @@ export default function SettingsScreen() {
                     testID="settings-delete"
                     accessibilityRole="button"
                     accessibilityLabel="Yêu cầu xóa tài khoản"
-                    accessibilityState={{ disabled: busy }}
-                    disabled={busy}
+                    accessibilityState={{ disabled: busy || loggingOut }}
+                    disabled={busy || loggingOut}
                     onPress={() => {
                       setError('');
                       setDeleteError('');
@@ -510,8 +532,8 @@ export default function SettingsScreen() {
                     }}
                     style={({ pressed }) => [
                       styles.settingRow,
-                      busy && styles.rowDisabled,
-                      pressed && !busy && styles.rowPressed,
+                      (busy || loggingOut) && styles.rowDisabled,
+                      pressed && !busy && !loggingOut && styles.rowPressed,
                     ]}
                   >
                     <View style={[styles.rowIcon, styles.rowIconDanger]}>
@@ -525,36 +547,6 @@ export default function SettingsScreen() {
                 </>
               ) : null}
             </View>
-          </View>
-
-          {/* Standalone Bottom Sign-Out Card */}
-          <View style={styles.groupedRows}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Đăng xuất thiết bị này"
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              onPress={() =>
-                void run(async () => {
-                  await useSession.getState().logout();
-                  if (typeof nav.reset === 'function') {
-                    nav.reset({ index: 0, routes: [{ name: 'Listings' }] });
-                  } else {
-                    nav.replace('Listings');
-                  }
-                })
-              }
-              style={({ pressed }) => [
-                styles.logoutCardRow,
-                busy && styles.rowDisabled,
-                pressed && !busy && styles.rowPressed,
-              ]}
-            >
-              <Icon name="log-out" size={18} color={semantic.color.danger} />
-              <Text numberOfLines={1} style={[styles.rowTitle, styles.rowTitleDanger, styles.logoutTitle]}>
-                Đăng xuất thiết bị này
-              </Text>
-            </Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -719,6 +711,46 @@ export default function SettingsScreen() {
                 />
               </View>
             )}
+          </View>
+        </BottomSheet>
+      ) : null}
+
+      {/* Logout Confirmation Sheet (matching ProfileScreen) */}
+      {confirmLogout ? (
+        <BottomSheet
+          visible={confirmLogout}
+          onClose={() => {
+            if (!loggingOut) {
+              setConfirmLogout(false);
+              setLogoutError('');
+            }
+          }}
+          title="Đăng xuất khỏi thiết bị này?"
+          subtitle="Bạn có thể đăng nhập lại bất kỳ lúc nào bằng email sinh viên ĐHQG-HCM."
+          testID="settings-logout-sheet"
+        >
+          <View style={styles.sheetContent}>
+            <Notice message={logoutError} error />
+            <View style={styles.buttonStack}>
+              <Action
+                title="Xác nhận đăng xuất"
+                variant="destructive"
+                icon="log-out"
+                testID="settings-logout-confirm"
+                busy={loggingOut}
+                onPress={() => void runLogout()}
+              />
+              <Action
+                title="Hủy"
+                secondary
+                testID="settings-logout-cancel"
+                disabled={loggingOut}
+                onPress={() => {
+                  setConfirmLogout(false);
+                  setLogoutError('');
+                }}
+              />
+            </View>
           </View>
         </BottomSheet>
       ) : null}
@@ -899,15 +931,6 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     minHeight: 40,
   },
-  logoutCardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: primitive.space[4],
-    paddingVertical: primitive.space[3],
-    gap: primitive.space[2],
-    minHeight: 54,
-  },
   rowPressed: {
     backgroundColor: semantic.color.bgSubtle,
   },
@@ -941,10 +964,6 @@ const styles = StyleSheet.create({
   },
   rowTitleDanger: {
     color: semantic.color.danger,
-  },
-  logoutTitle: {
-    flexShrink: 0,
-    paddingHorizontal: primitive.space[1],
   },
   rowTrailingValue: {
     ...semantic.type.caption,
