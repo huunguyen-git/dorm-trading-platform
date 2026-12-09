@@ -72,6 +72,9 @@ export default function CreateListingScreen() {
   // Lỗi #3: chặn thoát khi form còn thay đổi chưa lưu (đồng bộ với InventoryFormScreen).
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      /* F-14: `RESET` là điều hướng cưỡng bức của hệ thống (hết phiên, khoá tài khoản) —
+         hỏi "Bỏ thay đổi?" ở đây sẽ chặn luồng đưa người dùng về Login. */
+      if (event.data.action.type === 'RESET') return;
       if (leavingRef.current || !dirty || submitting) return;
       event.preventDefault();
       Alert.alert(
