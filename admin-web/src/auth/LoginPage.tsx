@@ -26,6 +26,6 @@ export default function LoginPage() {
     {notice && <p className="notice notice-success" role="status">{notice}</p>}
     {error && <p className="notice notice-error" role="alert">{error}</p>}
     <button className="button button-primary" data-testid="login-submit" disabled={busy}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
-    <p className="form-help">Bạn là sinh viên? Đăng ký và khám phá mặt hàng trên ứng dụng Dorm Trading.</p>
+    <p className="form-help">Bạn là sinh viên? Đăng ký và khám phá mặt hàng trên ứng dụng UniPass.</p>
   </form>}</AuthShell>;
 }

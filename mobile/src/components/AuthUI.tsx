@@ -13,6 +13,7 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { UniPassLogo } from './UniPassLogo';
 import { component, primitive, semantic } from '../theme';
 import { Icon, InlineBanner, type AppIconName, type InlineBannerTone } from './ui';
 
@@ -177,8 +178,8 @@ export function AuthScreen({
         <View style={ui.heading}>
           {showBrand ? (
             <View style={ui.brandPill}>
-              <Icon name="home" size={12} color={semantic.color.accent} />
-              <Text style={ui.brand}>CHỢ KTX · ĐHQG-HCM</Text>
+              <UniPassLogo size={16} variant="icon" />
+              <Text style={ui.brand}>UNIPASS · ĐHQG-HCM</Text>
             </View>
           ) : null}
           <Text accessibilityRole="header" style={styles.screenTitle}>

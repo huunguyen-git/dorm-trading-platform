@@ -460,7 +460,7 @@ export default function SettingsScreen() {
               <Pressable
                 testID="settings-customer-care"
                 accessibilityRole="button"
-                accessibilityLabel="Chăm sóc khách hàng"
+                accessibilityLabel="Hỗ trợ sinh viên"
                 onPress={() => nav.navigate('HelpCenter', { initialTab: 'support' })}
                 style={({ pressed }) => [
                   styles.settingRow,
@@ -470,7 +470,7 @@ export default function SettingsScreen() {
                 <View style={styles.rowIcon}>
                   <Icon name="headphones" size={18} color={semantic.color.accent} />
                 </View>
-                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Chăm sóc khách hàng</Text>
+                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Hỗ trợ sinh viên</Text>
                 <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
               </Pressable>
 

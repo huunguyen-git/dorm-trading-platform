@@ -1,5 +1,5 @@
 # ==============================================================================
-# Multi-stage Dockerfile for Dorm Trading Platform Admin Web (React 18 + Vite 6 + Nginx)
+# Multi-stage Dockerfile for UniPass Admin Web (React 18 + Vite 6 + Nginx)
 # ==============================================================================
 FROM node:24-alpine AS build
 
