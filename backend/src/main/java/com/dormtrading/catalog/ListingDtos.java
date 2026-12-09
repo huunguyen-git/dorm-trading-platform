@@ -165,8 +165,39 @@ public final class ListingDtos {
             boolean canRenew,
             boolean canMakeOffer,
             boolean canReserve,
-            boolean canMessage
+            boolean canMessage,
+            Integer agreedPriceVnd,
+            UUID conversationId,
+            UUID pendingOrderId,
+            UUID activeOrderId
     ) {
+        public ListingViewerContextDto(
+                boolean isOwner,
+                boolean canEdit,
+                boolean canWithdraw,
+                boolean canDelete,
+                boolean canPublish,
+                boolean canRenew,
+                boolean canMakeOffer,
+                boolean canReserve,
+                boolean canMessage
+        ) {
+            this(
+                    isOwner,
+                    canEdit,
+                    canWithdraw,
+                    canDelete,
+                    canPublish,
+                    canRenew,
+                    canMakeOffer,
+                    canReserve,
+                    canMessage,
+                    null,
+                    null,
+                    null,
+                    null
+            );
+        }
     }
 
     public record ListingQuotaDto(
