@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { UniPassLogo } from '../components/UniPassLogo';
 import {
   ActivityIndicator,
   FlatList,
@@ -878,12 +879,7 @@ export default function ListingsScreen() {
       <View style={styles.stickyHeaderShell}>
         <View style={styles.topHeader}>
           <View style={styles.brandGroup}>
-            <View style={styles.brandMark}>
-              <Icon name="shopping-bag" size={15} color={semantic.color.accent} />
-            </View>
-            <Text style={styles.brandTitle} accessibilityRole="header">
-              Chợ KTX
-            </Text>
+            <UniPassLogo size={26} textColor={semantic.color.textInverse} />
           </View>
 
           <View style={styles.headerRightGroup}>

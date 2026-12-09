@@ -188,7 +188,7 @@ describe('UserRestrictionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Khóa tài khoản' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Khóa vĩnh viễn' }));
     expect(
-      screen.getByText(/Theo quy định FR-12, khóa vĩnh viễn không có mốc tự mở khóa và bảo lưu quyền gửi khiếu nại/),
+      screen.getByText(/Theo quy định, khóa vĩnh viễn không có mốc tự mở khóa và bảo lưu quyền gửi khiếu nại/),
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Lý do khóa tài khoản *'), {
@@ -305,7 +305,7 @@ describe('UserRestrictionPanel', () => {
       />,
     );
     expect(
-      screen.getByText('Không thể tự khóa/mở khóa/xóa tài khoản của chính mình. Thành viên tự xóa tài khoản trên ứng dụng di động (UC-15).'),
+      screen.getByText('Không thể tự khóa/mở khóa/xóa tài khoản của chính mình. Thành viên tự xóa tài khoản trên ứng dụng di động.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Khóa tài khoản' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Mở khóa tài khoản' })).toBeDisabled();

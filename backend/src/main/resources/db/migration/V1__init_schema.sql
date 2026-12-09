@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Flyway Migration V1: Khởi tạo toàn bộ Lược đồ CSDL cho Dorm Trading Platform
+-- Flyway Migration V1: Khởi tạo toàn bộ Lược đồ CSDL cho UniPass
 -- Tham chiếu trực tiếp: docs/3-Phân tích_Nhóm 14.docx (Sơ đồ lớp & Sơ đồ trạng thái)
 -- Module phụ trách chính: Nguyễn Quốc Nguyên (24521197)
 -- ==============================================================================

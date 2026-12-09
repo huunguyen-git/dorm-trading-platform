@@ -1,4 +1,4 @@
--- Khởi tạo Database cho Dự án Sàn Trao Đổi Đồ Dùng Phòng Trọ Sinh Viên (Dorm Trading Platform)
+-- Khởi tạo Database cho Dự án Sàn Trao Đổi Đồ Dùng Phòng Trọ Sinh Viên (UniPass)
 -- File: infra/docker/postgres/init-db.sql
 
 -- Kích hoạt extension hỗ trợ UUID và Pgcrypto

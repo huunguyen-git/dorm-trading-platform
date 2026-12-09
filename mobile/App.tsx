@@ -31,7 +31,7 @@ export default function App() {
           <View style={styles.brandBadge}>
             <Icon name="shopping-bag" size={26} color={semantic.color.textInverse} />
           </View>
-          <Text style={styles.brandName}>Chợ KTX · ĐHQG-HCM</Text>
+          <Text style={styles.brandName}>UniPass · ĐHQG-HCM</Text>
           <View style={styles.loadingRow}>
             <ActivityIndicator size="small" color={semantic.color.accent} />
             <Text style={styles.loadingText}>Đang khôi phục phiên…</Text>

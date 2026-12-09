@@ -1,10 +1,16 @@
 {
   "expo": {
-    "name": "Dorm Trading",
+    "name": "UniPass",
     "slug": "dorm-trading",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F5F4EF"
+    },
     "plugins": [
       "expo-secure-store",
       [
@@ -19,6 +25,10 @@
     "ios": { "supportsTablet": true },
     "android": {
       "package": "com.dormtrading.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F5F4EF"
+      },
       "softwareKeyboardLayoutMode": "resize"
     }
   }
