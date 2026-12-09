@@ -34,6 +34,7 @@ import {
   InlineBanner,
   QuotaMeter,
   StatusIndicator,
+  Toast,
   UnderlineTabs,
   type ActionSheetOption,
   type UnderlineTabItem,
@@ -156,7 +157,13 @@ export default function MyListingsScreen() {
   const routeFlash = route.params?.flash;
   const appliedFlashRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!routeFlash || appliedFlashRef.current === routeFlash) return;
+    if (!routeFlash) {
+      /* F-16: param đã bị xoá thì phải quên chuỗi cũ, nếu không lần sau đăng tin với
+         cùng nội dung thông báo sẽ bị bỏ qua. */
+      appliedFlashRef.current = undefined;
+      return;
+    }
+    if (appliedFlashRef.current === routeFlash) return;
     appliedFlashRef.current = routeFlash;
     setActionSuccess(routeFlash);
     if (typeof navigation.setParams === 'function') {
@@ -599,11 +606,10 @@ export default function MyListingsScreen() {
         testID="my-listings-status-tabs"
       />
 
-      {visibleRestriction || visibleError || actionSuccess ? (
+      {visibleRestriction || visibleError ? (
         <View style={styles.alertsStack}>
           {visibleRestriction ? <RestrictedAccountNotice /> : null}
           {visibleError ? <InlineBanner tone="danger" message={visibleError} /> : null}
-          {actionSuccess ? <InlineBanner tone="success" message={actionSuccess} /> : null}
         </View>
       ) : null}
 
@@ -892,6 +898,21 @@ export default function MyListingsScreen() {
         options={actionSheetOptions}
         cancelLabel="Hủy"
         testID="my-listing-action-sheet"
+      />
+
+      {/* F-17: xác nhận thành công phải tự tắt và không đẩy danh sách xuống (ADR §4). */}
+      <Toast
+        testID="my-listings-toast"
+        visible={Boolean(actionSuccess)}
+        message={actionSuccess}
+        tone="success"
+        triggerKey={actionSuccess}
+        bottomOffset={
+          component.bottomNav.height +
+          Math.max(insets?.bottom ?? 0, primitive.space[2]) +
+          primitive.space[2]
+        }
+        onDismiss={() => setActionSuccess('')}
       />
 
       <BottomNavBar activeTab="MyListings" />
