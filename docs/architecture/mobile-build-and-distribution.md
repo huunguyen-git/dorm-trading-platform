@@ -18,6 +18,23 @@ Trạng thái: khởi tạo Phase 0 (P0-05), đồng bộ P0-06 ngày 08/11/2026
 
 iOS: chỉ chạy trên giả lập và Expo Go; không làm bản cài iOS vì cần tài khoản Apple Developer trả phí **[chờ chốt nếu nhóm có tài khoản]**.
 
+### 2.1 Giới hạn của việc kiểm thử bằng Expo Go
+
+Expo Go là **vỏ host riêng** của Expo, không dùng manifest của app. Vì vậy một số lỗi **không thể tái hiện** trong Expo Go dù mã nguồn đã sửa:
+
+| Nhóm lỗi | Vì sao Expo Go không phủ |
+| --- | --- |
+| Bàn phím che ô nhập (edge-to-edge) | Manifest của Expo Go đã bật `edgeToEdgeEnabled` sẵn, còn bản app tự build thì phụ thuộc cấu hình của chính app → hành vi `KeyboardAvoidingView` khác nhau |
+| Crash khi gọi API native lúc mount | Thời điểm mount Fabric/native module trong vỏ Expo Go khác bản release, nên lỗi chỉ lộ ra trên APK |
+
+Quy ước: **mọi lỗi thuộc hai nhóm trên phải được nghiệm thu trên APK release**, không nhận kết quả "chạy Expo Go thấy ổn". Trước khi tạo APK release phải chạy `npx expo prebuild --platform android` — lệnh này **sinh lại** thư mục `android/` từ `app.json`, nên mọi chỉnh tay trong `android/` sẽ mất.
+
+### 2.2 Cấu hình native phải nằm trong `app.json`
+
+`android/` và `ios/` là build artifact (đã gitignore). Muốn thêm thuộc tính vào `AndroidManifest.xml` thì viết **config plugin** trong `mobile/plugins/` và khai báo ở `app.json` → `expo.plugins`, để `expo prebuild` tiêm lại mỗi lần chạy (máy khác, CI, xoá thư mục).
+
+Ví dụ đang dùng: `./plugins/withCleartextTraffic` bật `android:usesCleartextTraffic="true"`, cần cho backend dev chạy HTTP (`http://<IP LAN>:8082`). Android 9+ chặn cleartext mặc định, thiếu cờ này thì mọi request báo `CLEARTEXT communication not permitted`. **Gỡ plugin khỏi `app.json` khi backend chuyển sang HTTPS** ở staging/prod.
+
 ## 3. Cấu hình môi trường API
 
 App đọc địa chỉ backend từ biến `EXPO_PUBLIC_API_URL` (Expo chỉ nhúng biến có tiền tố `EXPO_PUBLIC_`). Không hard-code địa chỉ trong mã.

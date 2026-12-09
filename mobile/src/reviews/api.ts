@@ -27,6 +27,14 @@ import {
   type ReviewMutationResponse,
   type SellerReviewsResponse,
   type UpdateReviewPayload,
+  MAX_COMPLAINT_IMAGES,
+  type ComplaintReason,
+  type ComplaintSummary,
+  type CreateComplaintPayload,
+  type ReviewChatConversationOption,
+  type ReviewComplaintCase,
+  type SupplementalRequestItem,
+  type UploadedReviewEvidence,
 } from './types';
 
 const MIME_TO_EXT: Record<AllowedImageMimeType, string> = {
@@ -127,6 +135,7 @@ function resolveEvidenceFileName(
   asset: PickableImageAsset,
   mimeType: AllowedImageMimeType,
   index: number,
+  prefix: string,
 ): string {
   const candidate = (asset.fileName ?? asset.file?.name ?? '').trim();
   if (candidate) return candidate;
@@ -135,7 +144,7 @@ function resolveEvidenceFileName(
   if (tail && /\.[a-z0-9]{2,5}$/i.test(tail)) {
     return tail;
   }
-  return `review-evidence-${index + 1}.${MIME_TO_EXT[mimeType]}`;
+  return `${prefix}-${index + 1}.${MIME_TO_EXT[mimeType]}`;
 }
 
 const REVIEW_FRIENDLY_ERRORS: Record<string, string> = {
@@ -198,18 +207,35 @@ export async function fetchOrderReviewState(orderId: string): Promise<OrderRevie
   return normalizeOrderReviewState(data);
 }
 
-export async function uploadReviewEvidence(
-  orderId: string,
-  assets: PickableImageAsset[],
-): Promise<ReviewEvidenceItem[]> {
-  if (!Array.isArray(assets) || assets.length === 0) {
-    return [];
-  }
-  if (assets.length > MAX_REVIEW_EVIDENCE) {
-    throw new Error(`Chỉ được tải lên tối đa ${MAX_REVIEW_EVIDENCE} ảnh bằng chứng mỗi lần.`);
+export { isRestrictedError as isReviewRestrictedError };
+
+export async function fetchComplaintReasons(): Promise<ComplaintReason[]> {
+  const res = await api<{ items?: ComplaintReason[] }>('/review-complaints/reasons');
+  return Array.isArray(res?.items) ? res.items : [];
+}
+
+export async function fetchReviewComplaintCases(): Promise<ReviewComplaintCase[]> {
+  const res = await api<{ items?: ReviewComplaintCase[] }>('/review-complaints/received');
+  return Array.isArray(res?.items) ? res.items : [];
+}
+
+export async function fetchReviewChatEvidenceOptions(
+  reviewId: string,
+): Promise<ReviewChatConversationOption[]> {
+  const res = await api<{ conversations?: ReviewChatConversationOption[] }>(
+    `/review-complaints/chat-evidence-options?reviewId=${encodeURIComponent(reviewId)}`,
+  );
+  return Array.isArray(res?.conversations) ? res.conversations : [];
+}
+
+type EvidenceImage = { asset: PickableImageAsset; mimeType: AllowedImageMimeType };
+
+function validateEvidenceImages(assets: PickableImageAsset[], limit: number): EvidenceImage[] {
+  if (assets.length > limit) {
+    throw new Error(`Chỉ được tải lên tối đa ${limit} ảnh bằng chứng mỗi lần.`);
   }
 
-  const validated: Array<{ asset: PickableImageAsset; mimeType: AllowedImageMimeType }> = [];
+  const validated: EvidenceImage[] = [];
   for (const asset of assets) {
     const check = validateImageAsset(asset);
     if (!check.valid || !check.mimeType) {
@@ -217,16 +243,25 @@ export async function uploadReviewEvidence(
     }
     validated.push({ asset, mimeType: check.mimeType });
   }
+  return validated;
+}
 
+function uploadEvidence<T>(
+  path: string,
+  validated: EvidenceImage[],
+  prefix: string,
+  reviewId?: string,
+): Promise<T> {
   // Dùng apiMultipart với factory dựng FormData mới mỗi lần gửi để retry sau 401 luôn sạch
   // và await tuần tự appendMultipartFile (async trên Expo Web khi đọc blob:/file: URI).
-  const response = await apiMultipart<{ items?: unknown[] }>(
-    `/orders/${encodeURIComponent(orderId)}/review/evidence`,
+  return apiMultipart<T>(
+    path,
     async () => {
       const formData = new FormData();
+      if (reviewId) formData.append('reviewId', reviewId);
       for (let index = 0; index < validated.length; index += 1) {
         const { asset, mimeType } = validated[index];
-        const fileName = resolveEvidenceFileName(asset, mimeType, index);
+        const fileName = resolveEvidenceFileName(asset, mimeType, index, prefix);
         await appendMultipartFile(formData, 'files', {
           uri: asset.uri,
           name: fileName,
@@ -236,6 +271,19 @@ export async function uploadReviewEvidence(
       }
       return formData;
     },
+  );
+}
+
+export async function uploadReviewEvidence(
+  orderId: string,
+  assets: PickableImageAsset[],
+): Promise<ReviewEvidenceItem[]> {
+  if (!Array.isArray(assets) || assets.length === 0) return [];
+  const validated = validateEvidenceImages(assets, MAX_REVIEW_EVIDENCE);
+  const response = await uploadEvidence<{ items?: unknown[] }>(
+    `/orders/${encodeURIComponent(orderId)}/review/evidence`,
+    validated,
+    'review-evidence',
   );
 
   const items = Array.isArray(response?.items) ? response.items : [];
@@ -338,4 +386,54 @@ export async function fetchSellerReviews(
     `/sellers/${encodeURIComponent(sellerId)}/reviews?${query.toString()}`,
   );
   return normalizeSellerReviewsResponse(raw);
+}
+
+export async function uploadComplaintEvidenceImages(
+  reviewId: string,
+  assets: PickableImageAsset[],
+): Promise<UploadedReviewEvidence[]> {
+  if (!Array.isArray(assets) || assets.length === 0) return [];
+  const validated = validateEvidenceImages(assets, MAX_COMPLAINT_IMAGES);
+
+  const res = await uploadEvidence<{
+    items?: Array<{ id: string; originalFilename?: string | null; contentType?: string; sizeBytes?: number }>;
+  }>('/review-complaints/evidence', validated, 'complaint-evidence', reviewId);
+
+  const items = Array.isArray(res?.items) ? res.items : [];
+  return items.map((item, idx) => ({
+    id: String(item.id),
+    localUri: validated[idx]?.asset.uri ?? '',
+    originalFilename: item.originalFilename ?? validated[idx]?.asset.fileName ?? null,
+    contentType: String(item.contentType ?? validated[idx]?.mimeType ?? 'image/jpeg'),
+    sizeBytes: typeof item.sizeBytes === 'number' && Number.isFinite(item.sizeBytes) ? item.sizeBytes : 0,
+  }));
+}
+
+export async function submitReviewComplaint(
+  payload: CreateComplaintPayload,
+): Promise<ComplaintSummary> {
+  return api<ComplaintSummary>('/review-complaints', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function withdrawReviewComplaint(complaintId: string): Promise<ComplaintSummary> {
+  return api<ComplaintSummary>(`/review-complaints/${encodeURIComponent(complaintId)}/withdraw`, {
+    method: 'POST',
+  });
+}
+
+export async function respondSupplementalRequest(
+  requestId: string,
+  responseNote: string,
+  evidenceIds: string[] = [],
+): Promise<SupplementalRequestItem> {
+  return api<SupplementalRequestItem>(
+    `/review-complaints/supplemental/${encodeURIComponent(requestId)}/respond`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ responseNote, evidenceIds }),
+    },
+  );
 }

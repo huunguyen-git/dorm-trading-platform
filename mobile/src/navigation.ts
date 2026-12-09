@@ -10,6 +10,7 @@ import type {
 import type { OrderRoleFilter, OrderStatus } from './orders/types';
 import type { HelpCategoryId } from './help/helpContent';
 import type { ReportRouteParams } from './reports/types';
+import type { ReviewComplaintRouteParams } from './reviews/types';
 
 export type RootStack = {
   Listings: undefined;
@@ -17,7 +18,8 @@ export type RootStack = {
   AuthFlow: { mode: 'register' | 'verify' | 'reset' | 'change' };
   Listing: { id?: string; listing?: ListingSummary | Listing };
   CreateListing: { preselectedItemId?: string } | undefined;
-  MyListings: undefined;
+  /** `flash`: thông báo chuyển tiếp hiển thị ở màn hình đích (lỗi #7, #20). */
+  MyListings: { flash?: string } | undefined;
   EditListing: { id: string };
   Profile: undefined;
   Settings: undefined;
@@ -50,6 +52,8 @@ export type RootStack = {
     isOwnProfile?: boolean;
   };
   Report: ReportRouteParams;
+  MyReviews: undefined;
+  ReviewComplaint: ReviewComplaintRouteParams;
 };
 
 export type Nav = NativeStackNavigationProp<RootStack>;

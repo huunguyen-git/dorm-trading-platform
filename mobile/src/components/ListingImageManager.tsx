@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -29,6 +29,60 @@ export interface ListingImageManagerProps {
   error?: string;
   maxImages?: number;
   onUploadingChange?: (uploading: boolean) => void;
+}
+
+/**
+ * Ảnh trong khay: lỗi tải mạng chỉ hiện khung "Thử lại", **không** tự xóa URI
+ * khỏi form (lỗi F-02 / #25). Người dùng tự bấm `×` nếu muốn bỏ ảnh.
+ */
+function ListingThumb({
+  uri,
+  index,
+  token,
+  badge,
+}: {
+  uri: string;
+  index: number;
+  token: string | null;
+  badge?: ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  if (failed) {
+    return (
+      <Pressable
+        testID={`listing-image-retry-${index}`}
+        accessibilityRole="button"
+        accessibilityLabel={`Không tải được ảnh ${index + 1}, chạm để thử lại`}
+        onPress={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+        style={[styles.photoImage, styles.photoError]}
+      >
+        <Icon name="alert-triangle" size={16} color={semantic.color.textSecondary} />
+        <Text style={styles.photoErrorText} numberOfLines={2}>
+          Không tải được ảnh
+        </Text>
+        <Text style={styles.photoRetryText}>Thử lại</Text>
+      </Pressable>
+    );
+  }
+
+  return (
+    <>
+      <Image
+        key={`${uri}-${attempt}`}
+        source={buildMediaImageSource(uri, token)}
+        style={styles.photoImage}
+        resizeMode="cover"
+        onError={() => setFailed(true)}
+        accessibilityLabel={`Ảnh tin đăng ${index + 1}`}
+      />
+      {badge}
+    </>
+  );
 }
 
 export default function ListingImageManager({
@@ -292,18 +346,18 @@ export default function ListingImageManager({
               testID={`listing-image-card-${index}`}
             >
               <View style={styles.photoTile}>
-                <Image
-                  source={buildMediaImageSource(uri, token)}
-                  style={styles.photoImage}
-                  resizeMode="cover"
-                  accessibilityLabel={`Ảnh tin đăng ${index + 1}`}
+                <ListingThumb
+                  uri={uri}
+                  index={index}
+                  token={token}
+                  badge={
+                    index === 0 ? (
+                      <View style={styles.coverPill} testID="listing-image-cover-badge">
+                        <Text style={styles.coverPillText}>Ảnh bìa</Text>
+                      </View>
+                    ) : null
+                  }
                 />
-
-                {index === 0 ? (
-                  <View style={styles.coverPill} testID="listing-image-cover-badge">
-                    <Text style={styles.coverPillText}>Ảnh bìa</Text>
-                  </View>
-                ) : null}
 
                 <Pressable
                   testID={`remove-image-${index}`}
@@ -336,7 +390,7 @@ export default function ListingImageManager({
                     style={({ pressed }) => [
                       styles.reorderBtn,
                       !canMoveLeft && styles.disabledState,
-                      pressed && canMoveLeft && styles.pressedState,
+                      pressed && canMoveLeft && styles.reorderBtnPressed,
                     ]}
                   >
                     <Icon name="chevron-left" size={14} color={semantic.color.textPrimary} />
@@ -352,7 +406,7 @@ export default function ListingImageManager({
                     style={({ pressed }) => [
                       styles.reorderBtn,
                       !canMoveRight && styles.disabledState,
-                      pressed && canMoveRight && styles.pressedState,
+                      pressed && canMoveRight && styles.reorderBtnPressed,
                     ]}
                   >
                     <Icon name="chevron-right" size={14} color={semantic.color.textPrimary} />
@@ -584,6 +638,25 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  photoError: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    paddingHorizontal: primitive.space[1],
+    backgroundColor: semantic.color.bgSubtle,
+  },
+  photoErrorText: {
+    fontSize: 10,
+    lineHeight: 13,
+    textAlign: 'center',
+    color: semantic.color.textSecondary,
+  },
+  photoRetryText: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.accent,
+  },
   coverPill: {
     position: 'absolute',
     left: primitive.space[1],
@@ -618,11 +691,18 @@ const styles = StyleSheet.create({
   },
   reorderBtn: {
     flex: 1,
-    height: 28,
+    // Nút đổi thứ tự phải đủ vùng chạm (lỗi #18).
+    height: 40,
     borderRadius: primitive.radius.sm,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
     backgroundColor: semantic.color.bgSubtle,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  reorderBtnPressed: {
+    backgroundColor: semantic.color.accentSoft,
+    borderColor: semantic.color.accentBorder,
   },
   emptyHint: {
     ...semantic.type.micro,

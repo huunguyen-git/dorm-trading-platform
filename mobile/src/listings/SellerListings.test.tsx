@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, RefreshControl, ScrollView } from 'react-native';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { RestrictedAccountError } from '../api/client';
@@ -21,7 +21,9 @@ import type {
 import CreateListingScreen from '../screens/CreateListingScreen';
 import EditListingScreen from '../screens/EditListingScreen';
 import MyListingsScreen from '../screens/MyListingsScreen';
-import InventoryPickerSection from '../components/InventoryPickerSection';
+import InventoryPickerSection, {
+  type InventoryPickerMode,
+} from '../components/InventoryPickerSection';
 
 jest.setTimeout(15000);
 
@@ -29,10 +31,24 @@ const mockNavigate = jest.fn();
 const mockReplace = jest.fn();
 const mockGoBack = jest.fn();
 const mockCanGoBack = jest.fn(() => true);
+const mockDispatch = jest.fn();
+const mockSetParams = jest.fn();
 const focusListeners = new Set<() => void>();
+/** Listener `beforeRemove` đăng ký bởi màn hình, dùng để mô phỏng bấm back (lỗi #3). */
+const beforeRemoveListeners = new Set<(event: { preventDefault: () => void; data: { action: unknown } }) => void>();
 const mockAddListener = jest.fn((event: string, cb: () => void) => {
   if (event === 'focus') {
     focusListeners.add(cb);
+  }
+  if (event === 'beforeRemove') {
+    beforeRemoveListeners.add(
+      cb as unknown as (event: { preventDefault: () => void; data: { action: unknown } }) => void,
+    );
+    return () => {
+      beforeRemoveListeners.delete(
+        cb as unknown as (event: { preventDefault: () => void; data: { action: unknown } }) => void,
+      );
+    };
   }
   return () => {
     focusListeners.delete(cb);
@@ -49,6 +65,47 @@ function emitFocusEvent() {
   });
 }
 
+/**
+ * Mô phỏng người dùng bấm back. Trả về `prevented` để khẳng định màn hình đã chặn
+ * việc rời đi hay chưa (lỗi #3).
+ */
+function emitBeforeRemoveEvent(actionType: string = 'GO_BACK') {
+  let prevented = false;
+  const event = {
+    preventDefault: () => {
+      prevented = true;
+    },
+    data: { action: { type: actionType, payload: undefined } },
+  };
+  act(() => {
+    for (const listener of Array.from(beforeRemoveListeners)) {
+      listener(event);
+    }
+  });
+  return { prevented, event };
+}
+
+/**
+ * Bắn sự kiện `layout` lên phần tử host thứ `nth` (tính từ node đang xét đi lên)
+ * có gắn `onLayout` — dùng để mô phỏng toạ độ cuộn của form (lỗi #15).
+ */
+function fireLayoutOnAncestor(testID: string, y: number, nth = 0) {
+  let node = screen.getByTestId(testID).parent;
+  let found = 0;
+  while (node) {
+    // Chỉ xét host element (`View` thật) — bỏ qua node composite để đếm không lệch.
+    if (typeof node.type === 'string' && typeof node.props?.onLayout === 'function') {
+      if (found === nth) {
+        fireEvent(node, 'layout', { nativeEvent: { layout: { y } } });
+        return;
+      }
+      found += 1;
+    }
+    node = node.parent;
+  }
+  throw new Error(`Không tìm thấy View onLayout thứ ${nth} bọc ${testID}`);
+}
+
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual<Record<string, unknown>>('@react-navigation/native');
   return {
@@ -63,6 +120,8 @@ jest.mock('@react-navigation/native', () => {
         goBack: mockGoBack,
         canGoBack: mockCanGoBack,
         addListener: mockAddListener,
+        dispatch: mockDispatch,
+        setParams: mockSetParams,
       };
     },
     useRoute: () => ({
@@ -335,11 +394,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockThrowOnUseNavigation = false;
   focusListeners.clear();
+  beforeRemoveListeners.clear();
   mockNavigate.mockReset();
   mockReplace.mockReset();
   mockGoBack.mockReset();
   mockCanGoBack.mockReset();
   mockCanGoBack.mockReturnValue(true);
+  mockDispatch.mockReset();
   mockedInventoryApi.fetchInventoryItems.mockReset();
   mockedImagePicker.pickImagesFromLibrary.mockReset();
   mockedImagePicker.takePhotoWithCamera.mockReset();
@@ -508,14 +569,10 @@ describe('UC-10: CreateListingScreen', () => {
     expect(await screen.findByText('Đang mở/giữ chỗ: 1 / 5 tin')).toBeTruthy();
     expect(await screen.findByTestId('inventory-picker-item-item-1')).toBeTruthy();
 
-    // Unavailable items are disabled with clear lock reasons
-    expect(
-      screen.getByTestId('inventory-picker-item-item-3').props.accessibilityState.disabled,
-    ).toBe(true);
-    expect(
-      screen.getByTestId('inventory-picker-item-item-4').props.accessibilityState.disabled,
-    ).toBe(true);
-    expect(screen.getByText(/Đang được giữ chỗ trong một giao dịch khác/)).toBeTruthy();
+    // Lỗi #6: đồ vật không chọn được không còn hiện trong danh sách chọn.
+    expect(screen.queryByTestId('inventory-picker-item-item-3')).toBeNull();
+    expect(screen.queryByTestId('inventory-picker-item-item-4')).toBeNull();
+    expect(screen.queryByText(/Đang được giữ chỗ trong một giao dịch khác/)).toBeNull();
 
     // Select item-1
     fireEvent.press(screen.getByTestId('inventory-picker-item-item-1'));
@@ -572,7 +629,10 @@ describe('UC-10: CreateListingScreen', () => {
         images: ['https://cdn.dorm.vn/media/media-1.jpg'],
         itemIds: ['item-1'],
       });
-      expect(mockReplace).toHaveBeenCalledWith('MyListings');
+      expect(mockReplace).toHaveBeenCalledWith(
+        'MyListings',
+        expect.objectContaining({ flash: expect.stringContaining('Đã đăng tin thành công') }),
+      );
     });
   });
 
@@ -682,7 +742,10 @@ describe('UC-10: CreateListingScreen', () => {
           images: [],
         }),
       );
-      expect(mockReplace).toHaveBeenCalledWith('MyListings');
+      expect(mockReplace).toHaveBeenCalledWith(
+        'MyListings',
+        expect.objectContaining({ flash: expect.stringContaining('Đã lưu tin nháp thành công') }),
+      );
     });
   });
 
@@ -816,6 +879,132 @@ describe('UC-10: CreateListingScreen', () => {
 
     expect(await screen.findByTestId('inventory-picker-item-item-1')).toBeTruthy();
   });
+
+  test('tìm không dấu vẫn khớp tên có dấu (lỗi #5)', async () => {
+    mockedInventoryApi.fetchInventoryItems.mockResolvedValueOnce([
+      { ...sampleInventory[0], id: 'gia-up-bat', ten: 'Giá úp bát inox' },
+      { ...sampleInventory[1], id: 'den-ban', ten: 'Đèn bàn học LED' },
+    ]);
+
+    render(
+      <InventoryPickerSection
+        selectedItemIds={[]}
+        onChangeSelectedItemIds={jest.fn()}
+        mode="single"
+        onChangeMode={jest.fn()}
+        onNavigateToInventoryCreate={jest.fn()}
+      />,
+    );
+
+    const searchInput = await screen.findByTestId('inventory-picker-search');
+    // Gõ "Gia" (không dấu) phải khớp "Giá úp bát inox".
+    fireEvent.changeText(searchInput, 'Gia');
+
+    expect(screen.getByTestId('inventory-picker-item-gia-up-bat')).toBeTruthy();
+    expect(screen.queryByTestId('inventory-picker-item-den-ban')).toBeNull();
+
+    // Gõ "den" (không dấu) phải khớp "Đèn bàn học LED".
+    fireEvent.changeText(searchInput, 'den');
+    expect(screen.getByTestId('inventory-picker-item-den-ban')).toBeTruthy();
+    expect(screen.queryByTestId('inventory-picker-item-gia-up-bat')).toBeNull();
+  });
+
+  test('ẩn đồ vật không chọn được khi tạo tin mới (lỗi #6)', async () => {
+    render(
+      <InventoryPickerSection
+        selectedItemIds={[]}
+        onChangeSelectedItemIds={jest.fn()}
+        mode="single"
+        onChangeMode={jest.fn()}
+        onNavigateToInventoryCreate={jest.fn()}
+      />,
+    );
+
+    expect(await screen.findByTestId('inventory-picker-item-item-1')).toBeTruthy();
+    expect(screen.queryByTestId('inventory-picker-item-item-3')).toBeNull();
+    expect(screen.queryByTestId('inventory-picker-item-item-4')).toBeNull();
+  });
+
+  test('chỉ dựng một trang món khả dụng và mở dần bằng "Xem thêm" (lỗi #25)', async () => {
+    const manyItems: InventoryItem[] = Array.from({ length: 13 }, (_, index) => ({
+      ...sampleInventory[0],
+      id: `bulk-${index + 1}`,
+      ten: `Đồ thử tải ${String(index + 1).padStart(2, '0')}`,
+      hinhAnh: [],
+    }));
+    mockedInventoryApi.fetchInventoryItems.mockResolvedValueOnce(manyItems);
+
+    render(
+      <InventoryPickerSection
+        selectedItemIds={[]}
+        onChangeSelectedItemIds={jest.fn()}
+        mode="single"
+        onChangeMode={jest.fn()}
+        onNavigateToInventoryCreate={jest.fn()}
+      />,
+    );
+
+    expect(await screen.findByTestId('inventory-picker-item-bulk-1')).toBeTruthy();
+    // Trang đầu đúng 6 dòng, phần còn lại chưa mount.
+    expect(screen.getByTestId('inventory-picker-item-bulk-6')).toBeTruthy();
+    expect(screen.queryByTestId('inventory-picker-item-bulk-7')).toBeNull();
+    expect(screen.queryByTestId('inventory-picker-item-bulk-13')).toBeNull();
+    expect(screen.getByTestId('inventory-picker-visible-count').props.children).toBe(
+      'Đang hiện 6/13',
+    );
+
+    fireEvent.press(screen.getByTestId('inventory-picker-show-more'));
+    expect(screen.getByTestId('inventory-picker-item-bulk-12')).toBeTruthy();
+    expect(screen.queryByTestId('inventory-picker-item-bulk-13')).toBeNull();
+    expect(screen.getByTestId('inventory-picker-visible-count').props.children).toBe(
+      'Đang hiện 12/13',
+    );
+
+    fireEvent.press(screen.getByTestId('inventory-picker-show-more'));
+    expect(screen.getByTestId('inventory-picker-item-bulk-13')).toBeTruthy();
+    // Hết phần chưa hiển thị thì nút biến mất, chỉ còn dòng đếm.
+    expect(screen.queryByTestId('inventory-picker-show-more')).toBeNull();
+    expect(screen.getByTestId('inventory-picker-visible-count').props.children).toBe(
+      'Đang hiện 13/13',
+    );
+  });
+
+  test('đổi từ khóa tìm kiếm đưa danh sách về trang đầu (lỗi #25)', async () => {
+    const manyItems: InventoryItem[] = Array.from({ length: 9 }, (_, index) => ({
+      ...sampleInventory[0],
+      id: `bulk-${index + 1}`,
+      ten: index === 8 ? 'Quạt treo tường' : `Đồ thử tải ${String(index + 1).padStart(2, '0')}`,
+      hinhAnh: [],
+    }));
+    mockedInventoryApi.fetchInventoryItems.mockResolvedValueOnce(manyItems);
+
+    render(
+      <InventoryPickerSection
+        selectedItemIds={[]}
+        onChangeSelectedItemIds={jest.fn()}
+        mode="single"
+        onChangeMode={jest.fn()}
+        onNavigateToInventoryCreate={jest.fn()}
+      />,
+    );
+
+    await screen.findByTestId('inventory-picker-item-bulk-1');
+    fireEvent.press(screen.getByTestId('inventory-picker-show-more'));
+    expect(screen.getByTestId('inventory-picker-item-bulk-9')).toBeTruthy();
+
+    // "thu tai" khớp cả "thử tải" -> còn 8 món, phải quay về trang đầu 6 dòng
+    // thay vì giữ nguyên trạng thái đã mở rộng của danh sách trước đó.
+    fireEvent.changeText(screen.getByTestId('inventory-picker-search'), 'thu tai');
+    expect(screen.getByTestId('inventory-picker-visible-count').props.children).toBe(
+      'Đang hiện 6/8',
+    );
+    expect(screen.getByTestId('inventory-picker-show-more')).toBeTruthy();
+
+    fireEvent.changeText(screen.getByTestId('inventory-picker-search'), 'quat treo');
+    expect(screen.getByTestId('inventory-picker-item-bulk-9')).toBeTruthy();
+    expect(screen.queryByTestId('inventory-picker-show-more')).toBeNull();
+    expect(screen.queryByTestId('inventory-picker-visible-count')).toBeNull();
+  });
 });
 
 describe('UC-17: EditListingScreen', () => {
@@ -862,7 +1051,11 @@ describe('UC-17: EditListingScreen', () => {
           version: 3,
         }),
       );
-      expect(mockGoBack).toHaveBeenCalled();
+      // F-18: lưu thành công phải mang `flash` về MyListings để màn hình đích xác nhận.
+      expect(mockNavigate).toHaveBeenCalledWith(
+        'MyListings',
+        expect.objectContaining({ flash: expect.stringContaining('Đã lưu thay đổi') }),
+      );
     });
   });
 
@@ -969,14 +1162,12 @@ describe('UC-17: EditListingScreen', () => {
     expect(conflictedItem.props.accessibilityState.disabled).toBe(false);
     expect(screen.getByText('Đồ vật không còn khả dụng — chạm để bỏ chọn')).toBeTruthy();
 
-    // Uncheck the unavailable item; once unchecked, it becomes disabled so it cannot be re-selected
+    // Uncheck the unavailable item; vì lỗi #6, dòng này biến mất khỏi danh sách
+    // (không còn chọn được nên không hiển thị nữa) → kiểm tra bằng việc nó không còn.
     fireEvent.press(conflictedItem);
-    expect(screen.getByTestId('inventory-picker-item-item-3').props.accessibilityState.checked).toBe(
-      false,
-    );
-    expect(
-      screen.getByTestId('inventory-picker-item-item-3').props.accessibilityState.disabled,
-    ).toBe(true);
+    await waitFor(() => {
+      expect(screen.queryByTestId('inventory-picker-item-item-3')).toBeNull();
+    });
 
     // Switch back to single mode and save cleanly without item-3
     fireEvent.press(screen.getByTestId('listing-mode-single'));
@@ -1223,6 +1414,38 @@ describe('UC-18 & FR-13: MyListingsScreen', () => {
     expect(mockedSellerApi.fetchMyListings).not.toHaveBeenCalled();
   });
 
+  test('F-16/F-17/F-20: flash từ màn hình trước hiện Toast và không lặp lại sau khi xoá param', async () => {
+    mockedSellerApi.fetchMyListings.mockResolvedValue({
+      items: [pubListing],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      quota: sampleQuota,
+    });
+
+    mockRouteParams.flash = 'Đã lưu thay đổi tin đăng thành công!';
+    const { rerender } = render(<MyListingsScreen />);
+
+    expect(await screen.findByTestId('my-listings-toast')).toBeTruthy();
+    expect(screen.getByText('Đã lưu thay đổi tin đăng thành công!')).toBeTruthy();
+    // F-20: dùng Toast nổi, không phải banner tĩnh đẩy danh sách xuống.
+    expect(screen.queryByTestId('my-listings-inline-success')).toBeNull();
+    // Xoá param để lần focus sau không hiện lại.
+    expect(mockSetParams).toHaveBeenCalledWith({ flash: undefined });
+
+    // F-16: param đã bị xoá thì chuỗi cũ phải được quên → cùng nội dung vẫn hiện lại được.
+    mockRouteParams.flash = undefined;
+    rerender(<MyListingsScreen />);
+    fireEvent.press(screen.getByTestId('my-listings-toast-dismiss'));
+
+    mockRouteParams.flash = 'Đã lưu thay đổi tin đăng thành công!';
+    rerender(<MyListingsScreen />);
+    expect(await screen.findByText('Đã lưu thay đổi tin đăng thành công!')).toBeTruthy();
+
+    mockRouteParams.flash = undefined;
+  });
+
   test('displays accurate link label in edit mode for items belonging to current listing', async () => {
     const sharedInventory: InventoryItem[] = [
       {
@@ -1344,6 +1567,61 @@ describe('UC-18 & FR-13: MyListingsScreen', () => {
     expect(await screen.findByText('5 / 5 tin')).toBeTruthy();
   });
 
+  test('vuốt để làm mới tải lại hạn mức + danh mục/khu vực + kho đồ mà không mất dữ liệu form (lỗi #22)', async () => {
+    mockedSellerApi.fetchListingQuota
+      .mockResolvedValueOnce({ ...sampleQuota })
+      .mockResolvedValueOnce({ ...sampleQuota, activeCount: 3, remaining: 2 });
+    mockedSellerApi.fetchReferenceData
+      .mockResolvedValueOnce({
+        categories: [...sampleCategories],
+        categoryTree: [...sampleCategoryTree],
+        locations: [...sampleLocations],
+      })
+      .mockResolvedValueOnce({
+        categories: [...sampleCategories],
+        categoryTree: [...sampleCategoryTree],
+        locations: [...sampleLocations],
+      });
+    mockedInventoryApi.fetchInventoryItems
+      .mockResolvedValue([...sampleInventory])
+      .mockResolvedValueOnce([...sampleInventory])
+      .mockResolvedValueOnce([...sampleInventory]);
+
+    render(<CreateListingScreen />);
+    expect(await screen.findByText('Đang mở/giữ chỗ: 1 / 5 tin')).toBeTruthy();
+    expect(await screen.findByTestId('inventory-picker-item-item-1')).toBeTruthy();
+
+    // Người dùng đang nhập dở form.
+    fireEvent.press(screen.getByTestId('inventory-picker-item-item-1'));
+    fireEvent.changeText(screen.getByTestId('listing-title-input'), 'Tiêu đề đang nhập dở');
+
+    expect(mockedInventoryApi.fetchInventoryItems).toHaveBeenCalledTimes(1);
+    expect(mockedSellerApi.fetchReferenceData).toHaveBeenCalledTimes(1);
+
+    // Lỗi #22: làm mới bằng cách VUỐT XUỐNG ở đỉnh form, không phải bấm nút.
+    const refreshControl = screen.UNSAFE_getByType(RefreshControl);
+    await act(async () => {
+      await refreshControl.props.onRefresh();
+    });
+
+    expect(await screen.findByText('Đang mở/giữ chỗ: 3 / 5 tin')).toBeTruthy();
+    await waitFor(() => {
+      expect(mockedSellerApi.fetchListingQuota).toHaveBeenCalledTimes(2);
+      expect(mockedInventoryApi.fetchInventoryItems).toHaveBeenCalledTimes(2);
+      expect(mockedSellerApi.fetchReferenceData).toHaveBeenCalledTimes(2);
+    });
+    // Bắt buộc bỏ qua cache danh mục/khu vực, nếu không vuốt chỉ là danh nghĩa.
+    expect(mockedSellerApi.fetchReferenceData).toHaveBeenLastCalledWith({ force: true });
+    // Sau khi tải xong, vòng xoay phải tắt.
+    expect(refreshControl.props.refreshing).toBe(false);
+    // Không còn nút "Làm mới" nào trong form.
+    expect(screen.queryByTestId('refresh-form-data')).toBeNull();
+
+    // Dữ liệu đã nhập vẫn nguyên vẹn vì form không remount.
+    expect(screen.getByTestId('listing-title-input').props.value).toBe('Tiêu đề đang nhập dở');
+    expect(screen.getByText('Đã chọn 1 món · Tin đơn')).toBeTruthy();
+  });
+
   test('FR-13: MyListingsScreen exposes both Gia hạn and Công khai lại for HET_HAN listing', async () => {
     const expiredListing = makeListingSummary({
       id: 'tin-expired-1',
@@ -1384,11 +1662,118 @@ describe('UC-18 & FR-13: MyListingsScreen', () => {
     render(<CreateListingScreen />);
     expect(await screen.findByTestId('form-readiness-strip')).toBeTruthy();
 
+    // Lỗi #8: ô Giá bán chỉ có dòng helper khi thật sự có chữ, nếu không thì
+    // hàng chip 30k/50k bị đẩy cách ô nhập ~39dp nhìn rất rời.
+    expect(screen.queryByTestId('listing-price-input-message')).toBeNull();
+
     fireEvent.press(screen.getByTestId('condition-preset-Mới 95%'));
     expect(screen.getByTestId('listing-condition-input').props.value).toBe('Mới 95%');
 
     fireEvent.press(screen.getByTestId('price-preset-100000'));
     expect(screen.getByTestId('listing-price-input').props.value).toBe('100000');
+
+    // Nhập giá > 0 -> helper "Hiển thị: ..." xuất hiện, khối helper vẫn hoạt động.
+    expect(screen.getByTestId('listing-price-input-message')).toBeTruthy();
+  });
+
+  test('chặn thoát màn đăng tin khi còn thay đổi chưa lưu (lỗi #3)', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    render(<CreateListingScreen />);
+    await screen.findByTestId('form-readiness-strip');
+
+    // Form còn sạch: bấm back phải đi luôn, không hỏi.
+    const cleanAttempt = emitBeforeRemoveEvent();
+    expect(cleanAttempt.prevented).toBe(false);
+    expect(alertSpy).not.toHaveBeenCalled();
+
+    // Nhập tiêu đề -> form dirty.
+    fireEvent.changeText(screen.getByTestId('listing-title-input'), 'Tủ lạnh cũ');
+
+    const dirtyAttempt = emitBeforeRemoveEvent();
+    expect(dirtyAttempt.prevented).toBe(true);
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(alertSpy.mock.calls[0][0]).toBe('Bỏ thay đổi?');
+
+    // Chọn "Thoát" -> cho rời đi và chỉ dispatch đúng một lần.
+    const buttons = alertSpy.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    const exitButton = buttons.find((b) => b.text === 'Thoát');
+    expect(exitButton).toBeTruthy();
+    act(() => {
+      exitButton?.onPress?.();
+    });
+    expect(mockDispatch).toHaveBeenCalledTimes(1);
+
+    alertSpy.mockRestore();
+  });
+
+  test('F-14: không chặn điều hướng cưỡng bức RESET (hết phiên / khoá tài khoản)', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    render(<CreateListingScreen />);
+    await screen.findByTestId('form-readiness-strip');
+
+    // Form dirty thì GO_BACK vẫn bị hỏi...
+    fireEvent.changeText(screen.getByTestId('listing-title-input'), 'Tủ lạnh cũ');
+    expect(emitBeforeRemoveEvent('GO_BACK').prevented).toBe(true);
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+
+    // ...nhưng RESET (hệ thống đẩy về Login) phải đi thẳng, không hỏi lại.
+    const resetAttempt = emitBeforeRemoveEvent('RESET');
+    expect(resetAttempt.prevented).toBe(false);
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+
+    alertSpy.mockRestore();
+  });
+
+  test('F-09: ô giá chỉ nhận chữ số, `00` hiểu là tặng miễn phí và vẫn sửa tiếp được', async () => {
+    render(<CreateListingScreen />);
+    await screen.findByTestId('form-readiness-strip');
+
+    const priceInput = () => screen.getByTestId('listing-price-input');
+
+    // Chữ/ký tự lạ bị loại, số 0 vô nghĩa ở đầu bị bỏ.
+    fireEvent.changeText(priceInput(), '1a2b0000đ');
+    expect(priceInput().props.value).toBe('120000');
+    expect(priceInput().props.editable).toBe(true);
+    expect(screen.queryByTestId('free-price-banner')).toBeNull();
+
+    // `00` = 0đ -> bật chế độ tặng miễn phí.
+    fireEvent.changeText(priceInput(), '00');
+    expect(screen.getByTestId('free-price-banner')).toBeTruthy();
+    expect(priceInput().props.value).toBe('0');
+
+    // F-09: trước đây ô bị khoá `editable={false}` khi isFree -> không Backspace được.
+    expect(priceInput().props.editable).toBe(true);
+
+    // Gõ giá trị khác 0 -> tự bỏ chế độ tặng.
+    fireEvent.changeText(priceInput(), '50000');
+    expect(screen.queryByTestId('free-price-banner')).toBeNull();
+    expect(priceInput().props.value).toBe('50000');
+  });
+
+  test('F-28/F-19: đổi sang danh mục không phải giáo trình thì xoá dữ liệu giáo trình vừa nhập', async () => {
+    render(<CreateListingScreen />);
+    await screen.findByTestId('inventory-picker-item-item-1');
+
+    // Chọn danh mục giáo trình -> panel tự mở.
+    fireEvent.press(screen.getByTestId('category-chip-GT_DAI_CUONG'));
+    expect(screen.getByTestId('textbook-fields-section')).toBeTruthy();
+
+    fireEvent.changeText(screen.getByTestId('listing-course-code-input'), 'SE100');
+    fireEvent.changeText(screen.getByTestId('listing-course-name-input'), 'Nhập môn CNPM');
+    fireEvent.changeText(screen.getByTestId('listing-author-input'), 'Nguyễn Văn A');
+    expect(screen.getByTestId('listing-course-code-input').props.value).toBe('SE100');
+
+    // Đổi sang danh mục khác -> panel thu gọn và dữ liệu không còn bị gửi ngầm.
+    fireEvent.press(screen.getByTestId('category-chip-DO_GIA_DUNG'));
+    expect(screen.queryByTestId('textbook-fields-section')).toBeNull();
+
+    // Mở lại panel bằng link "Thêm thông tin giáo trình" -> các ô đã được xoá trắng.
+    fireEvent.press(screen.getByTestId('add-textbook-link'));
+    expect(screen.getByTestId('listing-course-code-input').props.value).toBe('');
+    expect(screen.getByTestId('listing-course-name-input').props.value).toBe('');
+    expect(screen.getByTestId('listing-author-input').props.value).toBe('');
   });
 
   test('sellerStore loadMyListings ignores stale out-of-order responses when rapidly switching tabs', async () => {
@@ -1527,5 +1912,120 @@ describe('UC-18 & FR-13: MyListingsScreen', () => {
     // Selecting 2nd item completes the Đồ vật step
     fireEvent.press(screen.getByTestId('inventory-picker-item-item-2'));
     expect(screen.getByText('1/4 mục')).toBeTruthy();
+  });
+});
+
+describe('Hồi quy: cuộn tới ô lỗi đầu tiên, tự chuyển Combo, tab Đã kết thúc', () => {
+  test('lỗi #15: cuộn tới đúng ô lỗi đầu tiên thay vì luôn nhảy về đầu trang', async () => {
+    const scrollSpy = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    try {
+      render(<CreateListingScreen />);
+      // Chọn sẵn 1 món để `itemIds` không còn là lỗi đầu tiên → tiêu đề đứng đầu.
+      fireEvent.press(await screen.findByTestId('inventory-picker-item-item-1'));
+      expect(screen.getByTestId('inventory-selection-summary')).toHaveTextContent(
+        /Đã chọn 1 món/,
+      );
+
+      // Mô phỏng toạ độ đo được: section "Thông tin chi tiết" ở y=900, tiêu đề ở y=40.
+      fireLayoutOnAncestor('listing-title-input', 900, 1); // section details
+      fireLayoutOnAncestor('listing-title-input', 40, 0); // wrapper tiêu đề
+
+      scrollSpy.mockClear();
+      fireEvent.press(screen.getByTestId('submit-publish-listing'));
+
+      await waitFor(() => {
+        expect(scrollSpy).toHaveBeenCalledWith({ y: 900 + 40 - 12, animated: true });
+      });
+    } finally {
+      scrollSpy.mockRestore();
+    }
+  });
+
+  test('lỗi #15: chưa đo được layout thì lùi về cuộn đầu trang', async () => {
+    const scrollSpy = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    try {
+      render(<CreateListingScreen />);
+      fireEvent.press(await screen.findByTestId('inventory-picker-item-item-1'));
+
+      scrollSpy.mockClear();
+      fireEvent.press(screen.getByTestId('submit-publish-listing'));
+
+      await waitFor(() => {
+        expect(scrollSpy).toHaveBeenCalledWith({ y: 0, animated: true });
+      });
+    } finally {
+      scrollSpy.mockRestore();
+    }
+  });
+
+  test('lỗi #13: chọn món thứ hai khi đang ở Tin đơn thì tự chuyển sang Combo và giữ cả hai', async () => {
+    function Harness() {
+      const [ids, setIds] = React.useState<string[]>([]);
+      const [mode, setMode] = React.useState<InventoryPickerMode>('single');
+      return (
+        <InventoryPickerSection
+          selectedItemIds={ids}
+          onChangeSelectedItemIds={setIds}
+          mode={mode}
+          onChangeMode={setMode}
+          onNavigateToInventoryCreate={jest.fn()}
+        />
+      );
+    }
+
+    render(<Harness />);
+    await screen.findByTestId('inventory-picker-item-item-1');
+
+    fireEvent.press(screen.getByTestId('inventory-picker-item-item-1'));
+    expect(screen.getByTestId('inventory-selection-summary')).toHaveTextContent(
+      'Đã chọn 1 món · Tin đơn',
+    );
+
+    // Bấm món thứ hai: không được thay thế món đầu, mà chuyển sang Combo.
+    fireEvent.press(screen.getByTestId('inventory-picker-item-item-2'));
+    expect(screen.getByTestId('inventory-selection-summary')).toHaveTextContent(
+      'Đã chọn 2 món · Combo',
+    );
+    expect(screen.getByTestId('listing-mode-combo').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('inventory-picker-item-item-1').props.accessibilityState.checked).toBe(
+      true,
+    );
+    expect(screen.getByTestId('inventory-picker-item-item-2').props.accessibilityState.checked).toBe(
+      true,
+    );
+  });
+
+  test('lỗi #24: tab "Đã kết thúc" gọi API với KET_THUC và không cảnh báo đồ vật không khả dụng', async () => {
+    const finished = makeListingSummary({
+      id: 'tin-done',
+      title: 'Tủ lạnh đã bán',
+      status: 'KET_THUC',
+      hasUnavailableItems: true,
+    });
+    mockedSellerApi.fetchMyListings.mockResolvedValue({
+      items: [finished],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      quota: sampleQuota,
+    });
+
+    render(<MyListingsScreen />);
+    await screen.findByTestId('my-listing-card-tin-done');
+
+    fireEvent.press(screen.getByTestId('filter-status-KET_THUC'));
+
+    await waitFor(() => {
+      expect(mockedSellerApi.fetchMyListings).toHaveBeenLastCalledWith({
+        status: 'KET_THUC',
+        page: 0,
+        size: 20,
+      });
+    });
+
+    expect(screen.getByTestId('my-listing-status-tin-done')).toHaveTextContent('Đã kết thúc');
+    // Tin đã kết thúc thì cảnh báo "đồ vật đang được giữ ở tin khác" là vô nghĩa.
+    expect(screen.queryByTestId('unavailable-items-tin-done')).toBeNull();
   });
 });
