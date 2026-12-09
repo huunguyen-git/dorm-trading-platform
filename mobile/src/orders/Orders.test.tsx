@@ -2005,6 +2005,9 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     expect(screen.getByTestId('reservation-applied-price').props.children).toBe('115.000đ');
     expect(screen.getByTestId('reservation-sticky-price').props.children).toBe('115.000đ');
 
+    fireEvent.press(screen.getByTestId('reservation-open-chat-link'));
+    expect(mockNavigate).toHaveBeenCalledWith('Chat', { conversationId: 'conv-1' });
+
     fireEvent.press(screen.getByTestId('submit-reservation-request'));
 
     await waitFor(() => {

@@ -2162,4 +2162,91 @@ describe('P2-03 V12 Review Fixes: draft clientMessageId retry, double-tap refs, 
     fireEvent.press(sellerViewOrderBtn);
     expect(mockNavigate).toHaveBeenCalledWith('OrderDetail', { id: 'order-pending-1' });
   });
+
+  test('UC-21 UX polish: quick-offer chips, live discount preview & missing-zero warning, and floating Toast feedback', async () => {
+    mockRouteParams.conversationId = 'conv-1';
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        listingPrice: 150000,
+        messages: [],
+      }),
+    );
+
+    const createdOfferMsg = makeOfferMessage({
+      id: 'offer-quick-1',
+      offeredPrice: 135000,
+      offerStatus: 'CHO_PHAN_HOI',
+    });
+    mockedChatApi.createPriceOffer.mockResolvedValueOnce(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        listingPrice: 150000,
+        pendingOfferId: createdOfferMsg.id,
+        pendingOfferPrice: 135000,
+        pendingOfferSenderId: buyerUser.id,
+        messages: [createdOfferMsg],
+        version: 2,
+      }),
+    );
+
+    render(<ChatScreen />);
+    fireEvent.press(await screen.findByTestId('open-offer-form-button'));
+
+    // Quick chip -10% on 150000 => 135000
+    fireEvent.press(screen.getByText(/-10% · 135[.,]000 ₫/));
+    expect(screen.getByTestId('offer-price-input').props.value).toBe('135000');
+    expect(screen.getByTestId('offer-price-preview').props.children).toMatch(
+      /Thấp hơn giá niêm yết 15[.,]000 ₫ \(-10%\)/,
+    );
+
+    // Missing-zero warning when discount >= 50%
+    fireEvent.changeText(screen.getByTestId('offer-price-input'), '15000');
+    expect(screen.getByTestId('offer-price-preview').props.children).toMatch(
+      /Kiểm tra lại số 0 nếu nhập nhầm/,
+    );
+
+    // Select quick chip -10% again and submit -> shows Toast
+    fireEvent.press(screen.getByText(/-10% · 135[.,]000 ₫/));
+    fireEvent.press(screen.getByTestId('submit-offer-button'));
+
+    expect(await screen.findByTestId('chat-action-toast')).toBeTruthy();
+    expect(screen.getByText(/Đã gửi đề nghị giá 135[.,]000 ₫/)).toBeTruthy();
+  });
+
+  test('UC-21 UX polish: counter-offer midpoint quick-chips and live delta preview for seller', async () => {
+    useSession.setState({ token: 'seller-token', user: sellerUser });
+    mockRouteParams.conversationId = 'conv-1';
+
+    const incomingOffer = makeOfferMessage({
+      id: 'offer-counter-src',
+      senderId: buyerUser.id,
+      senderName: buyerUser.name,
+      offeredPrice: 110000,
+      offerStatus: 'CHO_PHAN_HOI',
+      canRespond: true,
+    });
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(
+      makeSampleDetail({
+        currentUserId: sellerUser.id,
+        listingPrice: 150000,
+        pendingOfferId: incomingOffer.id,
+        pendingOfferPrice: 110000,
+        pendingOfferSenderId: buyerUser.id,
+        messages: [incomingOffer],
+      }),
+    );
+
+    render(<ChatScreen />);
+    fireEvent.press(await screen.findByTestId('toggle-counter-offer-offer-counter-src'));
+
+    // Midpoint between 110000 and 150000 = 130000
+    const midpointChip = await screen.findByTestId('counter-quick-chip-offer-counter-src-130000');
+    fireEvent.press(midpointChip);
+
+    expect(screen.getByTestId('counter-price-input-offer-counter-src').props.value).toBe('130000');
+    expect(screen.getByTestId('counter-price-preview-offer-counter-src').props.children).toMatch(
+      /Thấp hơn giá niêm yết 20[.,]000 ₫ \(-13%\)/,
+    );
+  });
 });
