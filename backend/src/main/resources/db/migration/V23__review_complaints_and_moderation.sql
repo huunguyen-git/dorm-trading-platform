@@ -152,7 +152,7 @@ ALTER TABLE quyet_dinhs
     ADD COLUMN IF NOT EXISTS ma_danh_gia UUID REFERENCES danh_gias(ma_danh_gia),
     ADD COLUMN IF NOT EXISTS diem_tac_dong INT;
 
-CREATE INDEX IF NOT EXISTS idx_quyet_dinhs_khieu_nai
+CREATE INDEX IF NOT EXISTS idx_quyet_dinhs_khieu_nai_thoi_diem
     ON quyet_dinhs (ma_khieu_nai, thoi_diem DESC)
     WHERE ma_khieu_nai IS NOT NULL;
 

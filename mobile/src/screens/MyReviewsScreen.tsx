@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -13,62 +14,85 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import type { Nav } from '../navigation';
 import { useSession } from '../auth/session';
+import { pickImagesFromLibrary } from '../media/imagePicker';
 import {
   extractReviewApiError,
-  fetchSellerReceivedReviews,
-  isReviewRestrictedError,
+  fetchReviewComplaintCases,
   respondSupplementalRequest,
+  uploadComplaintEvidenceImages,
   withdrawReviewComplaint,
 } from '../reviews/api';
 import {
   formatComplaintStatusLabel,
   formatReviewStatusLabel,
-  type SellerReceivedReview,
+  MAX_COMPLAINT_DESCRIPTION_LENGTH,
+  MAX_COMPLAINT_IMAGES,
+  selectReviewComplaintUserId,
+  type ReviewComplaintCase,
+  type SupplementalRequestItem,
+  type UploadedReviewEvidence,
 } from '../reviews/types';
 import { formatShortDate } from '../listings/types';
+import { Action } from '../components/AuthUI';
+import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
 import { EmptyState, HairlineDivider, Icon, InlineBanner, StatusIndicator } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
 
 export default function MyReviewsScreen() {
   const navigation = useNavigation<Nav>();
-  const token = useSession((s) => s.token);
+  const userId = useSession(selectReviewComplaintUserId);
+  const signedIn = useSession((s) => Boolean(s.token && s.user));
 
-  const [reviews, setReviews] = useState<SellerReceivedReview[]>([]);
-  const [loading, setLoading] = useState(true);
+  if (!userId) {
+    return (
+      <SafeAreaView style={styles.center}>
+        <RestrictedAccountNotice />
+        <EmptyState
+          icon="lock"
+          title={signedIn ? 'Tài khoản chưa đủ điều kiện' : 'Cần đăng nhập'}
+          subtitle={signedIn
+            ? 'Chỉ thành viên đã xác minh mới có thể theo dõi đánh giá và khiếu nại.'
+            : 'Đăng nhập để xem đánh giá và theo dõi trạng thái khiếu nại.'}
+          primaryActionLabel={signedIn ? undefined : 'Đăng nhập'}
+          onPrimaryAction={signedIn ? undefined : () => navigation.navigate('Login')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return <ReviewCases key={userId} userId={userId} />;
+}
+
+function ReviewCases({ userId }: { userId: string }) {
+  const navigation = useNavigation<Nav>();
+  const locked = useSession((s) => s.user?.accountStatus === 'BI_KHOA');
+  const [snapshot, setSnapshot] = useState<{ locked: boolean; items: ReviewComplaintCase[] } | null>(null);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const loadingSequence = useRef(0);
+  const withdrawing = useRef(false);
 
   const load = useCallback(async () => {
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError('');
+    if (selectReviewComplaintUserId(useSession.getState()) !== userId) return;
+    const sequence = ++loadingSequence.current;
+    setLoadError('');
     try {
-      const items = await fetchSellerReceivedReviews();
-      setReviews(items);
+      const cases = await fetchReviewComplaintCases();
+      if (sequence === loadingSequence.current) setSnapshot({ locked, items: cases });
     } catch (err) {
-      if (!isReviewRestrictedError(err)) {
-        setError(extractReviewApiError(err, 'Không thể tải danh sách đánh giá.').message);
+      if (sequence === loadingSequence.current) {
+        setLoadError(extractReviewApiError(err, 'Không thể tải danh sách đánh giá.').message);
       }
-    } finally {
-      setLoading(false);
     }
-  }, [token]);
+  }, [locked, userId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (typeof navigation?.addListener !== 'function') return;
-    return navigation.addListener('focus', () => {
-      void load();
-    });
-  }, [navigation, load]);
+  useEffect(() => navigation.addListener?.('focus', () => void load()), [navigation, load]);
 
   const confirmWithdraw = (complaintId: string) => {
     Alert.alert(
@@ -86,6 +110,8 @@ export default function MyReviewsScreen() {
   };
 
   const performWithdraw = async (complaintId: string) => {
+    if (withdrawing.current || selectReviewComplaintUserId(useSession.getState()) !== userId) return;
+    withdrawing.current = true;
     setBusyId(complaintId);
     setError('');
     setNotice('');
@@ -94,80 +120,66 @@ export default function MyReviewsScreen() {
       setNotice('Đã rút khiếu nại đánh giá.');
       await load();
     } catch (err) {
-      if (!isReviewRestrictedError(err)) {
-        setError(extractReviewApiError(err, 'Không thể rút khiếu nại.').message);
-      }
+      setError(extractReviewApiError(err, 'Không thể rút khiếu nại.').message);
     } finally {
+      withdrawing.current = false;
       setBusyId(null);
     }
   };
 
-  const handleRespondSupplemental = async (requestId: string) => {
-    const note = (replyDrafts[requestId] ?? '').trim();
-    if (!note) {
-      setError('Vui lòng nhập nội dung phản hồi bổ sung cho Kiểm duyệt viên.');
-      return;
-    }
-    setBusyId(requestId);
-    setError('');
-    setNotice('');
-    try {
-      await respondSupplementalRequest(requestId, note, []);
-      setReplyDrafts((prev) => ({ ...prev, [requestId]: '' }));
-      setNotice('Đã gửi thông tin bổ sung cho Kiểm duyệt viên.');
-      await load();
-    } catch (err) {
-      if (!isReviewRestrictedError(err)) {
-        setError(extractReviewApiError(err, 'Không thể gửi phản hồi bổ sung.').message);
-      }
-    } finally {
-      setBusyId(null);
-    }
+  const handleResponded = (reviewId: string, requestId: string) => {
+    setSnapshot((previous) => previous && {
+      ...previous,
+      items: previous.items.map((item) => item.reviewId === reviewId
+        ? {
+            ...item,
+            pendingSupplementalRequests: item.pendingSupplementalRequests.filter((req) => req.id !== requestId),
+          }
+        : item),
+    });
+    setNotice('Đã gửi thông tin bổ sung cho Kiểm duyệt viên.');
+    void load();
   };
 
-  if (!token) {
-    return (
-      <SafeAreaView style={styles.center}>
-        <EmptyState
-          icon="lock"
-          title="Cần đăng nhập"
-          subtitle="Đăng nhập để xem đánh giá đã nhận và theo dõi trạng thái khiếu nại."
-          primaryActionLabel="Đăng nhập"
-          onPrimaryAction={() => navigation.navigate('Login')}
-        />
-      </SafeAreaView>
-    );
-  }
+  const visibleReviews = snapshot?.locked === locked ? snapshot.items : null;
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <RestrictedAccountNotice />
         {notice ? <InlineBanner testID="reviews-notice" tone="success" message={notice} /> : null}
-        {error ? (
+        {error ? <InlineBanner testID="reviews-error" tone="danger" message={error} /> : null}
+        {loadError ? (
           <InlineBanner
-            testID="reviews-error"
+            testID="reviews-load-error"
             tone="danger"
-            message={error}
+            message={loadError}
             actionLabel="Tải lại"
             onActionPress={() => void load()}
           />
         ) : null}
 
-        {loading ? (
+        {visibleReviews == null && !loadError ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator size="large" color={semantic.color.accent} />
-            <Text style={styles.caption}>Đang tải đánh giá đã nhận…</Text>
+            <Text style={styles.caption}>Đang tải đánh giá và khiếu nại…</Text>
           </View>
-        ) : reviews.length === 0 ? (
+        ) : visibleReviews?.length === 0 ? (
           <EmptyState
             testID="reviews-empty"
             icon="award"
             title="Chưa có đánh giá nào"
-            subtitle="Các đánh giá sau khi giao dịch hoàn tất và kết quả khiếu nại sẽ hiển thị tại đây."
+            subtitle="Đánh giá đã nhận, kết quả khiếu nại và yêu cầu bổ sung sẽ hiển thị tại đây."
           />
         ) : (
-          reviews.map((item) => {
-            const complaint = item.complaint;
+          visibleReviews?.map((item) => {
+            const isBuyer = item.viewerRole === 'BUYER';
+            const unpublishedForSeller = !isBuyer && item.status === 'CHO_XET';
+            const complaint = isBuyer ? null : item.complaint;
             const complaintTone =
               complaint?.status === 'DA_XU_LY'
                 ? complaint.conclusion === 'CHAP_NHAN_KHIEU_NAI'
@@ -180,25 +192,33 @@ export default function MyReviewsScreen() {
             return (
               <View key={item.reviewId} style={styles.card} testID={`received-review-${item.reviewId}`}>
                 <View style={styles.cardHeader}>
-                  <View style={styles.starBadge}>
-                    <Icon name="star" size={14} color={semantic.color.ratingStar} />
-                    <Text style={styles.starText}>{item.stars}/5 sao</Text>
-                  </View>
+                  {!unpublishedForSeller ? (
+                    <View style={styles.starBadge}>
+                      <Icon name="star" size={14} color={semantic.color.ratingStar} />
+                      <Text style={styles.starText}>{item.stars}/5 sao</Text>
+                    </View>
+                  ) : null}
                   <StatusIndicator
                     variant="soft"
-                    tone={item.status === 'DA_GO' ? 'neutral' : 'success'}
+                    tone={item.status === 'CHO_XET' ? 'warning' : item.status === 'CHAP_NHAN' ? 'success' : 'neutral'}
                     label={formatReviewStatusLabel(item.status)}
                   />
                 </View>
 
                 <Text style={styles.listingTitle}>{item.listingTitle}</Text>
-                <Text style={styles.meta}>
-                  Người mua: {item.buyerName} · Công khai: {formatShortDate(item.publishedAt)}
-                </Text>
+                {isBuyer ? (
+                  <Text style={styles.meta}>Đánh giá bạn đã gửi</Text>
+                ) : !unpublishedForSeller ? (
+                  <Text style={styles.meta}>
+                    Người mua: {item.buyerName}
+                    {item.publishedAt ? ` · Công khai: ${formatShortDate(item.publishedAt)}` : ''}
+                  </Text>
+                ) : null}
 
-                {item.comment ? <Text style={styles.comment}>“{item.comment}”</Text> : null}
+                {!unpublishedForSeller && item.comment ? <Text style={styles.comment}>“{item.comment}”</Text> : null}
 
-                {typeof item.appliedScoreDelta === 'number' && item.appliedScoreDelta !== 0 ? (
+                {!isBuyer && !unpublishedForSeller && typeof item.appliedScoreDelta === 'number' &&
+                item.appliedScoreDelta !== 0 ? (
                   <Text style={styles.scoreDelta}>
                     Tác động điểm đánh giá: {item.appliedScoreDelta > 0 ? '+' : ''}
                     {item.appliedScoreDelta} điểm
@@ -226,7 +246,7 @@ export default function MyReviewsScreen() {
                     {complaint.status === 'CHO_XU_LY' ? (
                       <Pressable
                         testID={`withdraw-complaint-${complaint.id}`}
-                        disabled={busyId === complaint.id}
+                        disabled={busyId !== null}
                         onPress={() => confirmWithdraw(complaint.id)}
                         style={({ pressed }) => [styles.withdrawBtn, pressed && styles.pressed]}
                       >
@@ -236,7 +256,7 @@ export default function MyReviewsScreen() {
                       </Pressable>
                     ) : null}
                   </View>
-                ) : item.canComplain ? (
+                ) : isBuyer || unpublishedForSeller ? null : item.canComplain ? (
                   <>
                     <HairlineDivider />
                     <View style={styles.complainFooter}>
@@ -247,6 +267,7 @@ export default function MyReviewsScreen() {
                         testID={`complain-review-${item.reviewId}`}
                         onPress={() =>
                           navigation.navigate('ReviewComplaint', {
+                            viewerId: userId,
                             reviewId: item.reviewId,
                             reviewVersion: item.version,
                             listingTitle: item.listingTitle,
@@ -271,39 +292,130 @@ export default function MyReviewsScreen() {
                   </Text>
                 )}
 
-                {item.pendingSupplementalRequests.map((req) => (
-                  <View key={req.id} style={styles.supplementalBox} testID={`supplemental-req-${req.id}`}>
-                    <Text style={styles.supplementalTitle}>Yêu cầu bổ sung từ Kiểm duyệt viên</Text>
-                    <Text style={styles.meta}>{req.requestNote}</Text>
-                    <TextInput
-                      testID={`supplemental-input-${req.id}`}
-                      multiline
-                      value={replyDrafts[req.id] ?? ''}
-                      onChangeText={(text) =>
-                        setReplyDrafts((prev) => ({ ...prev, [req.id]: text }))
-                      }
-                      placeholder="Nhập thông tin giải trình bổ sung…"
-                      placeholderTextColor={semantic.color.textSecondary}
-                      style={styles.supplementalInput}
+                {item.pendingSupplementalRequests.map((req) =>
+                  req.status === 'CHO_PHAN_HOI' ? (
+                    <SupplementalReply
+                      key={req.id}
+                      userId={userId}
+                      reviewId={item.reviewId}
+                      request={req}
+                      onResponded={handleResponded}
                     />
-                    <Pressable
-                      testID={`supplemental-send-${req.id}`}
-                      disabled={busyId === req.id}
-                      onPress={() => void handleRespondSupplemental(req.id)}
-                      style={({ pressed }) => [styles.sendReplyBtn, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.sendReplyText}>
-                        {busyId === req.id ? 'Đang gửi…' : 'Gửi phản hồi bổ sung'}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ))}
+                  ) : null,
+                )}
               </View>
             );
           })
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function SupplementalReply({
+  userId,
+  reviewId,
+  request,
+  onResponded,
+}: {
+  userId: string;
+  reviewId: string;
+  request: SupplementalRequestItem;
+  onResponded: (reviewId: string, requestId: string) => void;
+}) {
+  const [note, setNote] = useState('');
+  const [evidence, setEvidence] = useState<UploadedReviewEvidence[]>([]);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState<'uploading' | 'sending' | null>(null);
+  const operationInFlight = useRef(false);
+  const remaining = MAX_COMPLAINT_IMAGES - evidence.length;
+
+  const attachImages = async () => {
+    if (operationInFlight.current || remaining <= 0) return;
+    operationInFlight.current = true;
+    setPending('uploading');
+    setError('');
+    try {
+      const assets = await pickImagesFromLibrary(remaining);
+      if (!assets.length || selectReviewComplaintUserId(useSession.getState()) !== userId) return;
+      const uploaded = await uploadComplaintEvidenceImages(reviewId, assets);
+      setEvidence((previous) => [...previous, ...uploaded]);
+    } catch (err) {
+      setError(extractReviewApiError(err, 'Không thể tải ảnh bổ sung.').message);
+    } finally {
+      operationInFlight.current = false;
+      setPending(null);
+    }
+  };
+
+  const send = async () => {
+    if (operationInFlight.current || selectReviewComplaintUserId(useSession.getState()) !== userId) return;
+    const responseNote = note.trim();
+    if (!responseNote && !evidence.length) {
+      setError('Vui lòng nhập phản hồi hoặc đính kèm ít nhất một ảnh bổ sung.');
+      return;
+    }
+    operationInFlight.current = true;
+    setPending('sending');
+    setError('');
+    try {
+      await respondSupplementalRequest(request.id, responseNote, evidence.map((item) => item.id));
+      onResponded(reviewId, request.id);
+    } catch (err) {
+      setError(extractReviewApiError(err, 'Không thể gửi phản hồi bổ sung.').message);
+    } finally {
+      operationInFlight.current = false;
+      setPending(null);
+    }
+  };
+
+  return (
+    <View style={styles.supplementalBox} testID={`supplemental-req-${request.id}`}>
+      <Text style={styles.supplementalTitle}>Yêu cầu bổ sung từ Kiểm duyệt viên</Text>
+      <Text style={styles.meta}>{request.requestNote}</Text>
+      <TextInput
+        testID={`supplemental-input-${request.id}`}
+        accessibilityLabel="Nội dung phản hồi bổ sung"
+        multiline
+        editable={pending !== 'sending'}
+        maxLength={MAX_COMPLAINT_DESCRIPTION_LENGTH}
+        value={note}
+        onChangeText={setNote}
+        placeholder="Nhập thông tin giải trình bổ sung…"
+        placeholderTextColor={semantic.color.textSecondary}
+        style={styles.supplementalInput}
+      />
+      <Action
+        testID={`supplemental-pick-images-${request.id}`}
+        title={pending === 'uploading' ? 'Đang đính kèm ảnh…' : `Đính kèm ảnh (${evidence.length}/${MAX_COMPLAINT_IMAGES})`}
+        variant="secondary"
+        icon="image"
+        disabled={pending !== null || remaining <= 0}
+        onPress={() => void attachImages()}
+      />
+      {evidence.map((item, index) => (
+        <View key={item.id} style={styles.evidenceRow}>
+          {item.localUri ? <Image source={{ uri: item.localUri }} style={styles.evidenceThumb} /> : null}
+          <Text style={styles.evidenceName} numberOfLines={1}>{item.originalFilename ?? `Ảnh ${index + 1}`}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Bỏ ảnh ${index + 1}`}
+            disabled={pending !== null}
+            onPress={() => setEvidence((previous) => previous.filter((image) => image.id !== item.id))}
+            style={({ pressed }) => [styles.removeEvidenceButton, pressed && styles.pressed]}
+          >
+            <Icon name="x" size={16} color={semantic.color.textSecondary} />
+          </Pressable>
+        </View>
+      ))}
+      {error ? <InlineBanner testID={`supplemental-error-${request.id}`} tone="danger" message={error} /> : null}
+      <Action
+        testID={`supplemental-send-${request.id}`}
+        title={pending === 'sending' ? 'Đang gửi…' : 'Gửi phản hồi bổ sung'}
+        disabled={pending !== null}
+        onPress={() => void send()}
+      />
+    </View>
   );
 }
 
@@ -387,14 +499,9 @@ const styles = StyleSheet.create({
     color: semantic.color.textPrimary,
     textAlignVertical: 'top',
   },
-  sendReplyBtn: {
-    minHeight: 40,
-    borderRadius: component.button.radius,
-    backgroundColor: component.button.primaryBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: primitive.space[3],
-  },
-  sendReplyText: { ...semantic.type.label, color: component.button.primaryFg },
+  evidenceRow: { flexDirection: 'row', alignItems: 'center', gap: primitive.space[2] },
+  evidenceThumb: { width: 44, height: 44, borderRadius: primitive.radius.sm },
+  evidenceName: { ...semantic.type.caption, flex: 1 },
+  removeEvidenceButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: primitive.opacity.pressed },
 });

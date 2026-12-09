@@ -1,13 +1,19 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { api, apiMultipart, ApiError } from '../api/client';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { api, apiMultipart, ApiError, RestrictedAccountError } from '../api/client';
 import { useSession, type User } from '../auth/session';
 import * as imagePicker from '../media/imagePicker';
 import MyReviewsScreen from '../screens/MyReviewsScreen';
+import ProfileScreen from '../screens/ProfileScreen';
 import ReviewComplaintScreen from '../screens/ReviewComplaintScreen';
-import type { ComplaintReason, ReviewComplaintRouteParams, SellerReceivedReview } from './types';
+import type {
+  ComplaintReason,
+  ReviewComplaintCase,
+  ReviewComplaintRouteParams,
+  SupplementalRequestItem,
+} from './types';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -65,12 +71,40 @@ const sellerUser: User = {
   accountStatus: 'HOAT_DONG',
 };
 
+const lockedSeller: User = {
+  ...sellerUser,
+  roles: [],
+  accountStatus: 'BI_KHOA',
+  restriction: {
+    accountStatus: 'BI_KHOA',
+    lockType: 'KHOA_TAM_THOI',
+    reason: 'Điểm uy tín giảm sau đánh giá.',
+    lockedUntil: null,
+    appealable: false,
+    reputationScore: 50,
+    message: 'Tài khoản đang bị khóa tạm thời.',
+  },
+};
+
+const buyerRequest: SupplementalRequestItem = {
+  id: 'sup-buyer',
+  caseType: 'DANH_GIA',
+  caseId: 'rev-buyer',
+  recipientId: 'buyer-1',
+  recipientRole: 'NGUOI_MUA',
+  requestNote: 'Vui lòng bổ sung ảnh tình trạng bàn khi nhận.',
+  responseNote: null,
+  status: 'CHO_PHAN_HOI',
+  createdAt: '2026-11-28T08:10:00Z',
+  respondedAt: null,
+};
+
 const sampleReasons: ComplaintReason[] = [
   { code: 'SAI_SU_THAT', label: 'Nội dung đánh giá sai sự thật', description: 'Không đúng thực tế.' },
   { code: 'AC_Y_XUC_PHAM', label: 'Đánh giá ác ý / Ngôn từ xúc phạm', description: 'Công kích cá nhân.' },
 ];
 
-const sampleReceivedReview: SellerReceivedReview = {
+const sampleReceivedReview: ReviewComplaintCase = {
   reviewId: 'rev-1',
   transactionId: 'tx-1',
   listingId: 'list-1',
@@ -92,13 +126,16 @@ const sampleReceivedReview: SellerReceivedReview = {
   pendingSupplementalRequests: [],
 };
 
-function setComplaintParams(p: ReviewComplaintRouteParams) {
-  mockRouteParams = p as unknown as Record<string, unknown>;
+function setComplaintParams(params: Omit<ReviewComplaintRouteParams, 'viewerId'>) {
+  mockRouteParams = { viewerId: sellerUser.id, ...params };
 }
 
 describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả kiểm duyệt', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockedApi.mockReset();
+    mockedApiMultipart.mockReset();
+    mockedPick.mockReset();
     useSession.setState({
       token: 'seller-jwt',
       user: sellerUser,
@@ -109,7 +146,8 @@ describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả ki�
     mockRouteParams = {};
   });
 
-  test('UC-33: Validates reason & description/evidence, uploads image, submits complaint cleanly', async () => {
+  test('UC-33: A locked verified seller can attach evidence and submit while restriction stays visible', async () => {
+    useSession.setState({ user: lockedSeller, restriction: lockedSeller.restriction });
     setComplaintParams({
       reviewId: 'rev-1',
       reviewVersion: 2,
@@ -152,6 +190,7 @@ describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả ki�
 
     render(<ReviewComplaintScreen />);
     await screen.findByTestId('complaint-reason-SAI_SU_THAT');
+    expect(screen.getByTestId('restricted-account-notice')).toBeTruthy();
 
     // Empty submit shows both validation errors
     fireEvent.press(screen.getByTestId('complaint-submit-button'));
@@ -176,9 +215,11 @@ describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả ki�
     expect(body.expectedReviewVersion).toBe(2);
     expect(body.reasonCode).toBe('SAI_SU_THAT');
     expect(body.evidenceIds).toEqual(['ev-rev-1']);
+    expect(useSession.getState().restriction).toEqual(lockedSeller.restriction);
+    expect(useSession.getState().user?.roles).toEqual([]);
   });
 
-  test('UC-33 §3.3: Retains form data on network error and retries with same clientRequestId', async () => {
+  test('UC-33 §3.3: Retries with the same draft and clientRequestId after bearer rotation', async () => {
     setComplaintParams({
       reviewId: 'rev-1',
       reviewVersion: 2,
@@ -220,6 +261,8 @@ describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả ki�
 
     await screen.findByTestId('complaint-submit-error');
     expect(screen.getByDisplayValue('Nội dung công kích.')).toBeTruthy();
+    act(() => useSession.setState({ token: 'rotated-bearer' }));
+    expect(screen.getByDisplayValue('Nội dung công kích.')).toBeTruthy();
 
     fireEvent.press(screen.getByTestId('complaint-submit-button'));
     await screen.findByTestId('complaint-success-view');
@@ -237,7 +280,7 @@ describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả ki�
       destructive?.onPress?.();
     });
 
-    const reviewWithPendingComplaint: SellerReceivedReview = {
+    const reviewWithPendingComplaint: ReviewComplaintCase = {
       ...sampleReceivedReview,
       reviewId: 'rev-2',
       canComplain: false,
@@ -278,7 +321,9 @@ describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả ki�
     mockedApi
       .mockResolvedValueOnce({ items: [sampleReceivedReview, reviewWithPendingComplaint] })
       .mockResolvedValueOnce({ id: 'sup-1', status: 'DA_PHAN_HOI' })
-      .mockResolvedValueOnce({ items: [sampleReceivedReview, reviewWithPendingComplaint] })
+      .mockResolvedValueOnce({
+        items: [sampleReceivedReview, { ...reviewWithPendingComplaint, pendingSupplementalRequests: [] }],
+      })
       .mockResolvedValueOnce({ id: 'cmp-open', status: 'DA_RUT' })
       .mockResolvedValueOnce({ items: [sampleReceivedReview] });
 
@@ -301,6 +346,7 @@ describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả ki�
         expect.objectContaining({ method: 'POST' }),
       );
     });
+    await waitFor(() => expect(screen.queryByTestId('supplemental-req-sup-1')).toBeNull());
 
     // Withdraw pending complaint
     fireEvent.press(screen.getByTestId('withdraw-complaint-cmp-open'));
@@ -312,5 +358,112 @@ describe('P3-05 Mobile: Khiếu nại Đánh giá (UC-33) & Xem kết quả ki�
     });
 
     alertSpy.mockRestore();
+  });
+
+  test('a buyer can reply to an assigned CHO_XET request with an image alone and retry a failed send', async () => {
+    useSession.setState({ user: { ...sellerUser, id: 'buyer-1' } });
+    mockedApi
+      .mockResolvedValueOnce({
+        items: [{
+          ...sampleReceivedReview,
+          reviewId: 'rev-buyer',
+          viewerRole: 'BUYER',
+          status: 'CHO_XET',
+          publishedAt: null,
+          canComplain: false,
+          pendingSupplementalRequests: [buyerRequest],
+        } satisfies ReviewComplaintCase],
+      })
+      .mockRejectedValueOnce(new ApiError(503, 'Chưa thể ghi nhận phản hồi.', 'MODERATION_UNAVAILABLE'))
+      .mockResolvedValueOnce({ ...buyerRequest, status: 'DA_PHAN_HOI' })
+      .mockResolvedValueOnce({ items: [] });
+    mockedPick.mockResolvedValueOnce([
+      { uri: 'file:///received.png', fileName: 'received.png', mimeType: 'image/png', fileSize: 128 },
+    ]);
+    mockedApiMultipart.mockResolvedValueOnce({
+      items: [{ id: 'uploaded-proof', originalFilename: 'received.png' }],
+    });
+
+    render(<MyReviewsScreen />);
+    await screen.findByText('Chờ kiểm duyệt');
+    expect(screen.getByText('Vui lòng bổ sung ảnh tình trạng bàn khi nhận.')).toBeTruthy();
+    expect(screen.queryByTestId('complain-review-rev-buyer')).toBeNull();
+    fireEvent.press(screen.getByTestId('supplemental-send-sup-buyer'));
+    expect(screen.getByText('Vui lòng nhập phản hồi hoặc đính kèm ít nhất một ảnh bổ sung.')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('supplemental-pick-images-sup-buyer'));
+    await screen.findByText('received.png');
+    fireEvent.press(screen.getByTestId('supplemental-send-sup-buyer'));
+    await screen.findByText('Chưa thể ghi nhận phản hồi.');
+    expect(screen.getByText('received.png')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('supplemental-send-sup-buyer'));
+    await screen.findByTestId('reviews-notice');
+    expect(screen.queryByTestId('supplemental-req-sup-buyer')).toBeNull();
+    const replies = mockedApi.mock.calls.filter(([path]) =>
+      path === '/review-complaints/supplemental/sup-buyer/respond',
+    );
+    expect(replies.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { responseNote: '', evidenceIds: ['uploaded-proof'] },
+      { responseNote: '', evidenceIds: ['uploaded-proof'] },
+    ]);
+  });
+
+  test('a seller can view the assigned unpublished case without seeing its private review', async () => {
+    mockedApi.mockResolvedValueOnce({
+      items: [{
+        ...sampleReceivedReview,
+        viewerRole: 'SELLER',
+        status: 'CHO_XET',
+        pendingSupplementalRequests: [{
+          ...buyerRequest,
+          recipientRole: 'NGUOI_BAN',
+          recipientId: 'seller-1',
+        }],
+      } satisfies ReviewComplaintCase],
+    });
+    render(<MyReviewsScreen />);
+    await screen.findByTestId('supplemental-req-sup-buyer');
+    expect(screen.getByText('Chờ kiểm duyệt')).toBeTruthy();
+    expect(screen.queryByText('“Bàn bị gãy chân”')).toBeNull();
+    expect(screen.queryByText('1/5 sao')).toBeNull();
+    expect(screen.queryByTestId('complain-review-rev-1')).toBeNull();
+  });
+
+  test('a verified locked profile exposes the review flow even if profile loading fails', async () => {
+    useSession.setState({ user: lockedSeller, restriction: lockedSeller.restriction });
+    mockedApi.mockRejectedValue(new ApiError(503, 'Không thể tải hồ sơ.'));
+
+    render(<ProfileScreen />);
+    fireEvent.press(await screen.findByTestId('profile-locked-shortcut-reviews'));
+    expect(mockNavigate).toHaveBeenCalledWith('MyReviews');
+    expect(screen.getByTestId('restricted-account-notice')).toBeTruthy();
+    expect(useSession.getState().restriction).toEqual(lockedSeller.restriction);
+  });
+
+  test('shows the server rejection for a locked review list instead of an empty-state message', async () => {
+    const restriction = lockedSeller.restriction!;
+    useSession.setState({ user: lockedSeller, restriction });
+    mockedApi.mockRejectedValueOnce(
+      new RestrictedAccountError('Không có hồ sơ đánh giá đủ điều kiện.', restriction),
+    );
+
+    render(<MyReviewsScreen />);
+    await screen.findByText('Không có hồ sơ đánh giá đủ điều kiện.');
+    expect(screen.queryByTestId('reviews-empty')).toBeNull();
+  });
+
+  test('does not open the complaint form for a locked unverified account', () => {
+    useSession.setState({ user: { ...lockedSeller, emailVerified: false } });
+    setComplaintParams({
+      reviewId: 'rev-1',
+      listingTitle: sampleReceivedReview.listingTitle,
+      buyerName: sampleReceivedReview.buyerName,
+      stars: sampleReceivedReview.stars,
+      daysRemaining: 5,
+    });
+    render(<ReviewComplaintScreen />);
+    expect(screen.getByText('Không thể mở khiếu nại')).toBeTruthy();
+    expect(screen.queryByTestId('complaint-submit-button')).toBeNull();
+    expect(mockedApi).not.toHaveBeenCalled();
   });
 });

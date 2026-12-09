@@ -1,4 +1,5 @@
 import { resolveReviewEvidenceUrl } from '../api/client';
+import type { SessionState } from '../auth/sessionTypes';
 import type { StatusTone } from '../components/ui';
 import type { SellerPublicSummary } from '../listings/types';
 
@@ -736,7 +737,8 @@ export interface SupplementalRequestItem {
   respondedAt: string | null;
 }
 
-export interface SellerReceivedReview {
+export interface ReviewComplaintCase {
+  viewerRole?: 'BUYER' | 'SELLER';
   reviewId: string;
   transactionId: string;
   listingId: string;
@@ -750,8 +752,8 @@ export interface SellerReceivedReview {
   editLocked: boolean;
   appliedScoreDelta: number | null;
   createdAt: string;
-  publishedAt: string;
-  complaintDeadline: string;
+  publishedAt: string | null;
+  complaintDeadline: string | null;
   daysRemainingToComplain: number;
   canComplain: boolean;
   complaint: ComplaintSummary | null;
@@ -771,6 +773,7 @@ export interface CreateComplaintPayload {
 }
 
 export interface ReviewComplaintRouteParams {
+  viewerId: string;
   reviewId: string;
   reviewVersion?: number;
   listingTitle: string;
@@ -783,6 +786,18 @@ export interface ReviewComplaintRouteParams {
 export const MAX_COMPLAINT_DESCRIPTION_LENGTH = 2000;
 export const MAX_COMPLAINT_IMAGES = 5;
 export const MAX_COMPLAINT_CHAT_MESSAGES = 30;
+
+/** This is only a screen-entry check; the server authorizes individual complaint cases. */
+export function selectReviewComplaintUserId({
+  token,
+  user,
+}: Pick<SessionState, 'token' | 'user'>): string | null {
+  if (!token || !user?.emailVerified || !user.profileApproved) return null;
+  return user.accountStatus === 'BI_KHOA' ||
+    (user.accountStatus === 'HOAT_DONG' && user.roles.includes('MEMBER'))
+    ? user.id
+    : null;
+}
 
 export function generateComplaintRequestId(): string {
   return `cmp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;

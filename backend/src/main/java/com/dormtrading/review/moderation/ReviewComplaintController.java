@@ -18,7 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Member-facing Review Complaint API (P3-05 / UC-33).
- * Protected by /api/v1/** -> ROLE_MEMBER in SecurityConfig.
+ * Security admits either active members or mobile sessions eligible for a review-lock appeal.
  */
 @RestController
 @RequestMapping("/api/v1/review-complaints")
@@ -56,9 +56,10 @@ public class ReviewComplaintController {
     @PostMapping(value = "/evidence", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ReviewModerationDtos.EvidenceUploadResponse> uploadEvidence(
             @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) UUID reviewId,
             @RequestParam("files") List<MultipartFile> files
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.uploadEvidence(jwt, files));
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.uploadEvidence(jwt, reviewId, files));
     }
 
     @PostMapping

@@ -601,6 +601,7 @@ export default function ReviewModerationPage() {
                         <strong>Căn cứ quyết định / Nội dung yêu cầu bổ sung *</strong>
                         <textarea
                           rows={3}
+                          maxLength={1000}
                           value={rationale}
                           onChange={(e) => setRationale(e.target.value)}
                           placeholder="Nhập căn cứ cụ thể theo bằng chứng và lịch sử giao dịch…"

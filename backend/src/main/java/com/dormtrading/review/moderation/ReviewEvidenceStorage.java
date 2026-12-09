@@ -3,7 +3,8 @@ package com.dormtrading.review.moderation;
 import org.springframework.core.io.Resource;
 
 /**
- * Private storage abstraction for review and complaint evidence images (P3-05 / NFR-01).
+ * Private storage for complaint evidence images (P3-05 / NFR-01), separate from buyer
+ * review evidence and public media. Downloads are served through the moderation API.
  */
 public interface ReviewEvidenceStorage {
 

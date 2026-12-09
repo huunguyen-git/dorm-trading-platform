@@ -21,7 +21,6 @@ import {
   extractReviewApiError,
   fetchComplaintReasons,
   fetchReviewChatEvidenceOptions,
-  isReviewRestrictedError,
   submitReviewComplaint,
   uploadComplaintEvidenceImages,
 } from '../reviews/api';
@@ -31,6 +30,7 @@ import {
   MAX_COMPLAINT_CHAT_MESSAGES,
   MAX_COMPLAINT_DESCRIPTION_LENGTH,
   MAX_COMPLAINT_IMAGES,
+  selectReviewComplaintUserId,
   type ComplaintReason,
   type ComplaintSummary,
   type ReviewChatConversationOption,
@@ -39,6 +39,7 @@ import {
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
 import {
   CheckboxRow,
+  EmptyState,
   HairlineDivider,
   Icon,
   InlineBanner,
@@ -48,12 +49,45 @@ import {
 import { component, primitive, semantic } from '../theme';
 
 export default function ReviewComplaintScreen() {
+  const userId = useSession(selectReviewComplaintUserId);
+  const signedIn = useSession((s) => Boolean(s.token && s.user));
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'ReviewComplaint'>>();
+
+  if (!userId || params?.viewerId !== userId || !params.reviewId) {
+    return (
+      <SafeAreaView style={[styles.container, styles.bannerWrap]}>
+        <RestrictedAccountNotice />
+        <EmptyState
+          icon="lock"
+          title={signedIn ? 'Không thể mở khiếu nại' : 'Cần đăng nhập'}
+          subtitle={signedIn
+            ? 'Chỉ thành viên đã xác minh mới được khiếu nại đánh giá đủ điều kiện.'
+            : 'Đăng nhập để gửi khiếu nại đánh giá.'}
+          primaryActionLabel={signedIn ? 'Về danh sách đánh giá' : 'Đăng nhập'}
+          onPrimaryAction={() => signedIn
+            ? navigation.navigate('MyReviews')
+            : navigation.navigate('Login')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return <ComplaintForm key={`${userId}:${params.reviewId}`} userId={userId} params={params} />;
+}
+
+function ComplaintForm({
+  userId,
+  params,
+}: {
+  userId: string;
+  params: RootStack['ReviewComplaint'];
+}) {
+  const navigation = useNavigation<Nav>();
+  const { reviewId, reviewVersion, listingTitle, buyerName, stars, comment, daysRemaining } = params;
   const insets = useContext(SafeAreaInsetsContext);
   const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[4]);
 
-  const token = useSession((s) => s.token);
   const user = useSession((s) => s.user);
   const restriction = useSession((s) => s.restriction);
   const dismissed = useSession((s) => s.restrictionDismissed);
@@ -61,21 +95,15 @@ export default function ReviewComplaintScreen() {
     restriction ?? (dismissed ? null : resolveUserRestriction(user)),
   );
 
-  const reviewId = params?.reviewId ?? '';
-  const reviewVersion = params?.reviewVersion;
-  const listingTitle = params?.listingTitle ?? 'Giao dịch hoàn tất';
-  const buyerName = params?.buyerName ?? 'Người mua';
-  const stars = params?.stars ?? 1;
-  const comment = params?.comment ?? null;
-  const daysRemaining = params?.daysRemaining ?? 7;
-
-  const clientRequestIdRef = useRef<string>(generateComplaintRequestId());
+  const [clientRequestId] = useState(generateComplaintRequestId);
+  const uploadingRef = useRef(false);
 
   const [reasons, setReasons] = useState<ComplaintReason[]>([]);
   const [reasonsLoading, setReasonsLoading] = useState(true);
   const [reasonsError, setReasonsError] = useState('');
 
   const [chatConversations, setChatConversations] = useState<ReviewChatConversationOption[]>([]);
+  const [chatError, setChatError] = useState('');
   const [attachChatLog, setAttachChatLog] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
@@ -94,34 +122,32 @@ export default function ReviewComplaintScreen() {
   const [submitted, setSubmitted] = useState<ComplaintSummary | null>(null);
 
   const loadData = useCallback(async () => {
-    if (!token || !reviewId) return;
+    setChatError('');
     setReasonsLoading(true);
     setReasonsError('');
     try {
       const items = await fetchComplaintReasons();
       setReasons(items);
     } catch (err) {
-      if (!isReviewRestrictedError(err)) {
-        setReasonsError(extractReviewApiError(err, 'Không thể tải danh sách lý do khiếu nại.').message);
-      }
+      setReasonsError(extractReviewApiError(err, 'Không thể tải danh sách lý do khiếu nại.').message);
     } finally {
       setReasonsLoading(false);
     }
 
+    if (selectReviewComplaintUserId(useSession.getState()) !== userId) return;
     try {
       const convs = await fetchReviewChatEvidenceOptions(reviewId);
       setChatConversations(convs);
       if (convs.length > 0) {
         setSelectedConversationId((prev) => prev ?? convs[0].conversationId);
       }
-    } catch {
+    } catch (err) {
       setChatConversations([]);
+      setChatError(extractReviewApiError(err, 'Không thể tải nhật ký chat làm bằng chứng.').message);
     }
-  }, [token, reviewId]);
+  }, [userId, reviewId]);
 
   useEffect(() => {
-    clientRequestIdRef.current = generateComplaintRequestId();
-    setSubmitted(null);
     void loadData();
   }, [loadData]);
 
@@ -133,54 +159,31 @@ export default function ReviewComplaintScreen() {
     [chatConversations, selectedConversationId],
   );
 
-  const handlePickLibrary = async () => {
-    if (uploadingEvidence || submitting) return;
+  const handleAttachImage = async (source: 'library' | 'camera') => {
+    if (uploadingRef.current || submitting) return;
     const remaining = MAX_COMPLAINT_IMAGES - evidences.length;
-    if (remaining <= 0) {
-      setEvidenceError(`Chỉ được đính kèm tối đa ${MAX_COMPLAINT_IMAGES} ảnh bằng chứng.`);
-      return;
-    }
+    if (remaining <= 0) return;
+    uploadingRef.current = true;
+    setUploadingEvidence(true);
     setEvidenceError('');
     try {
-      const picked = await pickImagesFromLibrary(remaining);
-      if (picked.length === 0) return;
-      setUploadingEvidence(true);
-      const uploaded = await uploadComplaintEvidenceImages(picked);
-      setEvidences((prev) => [...prev, ...uploaded].slice(0, MAX_COMPLAINT_IMAGES));
+      let picked;
+      if (source === 'camera') {
+        const photo = await takePhotoWithCamera();
+        if (!photo) return;
+        picked = [photo];
+      } else {
+        picked = await pickImagesFromLibrary(remaining);
+        if (picked.length === 0) return;
+      }
+      if (selectReviewComplaintUserId(useSession.getState()) !== userId) return;
+      const uploaded = await uploadComplaintEvidenceImages(reviewId, picked);
+      setEvidences((prev) => [...prev, ...uploaded]);
       setContentError('');
     } catch (err) {
-      if (!isReviewRestrictedError(err)) {
-        setEvidenceError(
-          extractReviewApiError(
-            err,
-            'Tệp bằng chứng không hợp lệ. Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP tối đa 5MB.',
-          ).message,
-        );
-      }
+      setEvidenceError(extractReviewApiError(err, 'Không thể tải ảnh làm bằng chứng.').message);
     } finally {
-      setUploadingEvidence(false);
-    }
-  };
-
-  const handleTakePhoto = async () => {
-    if (uploadingEvidence || submitting) return;
-    if (evidences.length >= MAX_COMPLAINT_IMAGES) {
-      setEvidenceError(`Chỉ được đính kèm tối đa ${MAX_COMPLAINT_IMAGES} ảnh bằng chứng.`);
-      return;
-    }
-    setEvidenceError('');
-    try {
-      const photo = await takePhotoWithCamera();
-      if (!photo) return;
-      setUploadingEvidence(true);
-      const uploaded = await uploadComplaintEvidenceImages([photo]);
-      setEvidences((prev) => [...prev, ...uploaded].slice(0, MAX_COMPLAINT_IMAGES));
-      setContentError('');
-    } catch (err) {
-      if (!isReviewRestrictedError(err)) {
-        setEvidenceError(extractReviewApiError(err, 'Không thể tải ảnh chụp làm bằng chứng.').message);
-      }
-    } finally {
+      uploadingRef.current = false;
       setUploadingEvidence(false);
     }
   };
@@ -214,7 +217,7 @@ export default function ReviewComplaintScreen() {
   };
 
   const handleSubmit = async () => {
-    if (submitting || uploadingEvidence) return;
+    if (submitting || uploadingRef.current || selectReviewComplaintUserId(useSession.getState()) !== userId) return;
     setSubmitError('');
     setSubmitErrorCode(undefined);
 
@@ -251,18 +254,16 @@ export default function ReviewComplaintScreen() {
         chatConversationId: hasChat ? activeConversation?.conversationId ?? null : null,
         chatMessageIds: hasChat ? selectedMessageIds : [],
         attachChatLog: hasChat,
-        clientRequestId: clientRequestIdRef.current,
+        clientRequestId,
       });
       setSubmitted(result);
     } catch (err) {
-      if (!isReviewRestrictedError(err)) {
-        const parsed = extractReviewApiError(
-          err,
-          'Gửi khiếu nại thất bại. Dữ liệu bạn nhập vẫn được giữ lại để gửi lại.',
-        );
-        setSubmitError(parsed.message);
-        setSubmitErrorCode(parsed.code);
-      }
+      const parsed = extractReviewApiError(
+        err,
+        'Gửi khiếu nại thất bại. Dữ liệu bạn nhập vẫn được giữ lại để gửi lại.',
+      );
+      setSubmitError(parsed.message);
+      setSubmitErrorCode(parsed.code);
     } finally {
       setSubmitting(false);
     }
@@ -481,7 +482,7 @@ export default function ReviewComplaintScreen() {
               <Pressable
                 testID="complaint-pick-image-button"
                 disabled={uploadingEvidence || submitting || evidences.length >= MAX_COMPLAINT_IMAGES}
-                onPress={() => void handlePickLibrary()}
+                onPress={() => void handleAttachImage('library')}
                 style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
               >
                 <Icon name="image" size={16} color={semantic.color.textPrimary} />
@@ -490,7 +491,7 @@ export default function ReviewComplaintScreen() {
               <Pressable
                 testID="complaint-camera-button"
                 disabled={uploadingEvidence || submitting || evidences.length >= MAX_COMPLAINT_IMAGES}
-                onPress={() => void handleTakePhoto()}
+                onPress={() => void handleAttachImage('camera')}
                 style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
               >
                 <Icon name="camera" size={16} color={semantic.color.textPrimary} />
@@ -519,6 +520,7 @@ export default function ReviewComplaintScreen() {
                     ) : null}
                     <Pressable
                       testID={`complaint-evidence-remove-${idx}`}
+                      disabled={uploadingEvidence || submitting}
                       onPress={() => setEvidences((prev) => prev.filter((e) => e.id !== item.id))}
                       style={styles.removeBtn}
                     >
@@ -531,6 +533,16 @@ export default function ReviewComplaintScreen() {
           </View>
 
           {/* Chat log evidence */}
+          {chatError ? (
+            <View style={styles.bannerWrap}>
+              <InlineBanner
+                tone="danger"
+                message={chatError}
+                actionLabel="Tải lại"
+                onActionPress={() => void loadData()}
+              />
+            </View>
+          ) : null}
           {chatConversations.length > 0 ? (
             <>
               <View style={styles.sectionGap} />
@@ -583,12 +595,12 @@ export default function ReviewComplaintScreen() {
           </Pressable>
           <Pressable
             testID="complaint-submit-button"
-            disabled={submitting || uploadingEvidence || hasVisibleRestriction}
+            disabled={submitting || uploadingEvidence}
             onPress={() => void handleSubmit()}
             style={({ pressed }) => [
               styles.primaryBtn,
               styles.submitBtn,
-              (submitting || uploadingEvidence || hasVisibleRestriction) && styles.disabled,
+              (submitting || uploadingEvidence) && styles.disabled,
               pressed && styles.primaryBtnPressed,
             ]}
           >

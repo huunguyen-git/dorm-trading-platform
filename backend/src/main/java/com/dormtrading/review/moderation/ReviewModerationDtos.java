@@ -113,7 +113,8 @@ public final class ReviewModerationDtos {
             int daysRemainingToComplain,
             boolean canComplain,
             ComplaintSummaryDto complaint,
-            List<SupplementalRequestDto> pendingSupplementalRequests
+            List<SupplementalRequestDto> pendingSupplementalRequests,
+            String viewerRole
     ) {}
 
     public record SellerReceivedReviewsResponse(List<SellerReceivedReviewDto> items) {}

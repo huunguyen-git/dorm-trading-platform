@@ -4,7 +4,6 @@ import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,53 +33,48 @@ public class AdminReviewModerationController {
     @GetMapping("/queue")
     public ReviewModerationDtos.Page<ReviewModerationDtos.ModerationQueueItemDto> queue(
             @AuthenticationPrincipal Jwt actor,
-            Authentication authentication,
             @RequestParam(defaultValue = "ALL") String type,
             @RequestParam(defaultValue = "PENDING") String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return service.listModerationQueue(actor, isSeniorAdmin(authentication), type, status, page, size);
+        return service.listModerationQueue(actor, type, status, page, size);
     }
 
     @GetMapping("/cases/{caseType}/{caseId}")
     public ReviewModerationDtos.ModerationCaseDetailDto caseDetail(
             @AuthenticationPrincipal Jwt actor,
-            Authentication authentication,
             @PathVariable String caseType,
             @PathVariable UUID caseId
     ) {
-        return service.getModerationCaseDetail(actor, isSeniorAdmin(authentication), caseType, caseId);
+        return service.getModerationCaseDetail(actor, caseType, caseId);
     }
 
     @PostMapping("/reviews/{reviewId}/decide")
     public ReviewModerationDtos.ModerationDecisionResponse decideReview(
             @AuthenticationPrincipal Jwt actor,
-            Authentication authentication,
             @PathVariable UUID reviewId,
             @RequestBody ReviewModerationDtos.DecideReviewRequest request
     ) {
-        return service.decideLowStarReview(actor, isSeniorAdmin(authentication), reviewId, request);
+        return service.decideLowStarReview(actor, reviewId, request);
     }
 
     @PostMapping("/complaints/{complaintId}/decide")
     public ReviewModerationDtos.ModerationDecisionResponse decideComplaint(
             @AuthenticationPrincipal Jwt actor,
-            Authentication authentication,
             @PathVariable UUID complaintId,
             @RequestBody ReviewModerationDtos.DecideComplaintRequest request
     ) {
-        return service.decideComplaint(actor, isSeniorAdmin(authentication), complaintId, request);
+        return service.decideComplaint(actor, complaintId, request);
     }
 
     @GetMapping("/evidence/{id}")
     public ResponseEntity<?> getEvidence(
             @AuthenticationPrincipal Jwt actor,
-            Authentication authentication,
             @PathVariable UUID id
     ) {
         ReviewModerationDtos.EvidenceDownloadResult result =
-                service.loadEvidenceForAdmin(actor, isSeniorAdmin(authentication), id);
+                service.loadEvidenceForAdmin(actor, id);
         if (ReviewModerationService.EVIDENCE_CHAT_LOG.equals(result.evidenceType())) {
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
@@ -94,10 +88,5 @@ public class AdminReviewModerationController {
                 .cacheControl(PRIVATE_NO_STORE)
                 .header("X-Content-Type-Options", "nosniff")
                 .body(result.imageResource());
-    }
-
-    private static boolean isSeniorAdmin(Authentication authentication) {
-        return authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_SENIOR_ADMIN".equals(a.getAuthority()));
     }
 }

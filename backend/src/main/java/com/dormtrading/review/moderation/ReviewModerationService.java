@@ -3,6 +3,7 @@ package com.dormtrading.review.moderation;
 import com.dormtrading.catalog.media.MediaImageSanitizer;
 import com.dormtrading.catalog.media.MediaMagicBytes;
 import com.dormtrading.iam.auth.AuthFailure;
+import com.dormtrading.review.ReviewPolicy;
 import com.dormtrading.review.reputation.ReputationLedgerEntry;
 import com.dormtrading.review.reputation.ReputationLedgerService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -44,7 +45,7 @@ public class ReviewModerationService {
 
     public static final Duration COMPLAINT_WINDOW = Duration.ofDays(7);
     public static final int MAX_DESCRIPTION_LENGTH = 2000;
-    public static final int MAX_RATIONALE_LENGTH = 2000;
+    public static final int MAX_RATIONALE_LENGTH = ReputationLedgerService.MAX_REASON_LENGTH;
     public static final int MAX_CLIENT_REQUEST_ID_LENGTH = 100;
     public static final int MAX_CHAT_MESSAGES = 30;
     public static final int MAX_CHAT_OPTIONS_MESSAGES = 50;
@@ -85,6 +86,7 @@ public class ReviewModerationService {
 
     private final JdbcTemplate db;
     private final ReputationLedgerService reputationLedger;
+    private final ReviewAppealAccess reviewAppealAccess;
     private final ReviewEvidenceStorage storage;
     private final com.dormtrading.review.ReviewEvidenceStorage buyerStorage;
     private final ObjectMapper json;
@@ -98,6 +100,7 @@ public class ReviewModerationService {
     public ReviewModerationService(
             JdbcTemplate db,
             ReputationLedgerService reputationLedger,
+            ReviewAppealAccess reviewAppealAccess,
             ReviewEvidenceStorage storage,
             com.dormtrading.review.ReviewEvidenceStorage buyerStorage,
             ObjectMapper json,
@@ -109,6 +112,7 @@ public class ReviewModerationService {
     ) {
         this.db = db;
         this.reputationLedger = reputationLedger;
+        this.reviewAppealAccess = reviewAppealAccess;
         this.storage = storage;
         this.buyerStorage = buyerStorage;
         this.json = json;
@@ -164,7 +168,8 @@ public class ReviewModerationService {
 
     @Transactional(readOnly = true)
     public ReviewModerationDtos.SellerReceivedReviewsResponse listSellerReceivedReviews(Jwt jwt) {
-        UUID sellerId = requireUserId(jwt);
+        UUID viewerId = requireUserId(jwt);
+        UUID restrictedReviewId = ensureMemberActive(jwt, viewerId);
         Instant now = now();
 
         List<Map<String, Object>> rows = db.queryForList(
@@ -177,32 +182,48 @@ public class ReviewModerationService {
                 JOIN giao_dichs g ON g.ma_giao_dich = d.ma_giao_dich
                 JOIN tin_dangs t ON t.ma_tin = g.ma_tin
                 JOIN thanh_viens u ON u.user_id = d.nguoi_danh_gia_id
-                WHERE d.nguoi_bi_danh_gia_id = ?
-                  AND d.trang_thai IN ('CHAP_NHAN', 'DA_GO')
+                WHERE ((d.nguoi_bi_danh_gia_id = ? AND d.trang_thai IN ('CHAP_NHAN', 'DA_GO'))
+                    OR ((d.nguoi_bi_danh_gia_id = ? OR d.nguoi_danh_gia_id = ?) AND EXISTS (
+                        SELECT 1
+                        FROM yeu_cau_bo_sung_danh_gia s
+                        LEFT JOIN khieu_nais k ON s.loai_ho_so = 'KHIEU_NAI' AND k.ma_khieu_nai = s.ho_so_id
+                        WHERE s.doi_tuong_nhan_id = ? AND s.trang_thai = 'CHO_PHAN_HOI'
+                          AND ((s.loai_ho_so = 'DANH_GIA' AND s.ho_so_id = d.ma_danh_gia AND d.trang_thai = 'CHO_XET')
+                            OR (k.ma_danh_gia = d.ma_danh_gia AND k.trang_thai = 'CHO_XU_LY'))
+                    )))
+                  AND (CAST(? AS uuid) IS NULL OR d.ma_danh_gia = ?)
                 ORDER BY COALESCE(d.thoi_diem_cong_khai, d.thoi_diem_xet, d.thoi_diem_tao) DESC, d.ma_danh_gia DESC
                 """,
-                sellerId
+                viewerId, viewerId, viewerId, viewerId, restrictedReviewId, restrictedReviewId
         );
 
         List<ReviewModerationDtos.SellerReceivedReviewDto> items = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows) {
             UUID reviewId = (UUID) row.get("ma_danh_gia");
-            String status = String.valueOf(row.get("trang_thai"));
+            String status = (String) row.get("trang_thai");
+            boolean sellerView = viewerId.equals(row.get("nguoi_bi_danh_gia_id"));
+            boolean published = "CHAP_NHAN".equals(status) || "DA_GO".equals(status);
+            boolean showReviewContent = !sellerView || published;
+            List<ReviewModerationDtos.SupplementalRequestDto> pendingRequests = loadPendingSupplementalForUser(
+                    viewerId, reviewId, sellerView ? "NGUOI_BAN" : "NGUOI_MUA"
+            );
+            if ((!sellerView || !published) && pendingRequests.isEmpty()) {
+                continue;
+            }
+
             Instant createdAt = toInstant(row.get("thoi_diem_tao"));
-            Instant publishedAt = resolvePublishedAt(row);
-            Instant deadline = publishedAt.plus(COMPLAINT_WINDOW);
-            long remainingSeconds = Duration.between(now, deadline).getSeconds();
+            Instant publishedAt = published ? resolvePublishedAt(row) : null;
+            Instant deadline = publishedAt != null ? publishedAt.plus(COMPLAINT_WINDOW) : null;
+            long remainingSeconds = deadline != null ? Duration.between(now, deadline).getSeconds() : 0;
             int daysRemaining = remainingSeconds <= 0 ? 0 : (int) Math.ceil(remainingSeconds / 86400.0);
 
-            ReviewModerationDtos.ComplaintSummaryDto complaint = findComplaintSummaryByReview(reviewId);
-            boolean canComplain = "CHAP_NHAN".equals(status) && !now.isAfter(deadline) && complaint == null;
-
-            List<ReviewModerationDtos.SupplementalRequestDto> pendingRequests = loadPendingSupplementalForUser(
-                    sellerId, reviewId, complaint != null ? complaint.id() : null
-            );
+            ReviewModerationDtos.ComplaintSummaryDto complaint = sellerView && published
+                    ? findComplaintSummaryByReview(reviewId) : null;
+            boolean canComplain = sellerView && "CHAP_NHAN".equals(status)
+                    && !now.isAfter(deadline) && complaint == null;
 
             Object deltaObj = row.get("diem_da_ap_dung");
-            Integer appliedDelta = deltaObj == null ? null : ((Number) deltaObj).intValue();
+            Integer appliedDelta = !published || deltaObj == null ? null : ((Number) deltaObj).intValue();
 
             items.add(new ReviewModerationDtos.SellerReceivedReviewDto(
                     reviewId,
@@ -211,8 +232,8 @@ public class ReviewModerationService {
                     String.valueOf(row.get("listing_title")),
                     (UUID) row.get("nguoi_danh_gia_id"),
                     String.valueOf(row.get("buyer_name")),
-                    ((Number) row.get("so_sao")).intValue(),
-                    (String) row.get("nhan_xet"),
+                    showReviewContent ? ((Number) row.get("so_sao")).intValue() : 0,
+                    showReviewContent ? (String) row.get("nhan_xet") : null,
                     status,
                     ((Number) row.get("version")).longValue(),
                     Boolean.TRUE.equals(row.get("khoa_chinh_sua")),
@@ -223,7 +244,8 @@ public class ReviewModerationService {
                     daysRemaining,
                     canComplain,
                     complaint,
-                    pendingRequests
+                    pendingRequests,
+                    sellerView ? "SELLER" : "BUYER"
             ));
         }
 
@@ -233,11 +255,13 @@ public class ReviewModerationService {
     @Transactional(readOnly = true)
     public ReviewModerationDtos.ReviewNotificationsResponse listMyNotifications(Jwt jwt) {
         UUID userId = requireUserId(jwt);
+        UUID restrictedReviewId = ensureMemberActive(jwt, userId);
         List<ReviewModerationDtos.ReviewNotificationDto> items = db.query(
                 """
                 SELECT id, loai, ma_danh_gia, ma_khieu_nai, tieu_de, noi_dung, da_doc, thoi_diem_tao
                 FROM thong_bao_danh_gias
                 WHERE user_id = ?
+                  AND (CAST(? AS uuid) IS NULL OR ma_danh_gia = ?)
                 ORDER BY thoi_diem_tao DESC, id DESC
                 LIMIT 50
                 """,
@@ -251,12 +275,12 @@ public class ReviewModerationService {
                         rs.getBoolean("da_doc"),
                         rs.getTimestamp("thoi_diem_tao").toInstant()
                 ),
-                userId
+                userId, restrictedReviewId, restrictedReviewId
         );
         return new ReviewModerationDtos.ReviewNotificationsResponse(List.copyOf(items));
     }
 
-    public ReviewModerationDtos.EvidenceUploadResponse uploadEvidence(Jwt jwt, List<MultipartFile> files) {
+    public ReviewModerationDtos.EvidenceUploadResponse uploadEvidence(Jwt jwt, UUID reviewId, List<MultipartFile> files) {
         UUID uploaderId = requireUserId(jwt);
         if (files == null || files.isEmpty()) {
             throw new ReviewModerationFailure(400, "INVALID_MEDIA",
@@ -329,7 +353,7 @@ public class ReviewModerationService {
             ));
         }
 
-        lockAndVerifyEvidenceQuota(uploaderId, validated.size(), batchBytes);
+        lockAndVerifyEvidenceQuota(jwt, uploaderId, reviewId, validated.size(), batchBytes);
 
         List<String> storedKeys = new ArrayList<>(validated.size());
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -393,12 +417,16 @@ public class ReviewModerationService {
         if (reviewId == null) {
             throw new ReviewModerationFailure(400, "INVALID_INPUT", "Thiếu mã đánh giá.");
         }
+        UUID restrictedReviewId = ensureMemberActive(jwt, sellerId);
+        requireAppealReview(restrictedReviewId, reviewId);
 
         List<Map<String, Object>> reviewRows = db.queryForList(
                 """
-                SELECT d.nguoi_danh_gia_id, d.nguoi_bi_danh_gia_id, g.ma_tin
+                SELECT d.nguoi_danh_gia_id, d.nguoi_bi_danh_gia_id, g.ma_tin, d.trang_thai,
+                       d.thoi_diem_cong_khai, d.thoi_diem_xet, d.thoi_diem_tao, k.ma_khieu_nai
                 FROM danh_gias d
                 JOIN giao_dichs g ON g.ma_giao_dich = d.ma_giao_dich
+                LEFT JOIN khieu_nais k ON k.ma_danh_gia = d.ma_danh_gia
                 WHERE d.ma_danh_gia = ?
                 """,
                 reviewId
@@ -410,6 +438,14 @@ public class ReviewModerationService {
         if (!sellerId.equals(review.get("nguoi_bi_danh_gia_id"))) {
             throw new ReviewModerationFailure(403, "FORBIDDEN", "Chỉ người bán bị đánh giá mới có quyền khiếu nại đánh giá này.");
         }
+        if (!"CHAP_NHAN".equals(review.get("trang_thai"))) {
+            throw new ReviewModerationFailure(409, "REVIEW_NOT_COMPLAINABLE",
+                    "Chỉ có thể khiếu nại đánh giá đang ở trạng thái Đã chấp nhận.");
+        }
+        if (restrictedReviewId != null && (now().isAfter(resolvePublishedAt(review).plus(COMPLAINT_WINDOW))
+                || review.get("ma_khieu_nai") != null)) {
+            throw appealScopeRequired();
+        }
         UUID buyerId = (UUID) review.get("nguoi_danh_gia_id");
 
         List<Map<String, Object>> convRows = db.queryForList(
@@ -419,12 +455,13 @@ public class ReviewModerationService {
                 FROM hoi_thoais h
                 LEFT JOIN tin_dangs t ON t.ma_tin = h.ma_tin
                 JOIN thanh_viens u ON u.user_id = ?
-                WHERE (h.nguoi_mua_id = ? AND h.nguoi_ban_id = ?)
-                   OR (h.nguoi_ban_id = ? AND h.nguoi_mua_id = ?)
+                WHERE ((h.nguoi_mua_id = ? AND h.nguoi_ban_id = ?)
+                    OR (h.nguoi_ban_id = ? AND h.nguoi_mua_id = ?))
+                  AND (? OR h.ma_tin = ?)
                 ORDER BY CASE WHEN h.ma_tin = ? THEN 0 ELSE 1 END, h.thoi_diem_tao DESC
                 LIMIT 10
                 """,
-                buyerId, buyerId, sellerId, buyerId, sellerId, review.get("ma_tin")
+                buyerId, buyerId, sellerId, buyerId, sellerId, restrictedReviewId == null, review.get("ma_tin"), review.get("ma_tin")
         );
 
         List<ReviewModerationDtos.ChatConversationOptionDto> result = new ArrayList<>(convRows.size());
@@ -520,13 +557,16 @@ public class ReviewModerationService {
                     "Vui lòng nhập mô tả khiếu nại hoặc đính kèm ít nhất một bằng chứng.");
         }
 
-        // Deterministic advisory locks: review first, then clientRequestId
-        advisoryLock("review:complaint:" + input.reviewId());
-        if (clientRequestId != null) {
-            advisoryLock("review:complaint:req:" + sellerId + ":" + clientRequestId);
+        var lockedCase = lockModerationCase(sellerId, input.reviewId(), null);
+        Map<String, Object> review = lockedCase.review();
+        UUID reviewedSellerId = (UUID) review.get("nguoi_bi_danh_gia_id");
+        UUID buyerId = (UUID) review.get("nguoi_danh_gia_id");
+        if (!sellerId.equals(reviewedSellerId)) {
+            throw new ReviewModerationFailure(403, "FORBIDDEN",
+                    "Chỉ người bán bị đánh giá mới có quyền khiếu nại đánh giá này.");
         }
-
-        ensureMemberActive(sellerId);
+        UUID restrictedReviewId = ensureMemberActive(jwt, sellerId);
+        requireAppealReview(restrictedReviewId, input.reviewId());
 
         // Idempotent replay check (UC-33 §4, NFR-03)
         if (clientRequestId != null) {
@@ -534,22 +574,6 @@ public class ReviewModerationService {
             if (replay != null) {
                 return replay;
             }
-        }
-
-        // Lock review row
-        List<Map<String, Object>> reviewRows = db.queryForList(
-                "SELECT * FROM danh_gias WHERE ma_danh_gia = ? FOR UPDATE",
-                input.reviewId()
-        );
-        if (reviewRows.isEmpty()) {
-            throw new ReviewModerationFailure(404, "REVIEW_NOT_FOUND", "Không tìm thấy đánh giá cần khiếu nại.");
-        }
-        Map<String, Object> review = reviewRows.getFirst();
-        UUID reviewedSellerId = (UUID) review.get("nguoi_bi_danh_gia_id");
-        UUID buyerId = (UUID) review.get("nguoi_danh_gia_id");
-        if (!sellerId.equals(reviewedSellerId)) {
-            throw new ReviewModerationFailure(403, "FORBIDDEN",
-                    "Chỉ người bán bị đánh giá mới có quyền khiếu nại đánh giá này.");
         }
 
         String reviewStatus = String.valueOf(review.get("trang_thai"));
@@ -591,7 +615,8 @@ public class ReviewModerationService {
 
         // Validate & snapshot chat log if requested
         ResolvedChatSnapshot chatSnapshot = wantsChatLog
-                ? buildValidatedChatSnapshot(sellerId, buyerId, input.chatConversationId(), chatMessageIds, now)
+                ? buildValidatedChatSnapshot(sellerId, buyerId, input.chatConversationId(), chatMessageIds, now,
+                        restrictedReviewId == null ? null : (UUID) lockedCase.order().get("ma_tin"))
                 : null;
 
         if (description.isEmpty() && evidenceIds.isEmpty() && chatSnapshot == null) {
@@ -646,7 +671,8 @@ public class ReviewModerationService {
                     """
                     UPDATE khieu_nai_bang_chungs
                     SET ma_khieu_nai = ?, ma_danh_gia = ?
-                    WHERE id = ? AND uploader_id = ? AND ma_khieu_nai IS NULL AND loai_bang_chung = 'HINH_ANH'
+                    WHERE id = ? AND uploader_id = ? AND ma_khieu_nai IS NULL AND ma_danh_gia IS NULL
+                      AND loai_bang_chung = 'HINH_ANH'
                     """,
                     complaintId,
                     input.reviewId(),
@@ -708,30 +734,26 @@ public class ReviewModerationService {
             throw new ReviewModerationFailure(400, "INVALID_INPUT", "Thiếu mã khiếu nại.");
         }
 
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT * FROM khieu_nais WHERE ma_khieu_nai = ? FOR UPDATE",
-                complaintId
-        );
-        if (rows.isEmpty()) {
-            throw new ReviewModerationFailure(404, "COMPLAINT_NOT_FOUND", "Không tìm thấy khiếu nại.");
-        }
-        Map<String, Object> complaint = rows.getFirst();
+        var lockedCase = lockModerationCase(sellerId, null, complaintId);
+        Map<String, Object> complaint = lockedCase.complaint();
         if (!sellerId.equals(complaint.get("nguoi_khieu_nai_id"))) {
             throw new ReviewModerationFailure(403, "FORBIDDEN", "Bạn không có quyền rút khiếu nại này.");
         }
+        UUID reviewId = (UUID) lockedCase.review().get("ma_danh_gia");
+        requireAppealReview(ensureMemberActive(jwt, sellerId), reviewId);
         if (!"CHO_XU_LY".equals(complaint.get("trang_thai"))) {
             throw new ReviewModerationFailure(409, "COMPLAINT_NOT_WITHDRAWABLE",
                     "Chỉ có thể rút khiếu nại đang ở trạng thái Chờ xử lý.");
         }
 
-        UUID reviewId = (UUID) complaint.get("ma_danh_gia");
         Instant now = now();
         Timestamp nowTs = Timestamp.from(now);
 
         db.update(
                 """
                 UPDATE khieu_nais
-                SET trang_thai = 'DA_RUT', thoi_diem_rut = ?, version = version + 1
+                SET trang_thai = 'DA_RUT', thoi_diem_rut = ?, yeu_cau_bo_sung_trang_thai = NULL,
+                    version = version + 1
                 WHERE ma_khieu_nai = ?
                 """,
                 nowTs,
@@ -766,32 +788,53 @@ public class ReviewModerationService {
                     "Vui lòng nhập phản hồi hoặc đính kèm ít nhất một ảnh bổ sung.");
         }
 
-        List<Map<String, Object>> reqRows = db.queryForList(
-                "SELECT * FROM yeu_cau_bo_sung_danh_gia WHERE id = ? FOR UPDATE",
+        List<Map<String, Object>> lookup = db.queryForList(
+                "SELECT loai_ho_so, ho_so_id, doi_tuong_nhan_id FROM yeu_cau_bo_sung_danh_gia WHERE id = ?",
                 requestId
+        );
+        if (lookup.isEmpty()) {
+            throw new ReviewModerationFailure(404, "REQUEST_NOT_FOUND", "Không tìm thấy yêu cầu bổ sung.");
+        }
+        var request = lookup.getFirst();
+        if (!userId.equals(request.get("doi_tuong_nhan_id"))) {
+            throw new ReviewModerationFailure(403, "FORBIDDEN", "Bạn không phải người được yêu cầu bổ sung.");
+        }
+        String caseType = (String) request.get("loai_ho_so");
+        UUID caseId = (UUID) request.get("ho_so_id");
+        boolean complaintCase = "KHIEU_NAI".equals(caseType);
+        UUID complaintId = complaintCase ? caseId : null;
+        var lockedCase = lockModerationCase(userId, complaintCase ? null : caseId, complaintId);
+        Map<String, Object> review = lockedCase.review();
+        UUID reviewId = (UUID) review.get("ma_danh_gia");
+        requireAppealReview(ensureMemberActive(jwt, userId), reviewId);
+
+        List<Map<String, Object>> reqRows = db.queryForList(
+                """
+                SELECT * FROM yeu_cau_bo_sung_danh_gia
+                WHERE id = ? AND loai_ho_so = ? AND ho_so_id = ?
+                FOR UPDATE
+                """,
+                requestId, caseType, caseId
         );
         if (reqRows.isEmpty()) {
             throw new ReviewModerationFailure(404, "REQUEST_NOT_FOUND", "Không tìm thấy yêu cầu bổ sung.");
         }
         Map<String, Object> req = reqRows.getFirst();
-        if (!userId.equals(req.get("doi_tuong_nhan_id"))) {
+        String role = (String) req.get("vai_tro_nhan");
+        Object participant = "NGUOI_BAN".equals(role) ? review.get("nguoi_bi_danh_gia_id") : review.get("nguoi_danh_gia_id");
+        if (!userId.equals(req.get("doi_tuong_nhan_id")) || !userId.equals(participant)) {
             throw new ReviewModerationFailure(403, "FORBIDDEN", "Bạn không phải người được yêu cầu bổ sung.");
         }
         if (!"CHO_PHAN_HOI".equals(req.get("trang_thai"))) {
             throw new ReviewModerationFailure(409, "ALREADY_RESPONDED", "Yêu cầu bổ sung này đã được phản hồi.");
         }
 
-        validatePendingImageEvidences(userId, evidenceIds);
-
-        String caseType = String.valueOf(req.get("loai_ho_so"));
-        UUID caseId = (UUID) req.get("ho_so_id");
-        UUID complaintId = "KHIEU_NAI".equals(caseType) ? caseId : null;
-        UUID reviewId;
-        if (complaintId != null) {
-            reviewId = db.queryForObject("SELECT ma_danh_gia FROM khieu_nais WHERE ma_khieu_nai = ?", UUID.class, complaintId);
-        } else {
-            reviewId = caseId;
+        boolean caseOpen = complaintCase ? "CHO_XU_LY".equals(lockedCase.complaint().get("trang_thai"))
+                : "CHO_XET".equals(review.get("trang_thai"));
+        if (!caseOpen) {
+            throw new ReviewModerationFailure(409, "CASE_CLOSED", "Hồ sơ đã được xử lý hoặc rút.");
         }
+        validatePendingImageEvidences(userId, evidenceIds);
 
         for (UUID eid : evidenceIds) {
             int updated = db.update(
@@ -824,10 +867,17 @@ public class ReviewModerationService {
                 requestId
         );
 
-        if ("KHIEU_NAI".equals(caseType)) {
-            db.update("UPDATE khieu_nais SET yeu_cau_bo_sung_trang_thai = 'DA_BO_SUNG' WHERE ma_khieu_nai = ?", caseId);
+        String supplementalStatus = Boolean.TRUE.equals(db.queryForObject(
+                """
+                SELECT EXISTS (SELECT 1 FROM yeu_cau_bo_sung_danh_gia
+                    WHERE loai_ho_so = ? AND ho_so_id = ? AND trang_thai = 'CHO_PHAN_HOI')
+                """,
+                Boolean.class, caseType, caseId
+        )) ? "CHO_BO_SUNG" : "DA_BO_SUNG";
+        if (complaintCase) {
+            db.update("UPDATE khieu_nais SET yeu_cau_bo_sung_trang_thai = ? WHERE ma_khieu_nai = ?", supplementalStatus, caseId);
         } else {
-            db.update("UPDATE danh_gias SET yeu_cau_bo_sung_trang_thai = 'DA_BO_SUNG' WHERE ma_danh_gia = ?", caseId);
+            db.update("UPDATE danh_gias SET yeu_cau_bo_sung_trang_thai = ? WHERE ma_danh_gia = ?", supplementalStatus, caseId);
         }
 
         return new ReviewModerationDtos.SupplementalRequestDto(
@@ -835,7 +885,7 @@ public class ReviewModerationService {
                 caseType,
                 caseId,
                 userId,
-                String.valueOf(req.get("vai_tro_nhan")),
+                role,
                 String.valueOf(req.get("noi_dung_yeu_cau")),
                 note,
                 "DA_PHAN_HOI",
@@ -851,7 +901,6 @@ public class ReviewModerationService {
     @Transactional(readOnly = true)
     public ReviewModerationDtos.Page<ReviewModerationDtos.ModerationQueueItemDto> listModerationQueue(
             Jwt actor,
-            boolean isSeniorAdmin,
             String rawType,
             String rawStatus,
             int page,
@@ -869,11 +918,6 @@ public class ReviewModerationService {
             String statusCondition = "PROCESSED".equals(statusFilter)
                     ? "k.trang_thai IN ('DA_XU_LY', 'DA_RUT')"
                     : "k.trang_thai = 'CHO_XU_LY'";
-            String conflictCondition = isSeniorAdmin
-                    ? ""
-                    : " AND d.nguoi_danh_gia_id <> ? AND d.nguoi_bi_danh_gia_id <> ?";
-            List<Object> args = isSeniorAdmin ? List.of() : List.of(actorId, actorId);
-
             List<Map<String, Object>> complaintRows = db.queryForList(
                     """
                     SELECT k.ma_khieu_nai, k.ma_danh_gia, k.trang_thai AS complaint_status,
@@ -889,8 +933,9 @@ public class ReviewModerationService {
                     JOIN tin_dangs t ON t.ma_tin = g.ma_tin
                     JOIN thanh_viens ub ON ub.user_id = d.nguoi_danh_gia_id
                     JOIN thanh_viens us ON us.user_id = d.nguoi_bi_danh_gia_id
-                    WHERE """ + " " + statusCondition + conflictCondition,
-                    args.toArray()
+                    WHERE """ + " " + statusCondition
+                            + " AND d.nguoi_danh_gia_id <> ? AND d.nguoi_bi_danh_gia_id <> ?",
+                    actorId, actorId
             );
 
             for (Map<String, Object> r : complaintRows) {
@@ -922,11 +967,6 @@ public class ReviewModerationService {
             String statusCondition = "PROCESSED".equals(statusFilter)
                     ? "d.so_sao <= 3 AND d.trang_thai IN ('CHAP_NHAN', 'BI_BAC', 'DA_GO') AND d.thoi_diem_xet IS NOT NULL"
                     : "d.trang_thai = 'CHO_XET'";
-            String conflictCondition = isSeniorAdmin
-                    ? ""
-                    : " AND d.nguoi_danh_gia_id <> ? AND d.nguoi_bi_danh_gia_id <> ?";
-            List<Object> args = isSeniorAdmin ? List.of() : List.of(actorId, actorId);
-
             List<Map<String, Object>> reviewRows = db.queryForList(
                     """
                     SELECT d.ma_danh_gia, d.ma_giao_dich, d.nguoi_danh_gia_id, d.nguoi_bi_danh_gia_id,
@@ -939,8 +979,9 @@ public class ReviewModerationService {
                     JOIN tin_dangs t ON t.ma_tin = g.ma_tin
                     JOIN thanh_viens ub ON ub.user_id = d.nguoi_danh_gia_id
                     JOIN thanh_viens us ON us.user_id = d.nguoi_bi_danh_gia_id
-                    WHERE """ + " " + statusCondition + conflictCondition,
-                    args.toArray()
+                    WHERE """ + " " + statusCondition
+                            + " AND d.nguoi_danh_gia_id <> ? AND d.nguoi_bi_danh_gia_id <> ?",
+                    actorId, actorId
             );
 
             for (Map<String, Object> r : reviewRows) {
@@ -984,7 +1025,6 @@ public class ReviewModerationService {
     @Transactional(readOnly = true)
     public ReviewModerationDtos.ModerationCaseDetailDto getModerationCaseDetail(
             Jwt actor,
-            boolean isSeniorAdmin,
             String rawCaseType,
             UUID caseId
     ) {
@@ -1032,17 +1072,13 @@ public class ReviewModerationService {
 
         UUID buyerId = (UUID) r.get("nguoi_danh_gia_id");
         UUID sellerId = (UUID) r.get("nguoi_bi_danh_gia_id");
-        if (!isSeniorAdmin && (actorId.equals(buyerId) || actorId.equals(sellerId))) {
-            throw new ReviewModerationFailure(403, "CONFLICT_OF_INTEREST",
-                    "Bạn không có quyền xem hoặc xử lý hồ sơ đánh giá liên quan đến chính mình.");
-        }
+        requireNoPartyConflict(actorId, buyerId, sellerId);
 
         ReviewerEligibility eligibility = evaluateModeratorEligibility(
                 actorId,
                 buyerId,
                 sellerId,
-                CASE_COMPLAINT.equals(caseType) ? (UUID) r.get("nguoi_xet_id") : null,
-                isSeniorAdmin
+                CASE_COMPLAINT.equals(caseType) ? (UUID) r.get("nguoi_xet_id") : null
         );
 
         UUID complaintId = complaintRow != null ? (UUID) complaintRow.get("ma_khieu_nai") : null;
@@ -1105,7 +1141,6 @@ public class ReviewModerationService {
      */
     public ReviewModerationDtos.ModerationDecisionResponse decideLowStarReview(
             Jwt actor,
-            boolean isSeniorAdmin,
             UUID reviewId,
             ReviewModerationDtos.DecideReviewRequest input
     ) {
@@ -1120,21 +1155,11 @@ public class ReviewModerationService {
             throw new ReviewModerationFailure(400, "MISSING_RATIONALE", "Vui lòng nhập căn cứ quyết định.");
         }
 
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT * FROM danh_gias WHERE ma_danh_gia = ? FOR UPDATE",
-                reviewId
-        );
-        if (rows.isEmpty()) {
-            throw new ReviewModerationFailure(404, "REVIEW_NOT_FOUND", "Không tìm thấy đánh giá.");
-        }
-        Map<String, Object> review = rows.getFirst();
+        Map<String, Object> review = lockModerationCase(actorId, reviewId, null).review();
         UUID buyerId = (UUID) review.get("nguoi_danh_gia_id");
         UUID sellerId = (UUID) review.get("nguoi_bi_danh_gia_id");
 
-        if (!isSeniorAdmin && (actorId.equals(buyerId) || actorId.equals(sellerId))) {
-            throw new ReviewModerationFailure(403, "CONFLICT_OF_INTEREST",
-                    "Bạn không có quyền xét duyệt đánh giá liên quan đến chính mình.");
-        }
+        requireNoPartyConflict(actorId, buyerId, sellerId);
 
         String currentStatus = String.valueOf(review.get("trang_thai"));
         long currentVersion = ((Number) review.get("version")).longValue();
@@ -1176,8 +1201,8 @@ public class ReviewModerationService {
                     sellerId,
                     ReputationLedgerService.CHANGE_TRANSACTION_REVIEW,
                     requestedDelta,
-                    "Duyệt đánh giá " + stars + " sao: " + rationale,
-                    "REVIEW_MODERATION",
+                    rationale,
+                    ReputationLedgerService.REFERENCE_REVIEW_MODERATION,
                     reviewId.toString(),
                     "REVIEW_APPROVAL:" + reviewId,
                     actorId
@@ -1249,7 +1274,6 @@ public class ReviewModerationService {
      */
     public ReviewModerationDtos.ModerationDecisionResponse decideComplaint(
             Jwt actor,
-            boolean isSeniorAdmin,
             UUID complaintId,
             ReviewModerationDtos.DecideComplaintRequest input
     ) {
@@ -1264,36 +1288,19 @@ public class ReviewModerationService {
             throw new ReviewModerationFailure(400, "MISSING_RATIONALE", "Vui lòng nhập căn cứ quyết định.");
         }
 
-        // Lock complaint first, then review (consistent lock order prevents deadlocks)
-        List<Map<String, Object>> cRows = db.queryForList(
-                "SELECT * FROM khieu_nais WHERE ma_khieu_nai = ? FOR UPDATE",
-                complaintId
-        );
-        if (cRows.isEmpty()) {
-            throw new ReviewModerationFailure(404, "COMPLAINT_NOT_FOUND", "Không tìm thấy hồ sơ khiếu nại.");
-        }
-        Map<String, Object> complaint = cRows.getFirst();
-        UUID reviewId = (UUID) complaint.get("ma_danh_gia");
-
-        List<Map<String, Object>> rRows = db.queryForList(
-                "SELECT * FROM danh_gias WHERE ma_danh_gia = ? FOR UPDATE",
-                reviewId
-        );
-        if (rRows.isEmpty()) {
-            throw new ReviewModerationFailure(404, "REVIEW_NOT_FOUND", "Không tìm thấy đánh giá liên quan.");
-        }
-        Map<String, Object> review = rRows.getFirst();
+        LockedModerationCase locked = lockModerationCase(actorId, null, complaintId);
+        Map<String, Object> complaint = locked.complaint();
+        Map<String, Object> review = locked.review();
+        UUID reviewId = (UUID) review.get("ma_danh_gia");
 
         UUID buyerId = (UUID) review.get("nguoi_danh_gia_id");
         UUID sellerId = (UUID) review.get("nguoi_bi_danh_gia_id");
         UUID priorReviewerId = (UUID) review.get("nguoi_xet_id");
 
-        ReviewerEligibility eligibility = evaluateModeratorEligibility(
-                actorId, buyerId, sellerId, priorReviewerId, isSeniorAdmin
-        );
+        requireNoPartyConflict(actorId, buyerId, sellerId);
+        ReviewerEligibility eligibility = evaluateModeratorEligibility(actorId, buyerId, sellerId, priorReviewerId);
         if (!eligibility.canDecide()) {
-            String code = actorId.equals(priorReviewerId) ? "PRIOR_REVIEWER_CONFLICT" : "CONFLICT_OF_INTEREST";
-            throw new ReviewModerationFailure(403, code, eligibility.reason());
+            throw new ReviewModerationFailure(403, "PRIOR_REVIEWER_CONFLICT", eligibility.reason());
         }
 
         if (!"CHO_XU_LY".equals(complaint.get("trang_thai"))) {
@@ -1304,6 +1311,11 @@ public class ReviewModerationService {
         if (input.expectedVersion() != null && !input.expectedVersion().equals(currentVersion)) {
             throw new ReviewModerationFailure(409, "CONCURRENT_CHANGE",
                     "Hồ sơ khiếu nại vừa thay đổi. Vui lòng tải lại trước khi quyết định.");
+        }
+        if (!"CHAP_NHAN".equals(review.get("trang_thai"))
+                || !Objects.equals(review.get("version"), complaint.get("phien_ban_danh_gia"))) {
+            throw new ReviewModerationFailure(409, "REVIEW_CHANGED",
+                    "Phiên bản đánh giá bị khiếu nại đã thay đổi. Vui lòng tải lại hồ sơ.");
         }
 
         Instant now = now();
@@ -1329,31 +1341,27 @@ public class ReviewModerationService {
         }
 
         if ("UPHOLD".equals(action)) {
-            int originalDelta = ((Number) review.get("diem_da_ap_dung")).intValue();
-            int reversalDelta = -originalDelta;
+            int requestedReversal = -((Number) review.get("diem_da_ap_dung")).intValue();
+            int reversalDelta = 0;
             Integer sellerScoreAfter = null;
             String restrictionChange = null;
 
             UUID reverseLedgerId = null;
-            if (reversalDelta != 0) {
-                ReputationLedgerEntry entry = reputationLedger.recordScoreChange(
+            if (requestedReversal != 0) {
+                ReputationLedgerEntry entry = reputationLedger.recordComplaintReviewReversal(
                         sellerId,
-                        ReputationLedgerService.CHANGE_COMPLAINT_RESTORE,
-                        reversalDelta,
-                        "Đảo tác động điểm do chấp nhận khiếu nại đánh giá: " + effectiveRationale,
-                        "REVIEW_COMPLAINT",
-                        complaintId.toString(),
-                        "COMPLAINT_REVERSAL:" + complaintId,
+                        requestedReversal,
+                        rationale,
+                        complaintId,
                         actorId
                 );
                 reverseLedgerId = entry.id();
+                reversalDelta = entry.delta();
                 sellerScoreAfter = entry.scoreAfter();
-                if (reversalDelta > 0) {
+                if (requestedReversal > 0) {
                     restrictionChange = reviewRestrictionAfterReversal(
                             sellerId, reviewId, complaintId, entry.scoreAfter(), actorId, effectiveRationale, nowTs
                     );
-                } else {
-                    restrictionChange = entry.triggeredLockType();
                 }
             } else {
                 sellerScoreAfter = db.queryForObject(
@@ -1421,7 +1429,9 @@ public class ReviewModerationService {
                 """,
                 effectiveRationale, actorId, nowTs, complaintId
         );
-        db.update("UPDATE danh_gias SET khoa_chinh_sua = FALSE WHERE ma_danh_gia = ?", reviewId);
+        // P3-04 treats a resolved complaint (including dismissal) as an edit/delete lock.
+        boolean editLocked = ReviewPolicy.isComplaintLocked((String) review.get("trang_thai"), "DA_XU_LY");
+        db.update("UPDATE danh_gias SET khoa_chinh_sua = ? WHERE ma_danh_gia = ?", editLocked, reviewId);
 
         insertDecisionRecord(actorId, complaintId, reviewId, "BAC_KHIEU_NAI", effectiveRationale, 0, nowTs);
         insertNotification(sellerId, "KHIEU_NAI_BI_BAC", reviewId, complaintId,
@@ -1446,7 +1456,6 @@ public class ReviewModerationService {
     @Transactional(readOnly = true)
     public ReviewModerationDtos.EvidenceDownloadResult loadEvidenceForAdmin(
             Jwt actor,
-            boolean isSeniorAdmin,
             UUID evidenceId
     ) {
         UUID actorId = requireUserId(actor);
@@ -1461,7 +1470,9 @@ public class ReviewModerationService {
                        e.chat_log_snapshot::text AS chat_log_json,
                        d.nguoi_danh_gia_id, d.nguoi_bi_danh_gia_id
                 FROM bang_chung_xet_duyet_danh_gia e
-                LEFT JOIN danh_gias d ON d.ma_danh_gia = e.ma_danh_gia
+                LEFT JOIN khieu_nais k ON k.ma_khieu_nai = e.ma_khieu_nai
+                JOIN danh_gias d ON d.ma_danh_gia = COALESCE(k.ma_danh_gia, e.ma_danh_gia)
+                  AND (e.ma_danh_gia IS NULL OR d.ma_danh_gia = e.ma_danh_gia)
                 WHERE e.id = ?
                 """,
                 evidenceId
@@ -1470,18 +1481,7 @@ public class ReviewModerationService {
             throw new ReviewModerationFailure(404, "EVIDENCE_NOT_FOUND", "Không tìm thấy tệp bằng chứng.");
         }
         Map<String, Object> row = rows.getFirst();
-        if (row.get("ma_khieu_nai") == null && row.get("ma_danh_gia") == null) {
-            throw new ReviewModerationFailure(404, "EVIDENCE_NOT_FOUND", "Không tìm thấy tệp bằng chứng.");
-        }
-
-        if (!isSeniorAdmin) {
-            UUID buyerId = (UUID) row.get("nguoi_danh_gia_id");
-            UUID sellerId = (UUID) row.get("nguoi_bi_danh_gia_id");
-            if (actorId.equals(buyerId) || actorId.equals(sellerId)) {
-                throw new ReviewModerationFailure(403, "CONFLICT_OF_INTEREST",
-                        "Bạn không có quyền xem bằng chứng của đánh giá liên quan đến chính mình.");
-            }
-        }
+        requireNoPartyConflict(actorId, (UUID) row.get("nguoi_danh_gia_id"), (UUID) row.get("nguoi_bi_danh_gia_id"));
 
         String evidenceType = String.valueOf(row.get("loai_bang_chung"));
         if (EVIDENCE_CHAT_LOG.equals(evidenceType)) {
@@ -1521,10 +1521,86 @@ public class ReviewModerationService {
     // HELPERS
     // =========================================================================
 
+    private record LockedModerationCase(
+            Map<String, Object> order, Map<String, Object> review, Map<String, Object> complaint) {}
+
     /**
-     * UC-34 §2: Reviews account restriction if it was triggered by the exact review score impact just reversed.
-     * Independent penalty-scale locks (UC-37 / FR-12) are never altered.
+     * Resolves immutable case links without locks, then locks member rows in canonical UUID order,
+     * followed by the order, review and optional complaint. A caller handling a supplemental
+     * response locks its request last and must validate its case and state again.
      */
+    private LockedModerationCase lockModerationCase(UUID actorId, UUID reviewId, UUID complaintId) {
+        if (complaintId != null) {
+            List<UUID> reviewIds = db.queryForList(
+                    "SELECT ma_danh_gia FROM khieu_nais WHERE ma_khieu_nai = ?", UUID.class, complaintId);
+            if (reviewIds.isEmpty()) {
+                throw new ReviewModerationFailure(404, "COMPLAINT_NOT_FOUND", "Không tìm thấy hồ sơ khiếu nại.");
+            }
+            reviewId = reviewIds.getFirst();
+        }
+        List<Map<String, Object>> lookup = db.queryForList(
+                """
+                SELECT ma_giao_dich, nguoi_danh_gia_id, nguoi_bi_danh_gia_id
+                FROM danh_gias WHERE ma_danh_gia = ?
+                """,
+                reviewId
+        );
+        if (lookup.isEmpty()) {
+            throw new ReviewModerationFailure(404, "REVIEW_NOT_FOUND", "Không tìm thấy đánh giá.");
+        }
+        Map<String, Object> ids = lookup.getFirst();
+        UUID orderId = (UUID) ids.get("ma_giao_dich");
+        UUID buyerId = (UUID) ids.get("nguoi_danh_gia_id");
+        UUID sellerId = (UUID) ids.get("nguoi_bi_danh_gia_id");
+
+        // Party locks cover the ledger and member restriction reconciliation. The distinct acting
+        // moderator needs only the FK-compatible key-share lock, but must also take it in order.
+        for (UUID userId : List.of(buyerId, sellerId, actorId).stream().distinct()
+                .sorted(Comparator.comparing(UUID::toString)).toList()) {
+            String lock = userId.equals(buyerId) || userId.equals(sellerId) ? "FOR UPDATE" : "FOR KEY SHARE";
+            db.queryForList("SELECT user_id FROM thanh_viens WHERE user_id = ? " + lock, UUID.class, userId);
+        }
+        List<Map<String, Object>> orders = db.queryForList(
+                "SELECT * FROM giao_dichs WHERE ma_giao_dich = ? FOR NO KEY UPDATE", orderId);
+        if (orders.isEmpty()) {
+            throw new ReviewModerationFailure(404, "ORDER_NOT_FOUND", "Không tìm thấy giao dịch.");
+        }
+        List<Map<String, Object>> reviews = db.queryForList(
+                "SELECT * FROM danh_gias WHERE ma_danh_gia = ? FOR NO KEY UPDATE", reviewId);
+        if (reviews.isEmpty()) {
+            throw new ReviewModerationFailure(404, "REVIEW_NOT_FOUND", "Không tìm thấy đánh giá.");
+        }
+        Map<String, Object> review = reviews.getFirst();
+        if (!orderId.equals(review.get("ma_giao_dich"))
+                || !buyerId.equals(review.get("nguoi_danh_gia_id"))
+                || !sellerId.equals(review.get("nguoi_bi_danh_gia_id"))) {
+            throw new ReviewModerationFailure(409, "CONCURRENT_CHANGE",
+                    "Hồ sơ đánh giá vừa thay đổi. Vui lòng tải lại.");
+        }
+        Map<String, Object> complaint = null;
+        if (complaintId != null) {
+            List<Map<String, Object>> complaints = db.queryForList(
+                    "SELECT * FROM khieu_nais WHERE ma_khieu_nai = ? FOR NO KEY UPDATE", complaintId);
+            if (complaints.isEmpty()) {
+                throw new ReviewModerationFailure(404, "COMPLAINT_NOT_FOUND", "Không tìm thấy hồ sơ khiếu nại.");
+            }
+            complaint = complaints.getFirst();
+            if (!reviewId.equals(complaint.get("ma_danh_gia"))) {
+                throw new ReviewModerationFailure(409, "CONCURRENT_CHANGE",
+                        "Hồ sơ khiếu nại vừa thay đổi. Vui lòng tải lại.");
+            }
+        }
+        return new LockedModerationCase(orders.getFirst(), review, complaint);
+    }
+
+    private static void requireNoPartyConflict(UUID actorId, UUID buyerId, UUID sellerId) {
+        if (actorId.equals(buyerId) || actorId.equals(sellerId)) {
+            throw new ReviewModerationFailure(403, "CONFLICT_OF_INTEREST",
+                    "Bạn không có quyền xem hoặc xử lý hồ sơ đánh giá liên quan đến chính mình.");
+        }
+    }
+
+    /** Rolls back only the restriction written by the score impact being reversed (UC-34 / FR-12). */
     private String reviewRestrictionAfterReversal(
             UUID sellerId,
             UUID reviewId,
@@ -1534,148 +1610,107 @@ public class ReviewModerationService {
             String rationale,
             Timestamp nowTs
     ) {
-        List<Map<String, Object>> userRows = db.queryForList(
-                "SELECT * FROM thanh_viens WHERE user_id = ? FOR UPDATE",
-                sellerId
-        );
-        if (userRows.isEmpty()) {
+        if (restoredScore <= ReputationLedgerService.PERMANENT_LOCK_MAX_SCORE) {
             return null;
         }
-        Map<String, Object> user = userRows.getFirst();
-        if (!"BI_KHOA".equals(user.get("trang_thai_tai_khoan"))) {
-            return null;
-        }
-        String lockType = (String) user.get("loai_han_che");
 
-        // Verify the latest threshold lock audit originated from this exact review (not an unrelated report penalty)
-        List<Map<String, Object>> lockAudits = db.queryForList(
+        // Seller is already locked by lockModerationCase. Match the active restriction, not just
+        // a review ID in the audit trail: a later moderation or manual lock is independent.
+        List<Map<String, Object>> audits = db.queryForList(
                 """
-                SELECT action_type, details->>'referenceId' AS ref_id, details->>'referenceSource' AS ref_src
-                FROM nhat_ky_kiem_duyet
-                WHERE target_user_id = ?
-                  AND action_type IN (
-                      'LOCK_TEMPORARY', 'LOCK_PERMANENT',
-                      'THRESHOLD_LOCK_TEMPORARY', 'THRESHOLD_LOCK_PERMANENT',
-                      'UNLOCK_MANUAL', 'UNLOCK_EXPIRED_TEMP'
-                  )
-                ORDER BY created_at DESC, id DESC
-                LIMIT 1
+                SELECT u.email_verified, u.profile_approved, a.previous_status, a.lock_type, a.created_at,
+                       a.action_type, a.details->>'referenceSource' AS ref_source,
+                       a.details->>'referenceId' AS ref_id,
+                       a.details->>'previousLockType' AS previous_lock_type,
+                       (a.details->>'previousLockedUntil')::timestamptz AS previous_locked_until,
+                       a.details->>'previousLockReason' AS previous_lock_reason,
+                       (a.details->>'previousAppealable')::boolean AS previous_appealable,
+                       (a.details->>'previousTempLockedScore')::int AS previous_temp_locked_score
+                FROM thanh_viens u
+                JOIN nhat_ky_kiem_duyet a ON a.target_user_id = u.user_id
+                  AND a.lock_type = u.loai_han_che
+                  AND a.locked_until IS NOT DISTINCT FROM u.khoa_den_ngay
+                  AND a.reason = u.ly_do_han_che
+                  AND a.appealable = u.cho_phep_khieu_nai
+                WHERE u.user_id = ? AND u.trang_thai_tai_khoan = 'BI_KHOA'
+                  AND a.action_type IN ('LOCK_TEMPORARY', 'LOCK_PERMANENT',
+                                        'THRESHOLD_LOCK_TEMPORARY', 'THRESHOLD_LOCK_PERMANENT')
+                ORDER BY a.created_at DESC
+                LIMIT 2
                 """,
                 sellerId
         );
-        if (lockAudits.isEmpty()) {
+        if (audits.isEmpty()) {
             return null;
         }
-        Map<String, Object> latestLock = lockAudits.getFirst();
-        String latestAction = String.valueOf(latestLock.get("action_type"));
-        boolean triggeredByThisReview = ("THRESHOLD_LOCK_TEMPORARY".equals(latestAction)
-                || "THRESHOLD_LOCK_PERMANENT".equals(latestAction))
-                && reviewId.toString().equals(latestLock.get("ref_id"));
-
-        if (!triggeredByThisReview) {
+        Map<String, Object> lock = audits.getFirst();
+        if (!ReputationLedgerService.REFERENCE_REVIEW_MODERATION.equals(lock.get("ref_source"))
+                || !reviewId.toString().equals(lock.get("ref_id"))
+                || !("THRESHOLD_LOCK_TEMPORARY".equals(lock.get("action_type"))
+                    || "THRESHOLD_LOCK_PERMANENT".equals(lock.get("action_type")))
+                || (audits.size() > 1 && Objects.equals(lock.get("created_at"), audits.get(1).get("created_at")))) {
             return null;
         }
 
-        if (restoredScore > ReputationLedgerService.TEMPORARY_LOCK_MAX_SCORE) {
-            boolean verified = Boolean.TRUE.equals(user.get("email_verified"))
-                    && Boolean.TRUE.equals(user.get("profile_approved"));
-            String restoredStatus = verified ? "HOAT_DONG" : "CHO_KICH_HOAT";
-            db.update(
-                    """
-                    UPDATE thanh_viens
-                    SET trang_thai_tai_khoan = ?,
-                        loai_han_che = NULL,
-                        khoa_den_ngay = NULL,
-                        ly_do_han_che = NULL,
-                        cho_phep_khieu_nai = FALSE,
-                        updated_at = ?,
-                        version = version + 1
-                    WHERE user_id = ?
-                    """,
-                    restoredStatus,
-                    nowTs,
-                    sellerId
-            );
-            Map<String, Object> details = new LinkedHashMap<>();
-            details.put("trigger", "COMPLAINT_REVERSAL");
-            details.put("complaintId", complaintId.toString());
-            details.put("reviewId", reviewId.toString());
-            details.put("restoredScore", restoredScore);
-            db.update(
-                    """
-                    INSERT INTO nhat_ky_kiem_duyet(
-                        id, target_user_id, actor_user_id, action_type, reason,
-                        previous_status, new_status, lock_type, locked_until, appealable, details, created_at
-                    ) VALUES (?, ?, ?, 'UNLOCK_MANUAL', ?, 'BI_KHOA', ?, NULL, NULL, FALSE, CAST(? AS jsonb), ?)
-                    """,
-                    UUID.randomUUID(),
-                    sellerId,
-                    actorId,
-                    "Mở khóa tự động sau khi đảo điểm từ chấp nhận khiếu nại đánh giá: " + rationale,
-                    restoredStatus,
-                    toJson(details),
-                    nowTs
-            );
+        boolean previouslyRestricted = "BI_KHOA".equals(lock.get("previous_status"));
+        Timestamp previousUntil = (Timestamp) lock.get("previous_locked_until");
+        if (previouslyRestricted && (!"KHOA_TAM_THOI".equals(lock.get("previous_lock_type")) || previousUntil == null)) {
+            return null;
+        }
+
+        // A seller who was active at 31–50 (e.g. following expiry) must not start a fresh
+        // temporary lock with no new violation. For a previous live restriction, restore its
+        // original deadline, reason and appealability, not a new 14-day term.
+        boolean keepPriorTemporary = previouslyRestricted && previousUntil.after(nowTs);
+        boolean verified = Boolean.TRUE.equals(lock.get("email_verified"))
+                && Boolean.TRUE.equals(lock.get("profile_approved"));
+        String restoredStatus = keepPriorTemporary ? "BI_KHOA" : verified ? "HOAT_DONG" : "CHO_KICH_HOAT";
+        String restoredType = keepPriorTemporary ? "KHOA_TAM_THOI" : null;
+        Timestamp restoredUntil = keepPriorTemporary ? previousUntil : null;
+        boolean appealable = keepPriorTemporary && Boolean.TRUE.equals(lock.get("previous_appealable"));
+        Integer tempLockedScore = previouslyRestricted && !keepPriorTemporary
+                ? Integer.valueOf(restoredScore) : (Integer) lock.get("previous_temp_locked_score");
+        db.update(
+                """
+                UPDATE thanh_viens
+                SET trang_thai_tai_khoan = ?, loai_han_che = ?, khoa_den_ngay = ?,
+                    ly_do_han_che = ?, cho_phep_khieu_nai = ?, diem_da_khoa_tam = ?,
+                    updated_at = ?, version = version + 1
+                WHERE user_id = ?
+                """,
+                restoredStatus, restoredType, restoredUntil,
+                keepPriorTemporary ? lock.get("previous_lock_reason") : null,
+                appealable, tempLockedScore, nowTs, sellerId
+        );
+        String auditReason = keepPriorTemporary
+                ? "Khôi phục thời hạn khóa tạm trước khi xét đánh giá: " + rationale
+                : "Mở khóa tự động sau khi đảo điểm từ chấp nhận khiếu nại đánh giá: " + rationale;
+        db.update(
+                """
+                INSERT INTO nhat_ky_kiem_duyet(
+                    id, target_user_id, actor_user_id, action_type, reason,
+                    previous_status, new_status, lock_type, locked_until, appealable, details, created_at
+                ) VALUES (?, ?, ?, ?, ?, 'BI_KHOA', ?, ?, ?, ?, CAST(? AS jsonb), ?)
+                """,
+                UUID.randomUUID(), sellerId, actorId,
+                keepPriorTemporary ? "THRESHOLD_LOCK_TEMPORARY" : "UNLOCK_MANUAL",
+                auditReason, restoredStatus, restoredType, restoredUntil, appealable,
+                toJson(Map.of("trigger", "COMPLAINT_REVERSAL", "complaintId", complaintId.toString(),
+                        "reviewId", reviewId.toString(), "restoredScore", restoredScore)), nowTs
+        );
+        if (!keepPriorTemporary) {
             return "UNLOCKED";
         }
-
-        if ("KHOA_VINH_VIEN".equals(lockType) && restoredScore > ReputationLedgerService.PERMANENT_LOCK_MAX_SCORE) {
-            Instant tempUntil = nowTs.toInstant().plus(ReputationLedgerService.TEMPORARY_LOCK_DURATION);
-            String reason = "Chuyển từ khóa vĩnh viễn sang khóa tạm 14 ngày sau khi đảo điểm khiếu nại (điểm = " + restoredScore + ").";
-            db.update(
-                    """
-                    UPDATE thanh_viens
-                    SET loai_han_che = 'KHOA_TAM_THOI',
-                        khoa_den_ngay = ?,
-                        ly_do_han_che = ?,
-                        diem_da_khoa_tam = ?,
-                        updated_at = ?,
-                        version = version + 1
-                    WHERE user_id = ?
-                    """,
-                    Timestamp.from(tempUntil),
-                    reason,
-                    restoredScore,
-                    nowTs,
-                    sellerId
-            );
-            Map<String, Object> details = new LinkedHashMap<>();
-            details.put("trigger", "COMPLAINT_REVERSAL_DOWNGRADE");
-            details.put("complaintId", complaintId.toString());
-            details.put("reviewId", reviewId.toString());
-            details.put("restoredScore", restoredScore);
-            db.update(
-                    """
-                    INSERT INTO nhat_ky_kiem_duyet(
-                        id, target_user_id, actor_user_id, action_type, reason,
-                        previous_status, new_status, lock_type, locked_until, appealable, details, created_at
-                    ) VALUES (?, ?, ?, 'THRESHOLD_LOCK_TEMPORARY', ?, 'BI_KHOA', 'BI_KHOA', 'KHOA_TAM_THOI', ?, FALSE, CAST(? AS jsonb), ?)
-                    """,
-                    UUID.randomUUID(),
-                    sellerId,
-                    actorId,
-                    reason,
-                    Timestamp.from(tempUntil),
-                    toJson(details),
-                    nowTs
-            );
-            return "DOWNGRADED_TO_TEMPORARY_LOCK";
-        }
-
-        return null;
+        return "KHOA_VINH_VIEN".equals(lock.get("lock_type"))
+                ? "DOWNGRADED_TO_TEMPORARY_LOCK" : "RESTORED_TEMPORARY_LOCK";
     }
 
     private ReviewerEligibility evaluateModeratorEligibility(
             UUID actorId,
             UUID buyerId,
             UUID sellerId,
-            UUID priorReviewerId,
-            boolean isSeniorAdmin
+            UUID priorReviewerId
     ) {
-        if (!isSeniorAdmin && (actorId.equals(buyerId) || actorId.equals(sellerId))) {
-            return new ReviewerEligibility(false,
-                    "Bạn không thể kiểm duyệt hồ sơ mà chính mình là người mua hoặc người bán.", false);
-        }
         if (priorReviewerId != null && actorId.equals(priorReviewerId)) {
             Timestamp nowTs = Timestamp.from(now());
             Integer otherModerators = db.queryForObject(
@@ -1769,29 +1804,21 @@ public class ReviewModerationService {
     }
 
     private List<ReviewModerationDtos.SupplementalRequestDto> loadPendingSupplementalForUser(
-            UUID userId, UUID reviewId, UUID complaintId
+            UUID userId, UUID reviewId, String recipientRole
     ) {
-        if (complaintId != null) {
-            return db.query(
-                    """
-                    SELECT * FROM yeu_cau_bo_sung_danh_gia
-                    WHERE doi_tuong_nhan_id = ? AND trang_thai = 'CHO_PHAN_HOI'
-                      AND ((loai_ho_so = 'KHIEU_NAI' AND ho_so_id = ?) OR (loai_ho_so = 'DANH_GIA' AND ho_so_id = ?))
-                    ORDER BY thoi_diem_tao DESC
-                    """,
-                    this::mapSupplementalRow,
-                    userId, complaintId, reviewId
-            );
-        }
         return db.query(
                 """
-                SELECT * FROM yeu_cau_bo_sung_danh_gia
-                WHERE doi_tuong_nhan_id = ? AND trang_thai = 'CHO_PHAN_HOI'
-                  AND loai_ho_so = 'DANH_GIA' AND ho_so_id = ?
-                ORDER BY thoi_diem_tao DESC
+                SELECT s.*
+                FROM yeu_cau_bo_sung_danh_gia s
+                JOIN danh_gias d ON d.ma_danh_gia = ?
+                LEFT JOIN khieu_nais k ON s.loai_ho_so = 'KHIEU_NAI' AND k.ma_khieu_nai = s.ho_so_id
+                WHERE s.doi_tuong_nhan_id = ? AND s.vai_tro_nhan = ? AND s.trang_thai = 'CHO_PHAN_HOI'
+                  AND ((s.loai_ho_so = 'DANH_GIA' AND s.ho_so_id = d.ma_danh_gia AND d.trang_thai = 'CHO_XET')
+                    OR (k.ma_danh_gia = d.ma_danh_gia AND k.trang_thai = 'CHO_XU_LY'))
+                ORDER BY s.thoi_diem_tao DESC, s.id DESC
                 """,
                 this::mapSupplementalRow,
-                userId, reviewId
+                reviewId, userId, recipientRole
         );
     }
 
@@ -1938,12 +1965,12 @@ public class ReviewModerationService {
         for (UUID eid : evidenceIds) {
             List<Map<String, Object>> rows = db.queryForList(
                     """
-                    SELECT id, uploader_id, ma_khieu_nai, ma_danh_gia, loai_bang_chung
+                    SELECT ma_khieu_nai, ma_danh_gia, loai_bang_chung
                     FROM khieu_nai_bang_chungs
-                    WHERE id = ?
+                    WHERE id = ? AND uploader_id = ?
                     FOR UPDATE
                     """,
-                    eid
+                    eid, uploaderId
             );
             if (rows.isEmpty()) {
                 throw new ReviewModerationFailure(400, "INVALID_EVIDENCE",
@@ -1951,7 +1978,6 @@ public class ReviewModerationService {
             }
             Map<String, Object> row = rows.getFirst();
             if (!EVIDENCE_IMAGE.equals(row.get("loai_bang_chung"))
-                    || !uploaderId.equals(row.get("uploader_id"))
                     || row.get("ma_khieu_nai") != null
                     || row.get("ma_danh_gia") != null) {
                 throw new ReviewModerationFailure(400, "INVALID_EVIDENCE",
@@ -1965,7 +1991,8 @@ public class ReviewModerationService {
             UUID buyerId,
             UUID conversationId,
             List<UUID> requestedMessageIds,
-            Instant capturedAt
+            Instant capturedAt,
+            UUID requiredListingId
     ) {
         List<Map<String, Object>> convRows = db.queryForList(
                 "SELECT ma_hoi_thoai, ma_tin, nguoi_mua_id, nguoi_ban_id FROM hoi_thoais WHERE ma_hoi_thoai = ?",
@@ -1980,7 +2007,7 @@ public class ReviewModerationService {
         UUID convSeller = (UUID) conv.get("nguoi_ban_id");
         boolean matchingPair = (sellerId.equals(convSeller) && buyerId.equals(convBuyer))
                 || (sellerId.equals(convBuyer) && buyerId.equals(convSeller));
-        if (!matchingPair) {
+        if (!matchingPair || (requiredListingId != null && !requiredListingId.equals(conv.get("ma_tin")))) {
             throw new ReviewModerationFailure(403, "FORBIDDEN",
                     "Cuộc hội thoại không thuộc hai bên của giao dịch bị đánh giá.");
         }
@@ -2080,18 +2107,13 @@ public class ReviewModerationService {
         return toJson(snap);
     }
 
-    private void lockAndVerifyEvidenceQuota(UUID uploaderId, int incomingFiles, long incomingBytes) {
-        List<String> statuses = db.queryForList(
-                "SELECT trang_thai_tai_khoan FROM thanh_viens WHERE user_id = ? FOR UPDATE",
-                String.class,
-                uploaderId
-        );
-        if (statuses.isEmpty()) {
-            throw new ReviewModerationFailure(401, "UNAUTHORIZED", "Tài khoản không tồn tại.");
-        }
-        if (!"HOAT_DONG".equals(statuses.getFirst())) {
-            throw new ReviewModerationFailure(403, "FORBIDDEN",
-                    "Tài khoản không ở trạng thái hoạt động để tải bằng chứng.");
+    private void lockAndVerifyEvidenceQuota(Jwt jwt, UUID uploaderId, UUID reviewId, int incomingFiles, long incomingBytes) {
+        // The uploader lock serializes quota reservations and case mutations involving this user.
+        db.query("SELECT user_id FROM thanh_viens WHERE user_id = ? FOR UPDATE", rs -> {}, uploaderId);
+        UUID restrictedReviewId = ensureMemberActive(jwt, uploaderId);
+        requireAppealReview(restrictedReviewId, reviewId);
+        if (restrictedReviewId != null && !hasOpenAppealEvidenceContext(uploaderId, reviewId)) {
+            throw appealScopeRequired();
         }
         Map<String, Object> usage = db.queryForMap(
                 """
@@ -2110,7 +2132,7 @@ public class ReviewModerationService {
         }
     }
 
-    private void ensureMemberActive(UUID userId) {
+    private UUID ensureMemberActive(Jwt jwt, UUID userId) {
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT trang_thai_tai_khoan, email_verified, profile_approved FROM thanh_viens WHERE user_id = ?",
                 userId
@@ -2119,16 +2141,50 @@ public class ReviewModerationService {
             throw new ReviewModerationFailure(401, "UNAUTHORIZED", "Tài khoản không tồn tại.");
         }
         Map<String, Object> row = rows.getFirst();
-        if (!"HOAT_DONG".equals(row.get("trang_thai_tai_khoan"))
-                || !Boolean.TRUE.equals(row.get("email_verified"))
-                || !Boolean.TRUE.equals(row.get("profile_approved"))) {
-            throw new ReviewModerationFailure(403, "FORBIDDEN",
-                    "Tài khoản phải đang hoạt động và đã được kích hoạt.");
+        if (Boolean.TRUE.equals(row.get("email_verified")) && Boolean.TRUE.equals(row.get("profile_approved"))) {
+            if ("HOAT_DONG".equals(row.get("trang_thai_tai_khoan"))) {
+                return null;
+            }
+            if ("BI_KHOA".equals(row.get("trang_thai_tai_khoan")) && "mobile".equals(jwt.getClaimAsString("client"))) {
+                UUID reviewId = reviewAppealAccess.findSourceReview(userId);
+                if (reviewId != null) {
+                    return reviewId;
+                }
+            }
+        }
+        throw new ReviewModerationFailure(403, "FORBIDDEN",
+                "Tài khoản không được phép sử dụng chức năng khiếu nại đánh giá.");
+    }
+
+    private static void requireAppealReview(UUID restrictedReviewId, UUID requestedReviewId) {
+        if (restrictedReviewId != null && !restrictedReviewId.equals(requestedReviewId)) {
+            throw appealScopeRequired();
         }
     }
 
-    private void advisoryLock(String key) {
-        db.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> {}, key);
+    private static ReviewModerationFailure appealScopeRequired() {
+        return new ReviewModerationFailure(403, "FORBIDDEN",
+                "Tài khoản bị khóa chỉ được bổ sung bằng chứng hoặc khiếu nại đánh giá dẫn đến việc khóa.");
+    }
+
+    private boolean hasOpenAppealEvidenceContext(UUID userId, UUID reviewId) {
+        return Boolean.TRUE.equals(db.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM danh_gias d
+                    LEFT JOIN khieu_nais k ON k.ma_danh_gia = d.ma_danh_gia
+                    WHERE d.ma_danh_gia = ? AND d.nguoi_bi_danh_gia_id = ? AND d.trang_thai = 'CHAP_NHAN'
+                      AND ((k.ma_khieu_nai IS NULL AND COALESCE(d.thoi_diem_cong_khai, d.thoi_diem_xet, d.thoi_diem_tao) >= ?)
+                        OR (k.trang_thai = 'CHO_XU_LY' AND EXISTS (
+                            SELECT 1 FROM yeu_cau_bo_sung_danh_gia s
+                            WHERE s.loai_ho_so = 'KHIEU_NAI' AND s.ho_so_id = k.ma_khieu_nai
+                              AND s.doi_tuong_nhan_id = ? AND s.vai_tro_nhan = 'NGUOI_BAN' AND s.trang_thai = 'CHO_PHAN_HOI'
+                        )))
+                )
+                """,
+                Boolean.class, reviewId, userId, Timestamp.from(now().minus(COMPLAINT_WINDOW)), userId
+        ));
     }
 
     private Instant now() {

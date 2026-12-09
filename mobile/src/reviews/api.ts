@@ -32,7 +32,7 @@ import {
   type ComplaintSummary,
   type CreateComplaintPayload,
   type ReviewChatConversationOption,
-  type SellerReceivedReview,
+  type ReviewComplaintCase,
   type SupplementalRequestItem,
   type UploadedReviewEvidence,
 } from './types';
@@ -214,8 +214,8 @@ export async function fetchComplaintReasons(): Promise<ComplaintReason[]> {
   return Array.isArray(res?.items) ? res.items : [];
 }
 
-export async function fetchSellerReceivedReviews(): Promise<SellerReceivedReview[]> {
-  const res = await api<{ items?: SellerReceivedReview[] }>('/review-complaints/received');
+export async function fetchReviewComplaintCases(): Promise<ReviewComplaintCase[]> {
+  const res = await api<{ items?: ReviewComplaintCase[] }>('/review-complaints/received');
   return Array.isArray(res?.items) ? res.items : [];
 }
 
@@ -250,6 +250,7 @@ function uploadEvidence<T>(
   path: string,
   validated: EvidenceImage[],
   prefix: string,
+  reviewId?: string,
 ): Promise<T> {
   // Dùng apiMultipart với factory dựng FormData mới mỗi lần gửi để retry sau 401 luôn sạch
   // và await tuần tự appendMultipartFile (async trên Expo Web khi đọc blob:/file: URI).
@@ -257,6 +258,7 @@ function uploadEvidence<T>(
     path,
     async () => {
       const formData = new FormData();
+      if (reviewId) formData.append('reviewId', reviewId);
       for (let index = 0; index < validated.length; index += 1) {
         const { asset, mimeType } = validated[index];
         const fileName = resolveEvidenceFileName(asset, mimeType, index, prefix);
@@ -387,6 +389,7 @@ export async function fetchSellerReviews(
 }
 
 export async function uploadComplaintEvidenceImages(
+  reviewId: string,
   assets: PickableImageAsset[],
 ): Promise<UploadedReviewEvidence[]> {
   if (!Array.isArray(assets) || assets.length === 0) return [];
@@ -394,7 +397,7 @@ export async function uploadComplaintEvidenceImages(
 
   const res = await uploadEvidence<{
     items?: Array<{ id: string; originalFilename?: string | null; contentType?: string; sizeBytes?: number }>;
-  }>('/review-complaints/evidence', validated, 'complaint-evidence');
+  }>('/review-complaints/evidence', validated, 'complaint-evidence', reviewId);
 
   const items = Array.isArray(res?.items) ? res.items : [];
   return items.map((item, idx) => ({
