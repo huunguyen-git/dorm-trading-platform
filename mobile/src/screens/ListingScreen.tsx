@@ -339,13 +339,32 @@ export default function ListingScreen() {
       ((display.status === 'CONG_KHAI' && display.renewalReminderDue) ||
         display.status === 'HET_HAN'),
   );
+  const viewerAgreedPriceVnd =
+    !isOwner &&
+    !isFree &&
+    typeof detail?.viewer.agreedPriceVnd === 'number' &&
+    detail.viewer.agreedPriceVnd > 0 &&
+    detail.viewer.agreedPriceVnd <= display.priceVnd
+      ? detail.viewer.agreedPriceVnd
+      : null;
+  const viewerConversationId = !isOwner ? (detail?.viewer.conversationId ?? null) : null;
+  const viewerPendingOrderId = !isOwner ? (detail?.viewer.pendingOrderId ?? null) : null;
+  const negotiatedSavings =
+    viewerAgreedPriceVnd !== null && viewerAgreedPriceVnd < display.priceVnd
+      ? display.priceVnd - viewerAgreedPriceVnd
+      : 0;
+
   const reserveBlockedByListing = isReserved || display.hasUnavailableItems;
   const reserveDisabledForMember =
     isAuthenticated &&
     (!isActiveMember ||
       reserveBlockedByListing ||
       (detail ? !detail.viewer.canReserve : display.status !== 'CONG_KHAI'));
-  const reserveDisabled = isAuthenticated ? reserveDisabledForMember : reserveBlockedByListing;
+  const reserveDisabled = viewerPendingOrderId
+    ? !isActiveMember
+    : isAuthenticated
+      ? reserveDisabledForMember
+      : reserveBlockedByListing;
 
   const offerDisabledForMember =
     isAuthenticated &&
@@ -524,9 +543,14 @@ export default function ListingScreen() {
       navigation.navigate('Login');
       return;
     }
+    if (viewerPendingOrderId) {
+      navigation.navigate('OrderDetail', { id: viewerPendingOrderId });
+      return;
+    }
     navigation.navigate('ReservationRequest', {
       listingId: display.id,
       listing: display,
+      ...(viewerAgreedPriceVnd !== null ? { agreedPriceVnd: viewerAgreedPriceVnd } : {}),
     });
   };
 
@@ -1033,6 +1057,68 @@ export default function ListingScreen() {
             </View>
           </View>
 
+          {viewerAgreedPriceVnd !== null && !isReserved ? (
+            <View style={styles.agreedDealCard} testID="listing-agreed-price-banner">
+              <View style={styles.agreedDealHeader}>
+                <View style={styles.agreedDealTitleRow}>
+                  <Icon name="check-circle" size={16} color={semantic.color.success} />
+                  <Text style={styles.agreedDealTitle}>Giá bạn đã chốt qua chat</Text>
+                </View>
+                {negotiatedSavings > 0 ? (
+                  <View style={styles.agreedDealSavingsPill}>
+                    <Text style={styles.agreedDealSavingsText}>
+                      Tiết kiệm {formatVnd(negotiatedSavings)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              <View style={styles.agreedDealPriceRow}>
+                <Text style={styles.agreedDealPrice} testID="listing-agreed-price-value">
+                  {formatVnd(viewerAgreedPriceVnd)}
+                </Text>
+                {negotiatedSavings > 0 ? (
+                  <Text style={styles.agreedDealListedPrice}>{formatVnd(display.priceVnd)}</Text>
+                ) : null}
+              </View>
+              <View style={styles.agreedDealFooter}>
+                <Text style={styles.agreedDealCaption}>
+                  Giá thỏa thuận này sẽ tự động áp dụng khi bạn gửi yêu cầu giữ chỗ.
+                </Text>
+                {viewerConversationId ? (
+                  <Pressable
+                    testID="listing-agreed-open-chat"
+                    accessibilityRole="button"
+                    accessibilityLabel="Mở hội thoại"
+                    onPress={() =>
+                      navigation.navigate('Chat', { conversationId: viewerConversationId })
+                    }
+                    style={({ pressed }) => [
+                      styles.agreedDealChatLink,
+                      pressed && styles.pressedControl,
+                    ]}
+                  >
+                    <Text style={styles.agreedDealChatLinkText}>Mở hội thoại</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+
+          {viewerPendingOrderId && !isReserved ? (
+            <InlineBanner
+              testID="listing-pending-order-banner"
+              tone="warning"
+              title="Bạn đã gửi yêu cầu giữ chỗ cho tin này"
+              message="Yêu cầu đang chờ người bán phản hồi. Bạn có thể mở để theo dõi hoặc hủy yêu cầu."
+              actionLabel="Xem yêu cầu"
+              actionTestID="listing-view-pending-order-btn"
+              onActionPress={() =>
+                navigation.navigate('OrderDetail', { id: viewerPendingOrderId })
+              }
+              style={styles.statusBannerSpacing}
+            />
+          ) : null}
+
           {isReserved && !isOwner ? (
             <InlineBanner
               testID="reserved-banner"
@@ -1493,7 +1579,13 @@ export default function ListingScreen() {
               disabled={reserveDisabled}
               onPress={handleReservePress}
               accessibilityRole="button"
-              accessibilityLabel="Yêu cầu giữ chỗ"
+              accessibilityLabel={
+                viewerPendingOrderId
+                  ? 'Xem yêu cầu giữ chỗ'
+                  : viewerAgreedPriceVnd !== null
+                    ? `Giữ chỗ với giá ${formatVnd(viewerAgreedPriceVnd)}`
+                    : 'Yêu cầu giữ chỗ'
+              }
               accessibilityState={{ disabled: reserveDisabled }}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -1503,7 +1595,11 @@ export default function ListingScreen() {
               ]}
             >
               <Text style={styles.primaryBtnText} numberOfLines={1}>
-                Yêu cầu giữ chỗ
+                {viewerPendingOrderId
+                  ? 'Xem yêu cầu giữ chỗ'
+                  : viewerAgreedPriceVnd !== null
+                    ? `Giữ chỗ · ${formatVnd(viewerAgreedPriceVnd)}`
+                    : 'Yêu cầu giữ chỗ'}
               </Text>
             </Pressable>
           </View>
@@ -2061,6 +2157,85 @@ const styles = StyleSheet.create({
   },
   statusBannerSpacing: {
     marginTop: primitive.space[1],
+  },
+  agreedDealCard: {
+    marginTop: primitive.space[1],
+    padding: primitive.space[3],
+    borderRadius: primitive.radius.lg,
+    backgroundColor: semantic.color.successSoft,
+    borderWidth: 1,
+    borderColor: semantic.color.success,
+    gap: primitive.space[1.5],
+  },
+  agreedDealHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: primitive.space[1.5],
+  },
+  agreedDealTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+  },
+  agreedDealTitle: {
+    ...semantic.type.label,
+    color: semantic.color.success,
+  },
+  agreedDealSavingsPill: {
+    paddingHorizontal: primitive.space[2],
+    paddingVertical: 2,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  agreedDealSavingsText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.bold,
+    color: semantic.color.success,
+    fontVariant: ['tabular-nums'],
+  },
+  agreedDealPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: primitive.space[2],
+  },
+  agreedDealPrice: {
+    fontSize: primitive.fontSize.xl,
+    lineHeight: primitive.lineHeight.xl,
+    fontWeight: primitive.fontWeight.bold,
+    color: semantic.color.success,
+    fontVariant: ['tabular-nums'],
+  },
+  agreedDealListedPrice: {
+    ...semantic.type.caption,
+    textDecorationLine: 'line-through',
+    fontVariant: ['tabular-nums'],
+  },
+  agreedDealFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
+  },
+  agreedDealCaption: {
+    ...semantic.type.micro,
+    color: semantic.color.textPrimary,
+    flex: 1,
+    lineHeight: 17,
+  },
+  agreedDealChatLink: {
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+    borderWidth: 1,
+    borderColor: semantic.color.success,
+  },
+  agreedDealChatLinkText: {
+    ...semantic.type.micro,
+    color: semantic.color.success,
+    fontWeight: primitive.fontWeight.semibold,
   },
   detailBlock: {
     gap: primitive.space[1],
