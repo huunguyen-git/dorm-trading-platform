@@ -184,8 +184,16 @@ class DemoHandoverDataSeederTest extends BaseIntegrationTest {
                 .body("counts.choXuLy", equalTo(1))
                 .body("counts.hoanTat", equalTo(1));
 
-        // Buyer can inspect live CHO_XAC_NHAN deal #3: real JPEG photo + active 6-digit OTP
-        String otpCode = given().auth().oauth2(buyerToken)
+        // Buyer inspects live CHO_XAC_NHAN deal #3: sees real JPEG photo & active OTP, NEVER sees seller's inAppCode
+        given().auth().oauth2(buyerToken)
+                .get("/api/v1/transactions/{id}", DemoHandoverDataSeeder.TX_OTP_CHO_XAC_NHAN_ID)
+                .then().statusCode(200)
+                .body("status", equalTo("CHO_XAC_NHAN"))
+                .body("otp.status", equalTo("ACTIVE"))
+                .body("otp.inAppCode", nullValue());
+
+        // Seller sees the active 6-digit OTP inAppCode to share with buyer at handover
+        String otpCode = given().auth().oauth2(sellerToken)
                 .get("/api/v1/transactions/{id}", DemoHandoverDataSeeder.TX_OTP_CHO_XAC_NHAN_ID)
                 .then().statusCode(200)
                 .body("status", equalTo("CHO_XAC_NHAN"))
