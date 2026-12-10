@@ -84,3 +84,7 @@ export {
   type UserAvatarProps,
   type UserAvatarTone,
 } from './UserAvatar';
+export {
+  NotificationBadge,
+  type NotificationBadgeProps,
+} from './NotificationBadge';
