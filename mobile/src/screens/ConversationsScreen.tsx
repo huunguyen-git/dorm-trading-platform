@@ -16,7 +16,7 @@ import { useConversationRefresh } from '../chat/useConversationRefresh';
 import type { ConversationSummary } from '../chat/types';
 import { Action, Notice, ui } from '../components/AuthUI';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
-import { Icon } from '../components/ui';
+import { Icon, NotificationBadge } from '../components/ui';
 import { UserAvatar } from '../components/ui/UserAvatar';
 import { primitive, semantic } from '../theme';
 
@@ -103,11 +103,20 @@ export default function ConversationsScreen() {
               <Text style={styles.counterpartyName} numberOfLines={1}>
                 {item.counterpartyName}
               </Text>
-              {updatedTime ? (
-                <Text style={styles.updatedTime} testID={`conversation-time-${item.id}`}>
-                  {updatedTime}
-                </Text>
-              ) : null}
+              <View style={styles.headerTimeBadgeRow}>
+                {(item.unreadCount ?? 0) > 0 ? (
+                  <NotificationBadge
+                    count={item.unreadCount}
+                    size="sm"
+                    testID={`conversation-unread-${item.id}`}
+                  />
+                ) : null}
+                {updatedTime ? (
+                  <Text style={styles.updatedTime} testID={`conversation-time-${item.id}`}>
+                    {updatedTime}
+                  </Text>
+                ) : null}
+              </View>
             </View>
             {roleLabel || isCounterpartyRestricted ? (
               <View style={styles.metaBadgeRow}>
@@ -191,7 +200,13 @@ export default function ConversationsScreen() {
         </View>
 
         <View style={styles.footerRow}>
-          <Text style={styles.lastMessage} numberOfLines={2}>
+          <Text
+            style={[
+              styles.lastMessage,
+              (item.unreadCount ?? 0) > 0 && styles.lastMessageUnread,
+            ]}
+            numberOfLines={2}
+          >
             {lastMessagePreview}
           </Text>
           {orderCue ? (
@@ -225,7 +240,7 @@ export default function ConversationsScreen() {
       <View style={styles.header}>
         <View style={ui.brandPill}>
           <Icon name="message-circle" size={12} color={semantic.color.accent} />
-          <Text style={ui.brand}>DORM TRADING</Text>
+          <Text style={ui.brand}>UNIPASS</Text>
         </View>
         <Text style={styles.pageTitle}>Hộp thư cá nhân</Text>
         <Text style={ui.caption}>
@@ -240,13 +255,6 @@ export default function ConversationsScreen() {
             testID="refresh-conversations-button"
             disabled={!token || Boolean(user && !user.roles.includes('MEMBER'))}
             onPress={refresh}
-          />
-          <Action
-            secondary
-            compact
-            icon="compass"
-            title="Tin đăng công khai"
-            onPress={() => navigation.navigate('Listings')}
           />
         </View>
       </View>
@@ -356,6 +364,11 @@ const styles = StyleSheet.create({
     flex: 1,
     ...semantic.type.cardTitle,
   },
+  headerTimeBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+  },
   updatedTime: {
     ...semantic.type.micro,
     color: semantic.color.textSecondary,
@@ -411,6 +424,10 @@ const styles = StyleSheet.create({
   lastMessage: {
     ...semantic.type.caption,
     flex: 1,
+  },
+  lastMessageUnread: {
+    color: semantic.color.textPrimary,
+    fontWeight: primitive.fontWeight.semibold,
   },
   cuePill: {
     paddingHorizontal: primitive.space[2],

@@ -89,6 +89,7 @@ export interface ConversationSummary {
   pendingOfferPrice: number | null;
   pendingOfferSenderId: string | null;
   lastMessage: ChatMessage | null;
+  unreadCount?: number;
   canSendMessage: boolean;
   canMakeOffer: boolean;
   restrictionReason: RestrictionReason;

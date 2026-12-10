@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { ApiError, RestrictedAccountError } from '../api/client';
 import { useSession } from '../auth/session';
+import { useNotificationsHub } from '../notifications/store';
 import * as chatApi from './api';
 import type {
   ChatMessage,
@@ -538,8 +539,18 @@ export const useChat = create<ChatState>((set, get) => {
         if (!isGuardActive(guard)) {
           return detail;
         }
+        const prevUnread =
+          get().conversations.find((c) => c.id === detail.id)?.unreadCount ?? 0;
         const applied = applyDetailWithVersionGuard(detail, fetchSeq);
-        set({ error: null });
+        set((state) => ({
+          error: null,
+          conversations: state.conversations.map((c) =>
+            c.id === detail.id ? { ...c, unreadCount: 0 } : c,
+          ),
+        }));
+        if (prevUnread > 0) {
+          useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
+        }
         return applied;
       } catch (err: any) {
         if (isGuardActive(guard)) {
@@ -565,8 +576,18 @@ export const useChat = create<ChatState>((set, get) => {
         if (options?.signal?.aborted || !isGuardActive(guard)) {
           return get().detailsById[conversationId] ?? detail;
         }
+        const prevUnread =
+          get().conversations.find((c) => c.id === conversationId)?.unreadCount ?? 0;
         const applied = applyDetailWithVersionGuard(detail, fetchSeq);
-        set({ error: null });
+        set((state) => ({
+          error: null,
+          conversations: state.conversations.map((c) =>
+            c.id === conversationId ? { ...c, unreadCount: 0 } : c,
+          ),
+        }));
+        if (prevUnread > 0) {
+          useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
+        }
         return applied;
       } catch (err: any) {
         if (!options?.signal?.aborted && isGuardActive(guard)) {
@@ -779,8 +800,18 @@ export const useChat = create<ChatState>((set, get) => {
           return get().detailsById[conversationId] ?? detail;
         }
         draftClientIds.delete(draftKey);
+        const prevUnread =
+          get().conversations.find((c) => c.id === conversationId)?.unreadCount ?? 0;
         const applied = applyDetailWithVersionGuard(detail, fetchSeq);
-        set({ error: null });
+        set((state) => ({
+          error: null,
+          conversations: state.conversations.map((c) =>
+            c.id === conversationId ? { ...c, unreadCount: 0 } : c,
+          ),
+        }));
+        if (prevUnread > 0) {
+          useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
+        }
         return applied;
       } catch (err: any) {
         if (isGuardActive(guard)) {
@@ -827,8 +858,18 @@ export const useChat = create<ChatState>((set, get) => {
           return get().detailsById[conversationId] ?? detail;
         }
         draftClientIds.delete(draftKey);
+        const prevUnread =
+          get().conversations.find((c) => c.id === conversationId)?.unreadCount ?? 0;
         const applied = applyDetailWithVersionGuard(detail, fetchSeq);
-        set({ error: null });
+        set((state) => ({
+          error: null,
+          conversations: state.conversations.map((c) =>
+            c.id === conversationId ? { ...c, unreadCount: 0 } : c,
+          ),
+        }));
+        if (prevUnread > 0) {
+          useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
+        }
         return applied;
       } catch (err: any) {
         if (isGuardActive(guard)) {
