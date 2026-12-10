@@ -56,8 +56,8 @@ Mọi giao dịch được thiết kế xoay quanh sự an toàn và minh bạch
 - Người mua và người bán trao đổi trực tiếp về tình trạng đồ, địa điểm gặp mặt và gửi đề nghị mức giá. Giá đã thống nhất được áp dụng tự động vào đơn giữ chỗ mà không cần nhập lại.
 
 ### Bàn giao kèm ảnh chụp và mã xác nhận 6 chữ số
-- Trước khi bàn giao, người bán chụp ảnh xác nhận tình trạng món đồ và chuyển đơn sang trạng thái chờ xác nhận.
-- Khi gặp mặt nhận đồ, người mua kiểm tra trực tiếp và nhập mã xác nhận 6 chữ số hiển thị trong ứng dụng (hiệu lực 10 phút, tối đa 5 lần nhập sai, dùng một lần) để hoàn tất giao dịch. Nếu có sự cố phát sinh sau khi báo giao, hai bên có thể gửi yêu cầu hủy đồng thuận hoặc gửi phản hồi để bộ phận kiểm duyệt hỗ trợ xử lý.
+- Trước khi bàn giao, người bán chụp ảnh xác nhận tình trạng món đồ và chuyển đơn sang trạng thái chờ xác nhận, đồng thời nhận mã xác nhận 6 chữ số trên ứng dụng.
+- Khi gặp mặt nhận đồ, người mua kiểm tra trực tiếp món đồ rồi hỏi và nhập đúng mã xác nhận 6 chữ số từ người bán (hiệu lực 10 phút, tối đa 5 lần nhập sai, dùng một lần) để hoàn tất giao dịch. Nếu có sự cố phát sinh sau khi báo giao, hai bên có thể gửi yêu cầu hủy đồng thuận hoặc gửi phản hồi để bộ phận kiểm duyệt hỗ trợ xử lý.
 
 ### Hệ thống điểm uy tín và đánh giá minh bạch
 - Tài khoản sau khi kích hoạt khởi đầu với **100 điểm uy tín** (hạn mức 5 tin đang mở khi dưới 120 điểm và tăng lên 10 tin khi đạt từ 120 điểm trở lên).
