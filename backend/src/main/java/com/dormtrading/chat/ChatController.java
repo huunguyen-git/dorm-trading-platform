@@ -56,6 +56,14 @@ public class ChatController {
         return chatService.getConversationDetail(userId(jwt), conversationId);
     }
 
+    @PostMapping("/{conversationId}/read")
+    public ResponseEntity<Void> markRead(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID conversationId) {
+        chatService.markConversationRead(userId(jwt), conversationId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{conversationId}/messages")
     public ResponseEntity<ChatMessageDto> sendMessage(
             @AuthenticationPrincipal Jwt jwt,
