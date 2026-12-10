@@ -1,6 +1,7 @@
 package com.dormtrading.catalog;
 
 import com.dormtrading.catalog.discovery.DiscoveryService;
+import com.dormtrading.catalog.discovery.SearchLogService;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,9 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class PublicListingsController {
 
     private final DiscoveryService discoveryService;
+    private final SearchLogService searchLogService;
 
-    public PublicListingsController(DiscoveryService discoveryService) {
+    public PublicListingsController(DiscoveryService discoveryService, SearchLogService searchLogService) {
         this.discoveryService = discoveryService;
+        this.searchLogService = searchLogService;
     }
 
     @GetMapping
@@ -61,7 +64,11 @@ public class PublicListingsController {
                 size,
                 offset
         );
-        return discoveryService.searchListings(criteria);
+        ListingDtos.ListingPageDto result = discoveryService.searchListings(criteria);
+        // FR-15: chỉ ghi nhận khi người dùng thực sự lọc theo mã môn; lượt duyệt không lọc không phải
+        // tín hiệu "môn được quan tâm" và sẽ làm nhiễu xếp hạng.
+        searchLogService.recordCourseCodeSearch(courseCode);
+        return result;
     }
 
     @GetMapping("/{id:[0-9a-fA-F-]{36}}")

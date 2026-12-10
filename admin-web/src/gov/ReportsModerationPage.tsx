@@ -203,115 +203,131 @@ export default function ReportsModerationPage() {
     }
   }
 
+  const emptyText = [
+    'Không có nhóm báo cáo nào phù hợp bộ lọc hiện tại.',
+    'Nhóm mà bạn là người báo cáo, người bị báo cáo hoặc chủ tin đăng không hiển thị ở đây để tránh xung đột lợi ích.',
+  ].join(' ');
+
   return (
-    <section className="page-content">
+    <section className="page-content gov-page">
       <header className="page-heading">
         <h1>Kiểm duyệt báo cáo</h1>
       </header>
 
       {banner && (
-        <p className="notice" role="status">
+        <p className="notice notice-success" role="status">
           {banner}
         </p>
       )}
 
-      <div className="toolbar">
-        <div className="field">
-          <label htmlFor="report-status">Trạng thái</label>
-          <select
-            id="report-status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as 'CHO_XU_LY' | 'DA_XU_LY')}
-          >
-            <option value="CHO_XU_LY">Chờ xử lý</option>
-            <option value="DA_XU_LY">Đã xử lý</option>
-          </select>
+      <section className="gov-card" aria-label="Hàng chờ nhóm báo cáo">
+        <div className="gov-toolbar">
+          <label htmlFor="report-status">
+            Trạng thái
+            <select
+              id="report-status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as 'CHO_XU_LY' | 'DA_XU_LY')}
+            >
+              <option value="CHO_XU_LY">Chờ xử lý</option>
+              <option value="DA_XU_LY">Đã xử lý</option>
+            </select>
+          </label>
+
+          <label htmlFor="report-target-type">
+            Đối tượng
+            <select
+              id="report-target-type"
+              value={targetType}
+              onChange={(e) => setTargetType(e.target.value)}
+            >
+              <option value="">Tất cả</option>
+              <option value="TIN_DANG">Tin đăng</option>
+              <option value="NGUOI_DUNG">Người dùng</option>
+            </select>
+          </label>
+
+          <label className="gov-search" htmlFor="report-search">
+            Tìm kiếm
+            <input
+              id="report-search"
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Tên, MSSV, tiêu đề hoặc danh mục"
+            />
+          </label>
+
+          <button type="button" className="button" disabled={state.loading} onClick={() => setTick((t) => t + 1)}>
+            Tải lại
+          </button>
         </div>
 
-        <div className="field">
-          <label htmlFor="report-target-type">Đối tượng</label>
-          <select
-            id="report-target-type"
-            value={targetType}
-            onChange={(e) => setTargetType(e.target.value)}
-          >
-            <option value="">Tất cả</option>
-            <option value="TIN_DANG">Tin đăng</option>
-            <option value="NGUOI_DUNG">Người dùng</option>
-          </select>
-        </div>
+        <LoadState
+          loading={state.loading}
+          error={state.error}
+          empty={!state.loading && !state.error && (!state.data || state.data.items.length === 0)}
+          emptyText={emptyText}
+          reload={() => setTick((t) => t + 1)}
+        />
 
-        <div className="field">
-          <label htmlFor="report-search">Tìm kiếm</label>
-          <input
-            id="report-search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Tên, MSSV, tiêu đề hoặc danh mục…"
-          />
-        </div>
-      </div>
-
-      <LoadState
-        loading={state.loading}
-        error={state.error}
-        empty={!state.loading && !state.error && (!state.data || state.data.items.length === 0)}
-        emptyText="Không có nhóm báo cáo nào phù hợp."
-        reload={() => setTick((t) => t + 1)}
-      />
-
-      {state.data && state.data.items.length > 0 && (
-        <>
-          <table className="data-table">
+        {state.data && state.data.items.length > 0 && (
+          <div className="gov-table-wrap">
+            <table className="gov-table">
+              <caption className="gov-sr-only">Danh sách nhóm báo cáo</caption>
               <thead>
                 <tr>
-                  <th>Đối tượng</th>
-                  <th>Danh mục vi phạm</th>
-                  <th>Số báo cáo</th>
-                  <th>Gần nhất</th>
-                  <th>Kết luận</th>
-                  <th>Thao tác</th>
+                  <th scope="col">Đối tượng</th>
+                  <th scope="col">Danh mục vi phạm</th>
+                  <th scope="col">Số báo cáo</th>
+                  <th scope="col">Gần nhất</th>
+                  <th scope="col">Kết luận</th>
+                  <th scope="col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {state.data.items.map((group) => (
                   <tr key={`${group.targetType}-${group.targetId}-${group.category}-${group.status}-${group.decisionId ?? 'pending'}`}>
-                    <td>
+                    <td data-label="Đối tượng">
                       <strong>{group.targetLabel}</strong>
-                      <div>
-                        <small>
-                          {TARGET_LABEL[group.targetType] ?? group.targetType} · {group.targetStatus}
-                        </small>
-                      </div>
+                      <span className="gov-cell-line gov-muted">
+                        {TARGET_LABEL[group.targetType] ?? group.targetType} · {group.targetStatus}
+                      </span>
                     </td>
-                    <td>{group.category}</td>
-                    <td>{group.reportCount}</td>
-                    <td>{dateTime(group.latestReportAt)}</td>
-                    <td>
+                    <td data-label="Danh mục vi phạm">{group.category}</td>
+                    <td data-label="Số báo cáo">{group.reportCount}</td>
+                    <td data-label="Gần nhất">
+                      <time dateTime={group.latestReportAt}>{dateTime(group.latestReportAt)}</time>
+                    </td>
+                    <td data-label="Kết luận">
                       {group.decision
                         ? `${CONCLUSION_LABEL[group.decision.conclusion] ?? group.decision.conclusion}${
                             group.decision.penaltyName ? ` (${group.decision.penaltyName})` : ''
                           }`
                         : 'Chờ xử lý'}
                     </td>
-                    <td>
-                      <button type="button" className="button" onClick={() => void openGroup(group)}>
-                        {group.status === 'CHO_XU_LY' ? 'Xem & xử lý' : 'Xem chi tiết'}
-                      </button>
+                    <td data-label="Thao tác">
+                      <div className="gov-row-actions">
+                        <button type="button" className="button" onClick={() => void openGroup(group)}>
+                          {group.status === 'CHO_XU_LY' ? 'Xem & xử lý' : 'Xem chi tiết'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
-          </table>
-          <Pagination
-            page={page}
-            data={state.data}
-            loading={state.loading}
-            onPage={setPage}
-            label="Phân trang nhóm báo cáo"
-          />
-        </>
-      )}
+            </table>
+          </div>
+        )}
+
+        <Pagination
+          page={page}
+          data={state.data}
+          loading={state.loading}
+          onPage={setPage}
+          label="Phân trang nhóm báo cáo"
+        />
+      </section>
 
       {selected && (
         <Dialog
@@ -330,61 +346,95 @@ export default function ReportsModerationPage() {
             </p>
           )}
           {detail && (
-            <div className="stack">
-              <p>
-                <strong>Loại:</strong> {TARGET_LABEL[detail.targetType] ?? detail.targetType} ·{' '}
-                <strong>Danh mục:</strong> {detail.category} ·{' '}
-                <strong>Trạng thái đối tượng:</strong> {detail.targetStatus}
-              </p>
+            <div className="gov-form">
+              <dl className="gov-identity">
+                <div>
+                  <dt>Loại</dt>
+                  <dd>{TARGET_LABEL[detail.targetType] ?? detail.targetType}</dd>
+                </div>
+                <div>
+                  <dt>Danh mục</dt>
+                  <dd>{detail.category}</dd>
+                </div>
+                <div>
+                  <dt>Trạng thái</dt>
+                  <dd>{detail.targetStatus}</dd>
+                </div>
+              </dl>
 
-              <h3>Danh sách báo cáo trong nhóm ({detail.reports.length})</h3>
-              <ul className="report-items">
-                {detail.reports.map((item) => (
-                  <li key={item.reportId}>
-                    <div>
-                      <strong>
-                        {item.reporterName} ({item.reporterStudentId})
-                      </strong>{' '}
-                      · <small>{dateTime(item.createdAt)}</small>
-                    </div>
-                    <p>{item.description}</p>
-                    {item.evidence.length > 0 && (
-                      <div>
-                        <small>Bằng chứng</small>
-                        {item.evidence.map((reference, index) => {
-                          const match = EVIDENCE_REF.exec(reference);
-                          return match ? <ReportEvidencePreview key={reference} kind={match[1]} id={match[2]} />
-                            : <div key={index}>{reference}</div>;
-                        })}
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <div>
+                <h3>Danh sách báo cáo trong nhóm ({detail.reports.length})</h3>
+                <div className="gov-table-wrap">
+                  <table className="gov-table">
+                    <caption className="gov-sr-only">Báo cáo thuộc nhóm đang xử lý</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Người báo cáo</th>
+                        <th scope="col">Thời điểm</th>
+                        <th scope="col">Nội dung</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detail.reports.map((item) => (
+                        <tr key={item.reportId}>
+                          <td data-label="Người báo cáo">
+                            <strong>{item.reporterName}</strong>
+                            <span className="gov-cell-line gov-muted">{item.reporterStudentId}</span>
+                          </td>
+                          <td data-label="Thời điểm">
+                            <time dateTime={item.createdAt}>{dateTime(item.createdAt)}</time>
+                          </td>
+                          <td data-label="Nội dung">
+                            <span className="gov-description">{item.description}</span>
+                            {item.evidence.length > 0 && (
+                              <div className="gov-evidence">
+                                <span className="gov-cell-line gov-muted">Bằng chứng</span>
+                                {item.evidence.map((reference, index) => {
+                                  const match = EVIDENCE_REF.exec(reference);
+                                  return match
+                                    ? <ReportEvidencePreview key={reference} kind={match[1]} id={match[2]} />
+                                    : <div key={index}>{reference}</div>;
+                                })}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
               {detail.decision ? (
-                <section className="decision-summary">
+                <section className="gov-card" aria-label="Quyết định đã ghi nhận">
                   <h3>Quyết định đã ghi nhận</h3>
-                  <p>
-                    <strong>Kết luận:</strong>{' '}
-                    {CONCLUSION_LABEL[detail.decision.conclusion] ?? detail.decision.conclusion}
-                  </p>
-                  {detail.decision.penaltyName && (
-                    <p>
-                      <strong>Mức phạt:</strong> {detail.decision.penaltyName} (-
-                      {detail.decision.penaltyPoints} điểm)
-                    </p>
-                  )}
-                  <p>
-                    <strong>Căn cứ:</strong> {detail.decision.basis}
-                  </p>
-                  <p>
-                    <strong>Người xử lý:</strong> {detail.decision.moderatorName} ·{' '}
-                    {dateTime(detail.decision.decidedAt)}
-                  </p>
+                  <dl className="gov-identity">
+                    <div>
+                      <dt>Kết luận</dt>
+                      <dd>{CONCLUSION_LABEL[detail.decision.conclusion] ?? detail.decision.conclusion}</dd>
+                    </div>
+                    {detail.decision.penaltyName && (
+                      <div>
+                        <dt>Mức phạt</dt>
+                        <dd>
+                          {detail.decision.penaltyName} (-{detail.decision.penaltyPoints} điểm)
+                        </dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt>Căn cứ</dt>
+                      <dd>{detail.decision.basis}</dd>
+                    </div>
+                    <div>
+                      <dt>Người xử lý</dt>
+                      <dd>
+                        {detail.decision.moderatorName} · {dateTime(detail.decision.decidedAt)}
+                      </dd>
+                    </div>
+                  </dl>
                 </section>
               ) : (
-                <form className="stack" onSubmit={(e) => void handleResolve(e)}>
+                <form className="gov-form" onSubmit={(e) => void handleResolve(e)}>
                   <h3>Ra quyết định xử lý nhóm</h3>
                   {submitError && (
                     <p className="notice notice-error" role="alert">
@@ -392,8 +442,8 @@ export default function ReportsModerationPage() {
                     </p>
                   )}
 
-                  <div className="field">
-                    <label htmlFor="resolve-conclusion">Kết luận</label>
+                  <label htmlFor="resolve-conclusion">
+                    Kết luận <span className="gov-required">Bắt buộc</span>
                     <select
                       id="resolve-conclusion"
                       value={conclusion}
@@ -408,11 +458,11 @@ export default function ReportsModerationPage() {
                       <option value="KHONG_HOP_LE">Không hợp lệ</option>
                       <option value="TRUNG">Trùng</option>
                     </select>
-                  </div>
+                  </label>
 
                   {conclusion === 'VI_PHAM' && (
-                    <div className="field">
-                      <label htmlFor="resolve-penalty">Mức phạt</label>
+                    <label htmlFor="resolve-penalty">
+                      Mức phạt <span className="gov-required">Bắt buộc</span>
                       <select
                         id="resolve-penalty"
                         value={penaltyId}
@@ -425,12 +475,15 @@ export default function ReportsModerationPage() {
                           </option>
                         ))}
                       </select>
-                    </div>
+                      <span className="gov-field-help">
+                        Chọn đúng mức phạt đã được Quản trị viên cấp cao phê duyệt.
+                      </span>
+                    </label>
                   )}
 
                   {conclusion === 'TRUNG' && (
-                    <div className="field">
-                      <label htmlFor="resolve-original">Quyết định gốc</label>
+                    <label htmlFor="resolve-original">
+                      Quyết định gốc <span className="gov-required">Bắt buộc</span>
                       <select
                         id="resolve-original"
                         value={originalDecisionId}
@@ -447,13 +500,16 @@ export default function ReportsModerationPage() {
                           ))
                         )}
                       </select>
-                    </div>
+                    </label>
                   )}
 
-                  <div className="field">
-                    <label htmlFor="resolve-basis">
-                      Căn cứ xử lý{conclusion === 'TRUNG' ? ' (tùy chọn)' : ''}
-                    </label>
+                  <label htmlFor="resolve-basis">
+                    Căn cứ xử lý
+                    {conclusion === 'TRUNG' ? (
+                      <span className="gov-required">Tùy chọn</span>
+                    ) : (
+                      <span className="gov-required">Bắt buộc</span>
+                    )}
                     <textarea
                       id="resolve-basis"
                       rows={3}
@@ -463,9 +519,9 @@ export default function ReportsModerationPage() {
                       required={conclusion !== 'TRUNG'}
                       placeholder="Nhập căn cứ / lý do xử lý…"
                     />
-                  </div>
+                  </label>
 
-                  <div className="actions">
+                  <div className="gov-dialog-actions">
                     <button type="button" className="button" onClick={closeDialog} disabled={submitting}>
                       Đóng
                     </button>

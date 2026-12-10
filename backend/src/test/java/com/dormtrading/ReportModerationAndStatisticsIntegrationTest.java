@@ -27,6 +27,7 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
     private final List<UUID> reports = new ArrayList<>();
     private final List<UUID> decisions = new ArrayList<>();
     private final List<String> penalties = new ArrayList<>();
+    private final List<String> searchCodes = new ArrayList<>();
 
     private String modToken;
     private String seniorToken;
@@ -67,6 +68,9 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
         }
         for (UUID lst : listings) db.update("DELETE FROM tin_dangs WHERE ma_tin = ?", lst);
         for (String p : penalties) db.update("DELETE FROM thang_phats WHERE ma_thang_phat = ?", p);
+        for (String code : searchCodes) {
+            db.update("DELETE FROM lich_su_tim_kiem WHERE lower(ma_mon_hoc) = ?", code);
+        }
         for (UUID u : users) {
             db.update("DELETE FROM lich_su_diem_uy_tin WHERE user_id = ?", u);
             db.update("DELETE FROM auth_refresh WHERE session_id IN (SELECT id FROM auth_session WHERE user_id = ?)", u);
@@ -335,6 +339,103 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
                 .isGreaterThanOrEqualTo(1L);
         assertThat(rows).doesNotContainKey(pendingId.toString());
         assertThat(rows.values()).allMatch(row -> !"CHO_KICH_HOAT".equals(row.get("accountStatus")));
+
+        // UC-15/UC-16: tài khoản đã xoá mềm (VO_HIEU_HOA) không còn là đối tượng theo dõi uy tín.
+        // Điểm 0 để nếu bị tính, tài khoản này sẽ đứng đầu bảng (ORDER BY diem_uy_tin ASC) và test bắt được.
+        UUID deletedId = createUser("deleted.p306." + suffix + "@gm.uit.edu.vn", "2358" + suffix.substring(0, 4),
+                "Tai khoan da xoa P306", 0, encoder.encode(PASSWORD), "VO_HIEU_HOA");
+        assertThat(lowReputationRows(100, 0)).doesNotContainKey(deletedId.toString());
+    }
+
+    @Test
+    void topSubjectsCountsCourseCodeSearchesFromPublicDiscovery() {
+        // FR-15: lượt tìm kiếm lấy từ log của GET /api/v1/listings khi có lọc mã môn.
+        String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+        String searchedCode = "SRCH" + suffix;
+        searchCodes.add(searchedCode.toLowerCase(Locale.ROOT));
+
+        createListing(sellerId, "Tin duoc tim " + searchedCode, searchedCode, "Mon duoc tim " + searchedCode,
+                8000, "BAN_LE");
+
+        // Ba lượt lọc theo mã môn (mã gửi lên khác hoa/thường để kiểm tra chuẩn hóa) + một lượt không lọc.
+        for (int i = 0; i < 3; i++) {
+            given().queryParam("courseCode", i == 0 ? searchedCode : searchedCode.toLowerCase(Locale.ROOT))
+                    .when().get("/api/v1/listings")
+                    .then().statusCode(200);
+        }
+        given().when().get("/api/v1/listings").then().statusCode(200);
+
+        Map<String, Object> row = given().auth().oauth2(seniorToken)
+                .queryParam("limit", 50)
+                .when().get("/api/v1/admin/senior/statistics/top-subjects")
+                .then().statusCode(200)
+                .body("searchTrackingActive", equalTo(true))
+                .extract().jsonPath().getList("items", Map.class).stream()
+                .filter(it -> searchedCode.equalsIgnoreCase(String.valueOf(it.get("subjectCode"))))
+                .findFirst().orElseThrow();
+        assertThat(((Number) row.get("searchCount")).longValue()).isEqualTo(3L);
+        // Lượt tìm kiếm phải gắn vào đúng dòng của môn đang bán, không sinh dòng trùng chỉ có searchCount.
+        assertThat(((Number) row.get("activeListingCount")).longValue()).isEqualTo(1L);
+        assertThat(given().auth().oauth2(seniorToken)
+                .queryParam("limit", 50)
+                .when().get("/api/v1/admin/senior/statistics/top-subjects")
+                .then().statusCode(200)
+                .extract().jsonPath().getList("items.subjectCode", String.class).stream()
+                .filter(code -> searchedCode.equalsIgnoreCase(code))
+                .count()).isEqualTo(1L);
+    }
+
+    @Test
+    void topSubjectsKeepsSubjectlessListingsSeparatePerName() {
+        // Tin không mã nhưng khác tên môn phải là hai dòng riêng, không gộp thành một dòng 'KHONG_MA'.
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        String nameA = "Mon khong ma A " + suffix;
+        String nameB = "Mon khong ma B " + suffix;
+        createListing(sellerId, "Tin khong ma A " + suffix, null, nameA, 7000, "BAN_LE");
+        createListing(sellerId, "Tin khong ma B " + suffix, null, nameB, 7000, "BAN_LE");
+
+        List<String> names = topSubjectItems().stream()
+                .filter(it -> "KHONG_MA".equals(it.get("subjectCode")))
+                .map(it -> String.valueOf(it.get("subjectName")))
+                .toList();
+        assertThat(names).contains(nameA, nameB);
+    }
+
+    @Test
+    void topSubjectsMergesCourseCodeCaseInsensitivelyWithoutDoublingSearches() {
+        // 'IT001' và 'it001' phải về một dòng, nếu không searchCount bị nhân đôi.
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        String upperCode = "CASE" + suffix.toUpperCase(Locale.ROOT);
+        String lowerCode = upperCode.toLowerCase(Locale.ROOT);
+        searchCodes.add(lowerCode);
+
+        createListing(sellerId, "Tin chu hoa " + suffix, upperCode, "Mon chu hoa " + suffix, 9000, "BAN_LE");
+        createListing(sellerId, "Tin chu thuong " + suffix, lowerCode, "Mon chu hoa " + suffix, 9000, "BAN_LE");
+
+        given().queryParam("courseCode", upperCode).when().get("/api/v1/listings").then().statusCode(200);
+        given().queryParam("courseCode", lowerCode).when().get("/api/v1/listings").then().statusCode(200);
+
+        List<Map<String, Object>> rows = topSubjectItems().stream()
+                .filter(it -> lowerCode.equalsIgnoreCase(String.valueOf(it.get("subjectCode"))))
+                .toList();
+        assertThat(rows).hasSize(1);
+        assertThat(((Number) rows.get(0).get("activeListingCount")).longValue()).isEqualTo(2L);
+        assertThat(((Number) rows.get(0).get("searchCount")).longValue()).isEqualTo(2L);
+    }
+
+    /** Yêu cầu limit=50 để không bị các dòng do test khác để lại trong container dùng chung đẩy ra ngoài. */
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> topSubjectItems() {
+        List<Map> raw = given().auth().oauth2(seniorToken)
+                .queryParam("limit", 50)
+                .when().get("/api/v1/admin/senior/statistics/top-subjects")
+                .then().statusCode(200)
+                .extract().jsonPath().getList("items", Map.class);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map row : raw) {
+            items.add((Map<String, Object>) row);
+        }
+        return items;
     }
 
     @Test
