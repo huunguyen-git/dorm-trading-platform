@@ -1,8 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { NavigationContainer, type NavigationState } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  useNavigationContainerRef,
+  type NavigationState,
+} from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import type { RootStack } from '../navigation';
+import { useSession } from '../auth/session';
+import {
+  configureForegroundPushHandler,
+  resolveNotificationTarget,
+} from '../notifications/pushService';
+import { useNotificationsHub } from '../notifications/store';
+import NotificationsScreen from '../screens/NotificationsScreen';
 import ListingsScreen from '../screens/ListingsScreen';
 import AuthFlowScreen from '../screens/AuthFlowScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -46,10 +59,75 @@ function getActiveRouteName(state: NavigationState | undefined): string {
 
 export default function AppNavigator() {
   const [activeRoute, setActiveRoute] = useState<string>('Listings');
+  const navigationRef = useNavigationContainerRef<RootStack>();
+  const token = useSession((s) => s.token);
+  const user = useSession((s) => s.user);
+  const isActiveMember =
+    Boolean(token) &&
+    Boolean(user?.roles.includes('MEMBER')) &&
+    user?.accountStatus !== 'KHOA_VINH_VIEN';
   const hasTerracottaHeader = TERRACOTTA_HEADER_ROUTES.has(activeRoute);
+
+  useEffect(() => {
+    configureForegroundPushHandler();
+  }, []);
+
+  useEffect(() => {
+    if (!isActiveMember) return;
+    void useNotificationsHub.getState().ensurePushRegistered();
+    void useNotificationsHub.getState().refreshSummary({ triggerPushForNew: false });
+
+    const interval = setInterval(() => {
+      void useNotificationsHub.getState().refreshSummary({ triggerPushForNew: true });
+    }, 25000);
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void useNotificationsHub.getState().refreshSummary({ triggerPushForNew: true });
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      appStateSub.remove();
+    };
+  }, [isActiveMember, user?.id]);
+
+  useEffect(() => {
+    const navigateFromData = (data: Record<string, unknown> | undefined) => {
+      if (!navigationRef.isReady()) return;
+      const target = resolveNotificationTarget(data);
+      if (target.screen === 'TransactionDetail' && typeof target.params?.orderId === 'string') {
+        navigationRef.navigate('TransactionDetail', { id: target.params.orderId });
+      } else if (target.screen === 'OrderDetail' && typeof target.params?.orderId === 'string') {
+        navigationRef.navigate('OrderDetail', { id: target.params.orderId });
+      } else if (target.screen === 'Listing' && typeof target.params?.listingId === 'string') {
+        navigationRef.navigate('Listing', { id: target.params.listingId });
+      } else if (target.screen === 'Chat' && typeof target.params?.conversationId === 'string') {
+        navigationRef.navigate('Chat', { conversationId: target.params.conversationId });
+      } else {
+        navigationRef.navigate('Notifications');
+      }
+    };
+
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      navigateFromData(response.notification.request.content.data as Record<string, unknown>);
+    });
+
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (response) {
+        navigateFromData(response.notification.request.content.data as Record<string, unknown>);
+      }
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, [navigationRef]);
 
   return (
     <NavigationContainer
+      ref={navigationRef}
       onStateChange={(state) => {
         setActiveRoute(getActiveRouteName(state));
       }}
@@ -164,6 +242,11 @@ export default function AppNavigator() {
           name="OrderDetail"
           component={OrderDetailScreen}
           options={{ title: 'Chi tiết giao dịch' }}
+        />
+        <Stack.Screen
+          name="Notifications"
+          component={NotificationsScreen}
+          options={{ title: 'Thông báo', headerShown: false }}
         />
         <Stack.Screen
           name="Conversations"
