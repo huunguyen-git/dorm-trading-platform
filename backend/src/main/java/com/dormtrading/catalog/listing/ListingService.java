@@ -198,7 +198,7 @@ public class ListingService {
         boolean isPublish = ACTION_PUBLISH.equals(action);
 
         List<String> resolvedImages = req.images();
-        if ((resolvedImages == null || resolvedImages.isEmpty()) && req.itemIds() != null && !req.itemIds().isEmpty()) {
+        if (resolvedImages == null && req.itemIds() != null && !req.itemIds().isEmpty()) {
             resolvedImages = loadDefaultImagesFromInventoryItems(sellerId, req.itemIds());
         }
 
