@@ -20,11 +20,29 @@
           "cameraPermission": "Ứng dụng cần quyền truy cập camera để chụp ảnh sản phẩm cho tin đăng."
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "color": "#B54128"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "UniPass sử dụng vị trí hiện tại để gợi ý khu vực Làng Đại học gần bạn và định vị điểm hẹn giao nhận trên bản đồ."
+        }
+      ],
       "./plugins/withCleartextTraffic"
     ],
     "ios": { "supportsTablet": true },
     "android": {
       "package": "com.dormtrading.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F5F4EF"
