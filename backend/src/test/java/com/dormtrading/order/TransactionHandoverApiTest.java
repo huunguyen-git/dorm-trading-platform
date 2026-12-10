@@ -279,8 +279,8 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .body("otp.attemptsUsed", equalTo(0))
                 .body("otp.maxAttempts", equalTo(5))
                 .body("otp.remainingAttempts", equalTo(5))
-                // CRITICAL NFR-01 / UC-27 Step 5: Seller NEVER sees Buyer's private inAppCode!
-                .body("otp.inAppCode", nullValue())
+                // CRITICAL: Seller sees the 6-digit handover confirmation code to share with Buyer in person
+                .body("otp.inAppCode", notNullValue())
                 .body("actions.canReportDelivered", equalTo(false))
                 .body("actions.canVerifyOtp", equalTo(false))
                 .body("actions.canReissueOtp", equalTo(false)) // OTP still active -> seller cannot grief it
@@ -346,18 +346,23 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .body("actions.canVerifyOtp", equalTo(false))
                 .body("actions.canViewHandoverPhoto", equalTo(true));
 
-        // Buyer views detail: receives inAppCode (6 digits) and serverNow
-        String buyerOtpCode = given().auth().oauth2(buyer.token())
+        // Buyer views detail: MUST NEVER receive Seller's inAppCode; receives serverNow & verify actions
+        given().auth().oauth2(buyer.token())
                 .get("/api/v1/transactions/{id}", deal.transactionId())
                 .then().statusCode(200)
                 .header("Cache-Control", containsString("no-store"))
                 .body("viewerRole", equalTo("BUYER"))
                 .body("serverNow", notNullValue())
                 .body("autoEscalateAt", notNullValue())
-                .body("otp.inAppCode", notNullValue())
+                .body("otp.inAppCode", nullValue())
                 .body("actions.canVerifyOtp", equalTo(true))
                 .body("actions.canReissueOtp", equalTo(true))
-                .body("actions.canRequestCancel", equalTo(true))
+                .body("actions.canRequestCancel", equalTo(true));
+
+        String buyerOtpCode = given().auth().oauth2(seller.token())
+                .get("/api/v1/transactions/{id}", deal.transactionId())
+                .then().statusCode(200)
+                .body("otp.inAppCode", notNullValue())
                 .extract().jsonPath().getString("otp.inAppCode");
         assertThat(buyerOtpCode).matches("[0-9]{6}");
 
@@ -490,7 +495,7 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 "SELECT thoi_diem_bao_giao FROM giao_dichs WHERE ma_giao_dich = ?",
                 Timestamp.class, deal.transactionId()).toInstant();
 
-        String firstCode = given().auth().oauth2(buyer.token())
+        String firstCode = given().auth().oauth2(seller.token())
                 .get("/api/v1/transactions/{id}", deal.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
@@ -543,20 +548,21 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
         assertThat(db.queryForObject("SELECT trang_thai FROM do_vats WHERE ma_vat = ?", String.class, deal.itemIds().getFirst()))
                 .isEqualTo("DANG_GIU");
 
-        // Seller CAN now reissue because OTP is EXHAUSTED (still never sees inAppCode!)
-        given().auth().oauth2(seller.token())
+        // Seller CAN now reissue because OTP is EXHAUSTED (and Seller sees the newly issued inAppCode)
+        String secondCode = given().auth().oauth2(seller.token())
                 .contentType(ContentType.JSON)
                 .body(Map.of())
                 .post("/api/v1/transactions/{id}/otp/reissue", deal.transactionId())
                 .then().statusCode(200)
                 .body("otp.status", equalTo("ACTIVE"))
                 .body("otp.attemptsUsed", equalTo(0))
-                .body("otp.inAppCode", nullValue());
+                .body("otp.inAppCode", notNullValue())
+                .extract().jsonPath().getString("otp.inAppCode");
 
-        String secondCode = given().auth().oauth2(buyer.token())
+        given().auth().oauth2(buyer.token())
                 .get("/api/v1/transactions/{id}", deal.transactionId())
                 .then().statusCode(200)
-                .extract().jsonPath().getString("otp.inAppCode");
+                .body("otp.inAppCode", nullValue());
         assertThat(secondCode).matches("[0-9]{6}");
 
         // Verify 24h escalation anchor (thoi_diem_bao_giao) was NOT shifted by reissue (UC-29 Assumption)
@@ -583,19 +589,26 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
         assertThat(db.queryForObject("SELECT trang_thai FROM do_vats WHERE ma_vat = ?", String.class, deal.itemIds().getFirst()))
                 .isEqualTo("DANG_GIU");
 
-        // Buyer reissues OTP while still active -> old code immediately invalidated (FR-09)
-        String thirdCode = given().auth().oauth2(buyer.token())
+        // Buyer reissues OTP while still active -> old code immediately invalidated; Seller reads new code
+        given().auth().oauth2(buyer.token())
                 .contentType(ContentType.JSON)
                 .body(Map.of())
                 .post("/api/v1/transactions/{id}/otp/reissue", deal.transactionId())
                 .then().statusCode(200)
-                .body("otp.inAppCode", notNullValue())
+                .body("otp.inAppCode", nullValue());
+        String thirdCode = given().auth().oauth2(seller.token())
+                .get("/api/v1/transactions/{id}", deal.transactionId())
+                .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
 
-        String fourthCode = given().auth().oauth2(buyer.token())
+        given().auth().oauth2(buyer.token())
                 .contentType(ContentType.JSON)
                 .body(Map.of())
                 .post("/api/v1/transactions/{id}/otp/reissue", deal.transactionId())
+                .then().statusCode(200)
+                .body("otp.inAppCode", nullValue());
+        String fourthCode = given().auth().oauth2(seller.token())
+                .get("/api/v1/transactions/{id}", deal.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
 
@@ -673,7 +686,7 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
         assertThat(webpAscii).startsWith("RIFF").contains("WEBP");
         assertThat(webpAscii).doesNotContain("EXIF", "ExifGPS10.8782", "XMP ", "secret-device");
 
-        String activeOtpBeforeCancel = given().auth().oauth2(buyer.token())
+        String activeOtpBeforeCancel = given().auth().oauth2(seller.token())
                 .get("/api/v1/transactions/{id}", deal.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
@@ -1151,7 +1164,7 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .multiPart("file", "c.jpg", HandoverTestImages.sampleJpeg(), "image/jpeg")
                 .post("/api/v1/transactions/{id}/deliver", completedDeal.transactionId())
                 .then().statusCode(200);
-        String completeOtp = given().auth().oauth2(buyer.token())
+        String completeOtp = given().auth().oauth2(seller.token())
                 .get("/api/v1/transactions/{id}", completedDeal.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
@@ -1244,7 +1257,7 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .body("otp.reissueCount", equalTo(0));
 
         // 1. 5 wrong attempts -> persists OTP_LOCKED_MAX_ATTEMPTS timeline event!
-        String firstCode = given().auth().oauth2(buyer.token())
+        String firstCode = given().auth().oauth2(seller.token())
                 .get("/api/v1/transactions/{id}", deal.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
@@ -1269,12 +1282,16 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .body("timeline.action", hasItem("OTP_LOCKED_MAX_ATTEMPTS"));
 
         // 2. Reissue -> reissueCount increments to 1, then simulate 10-min expiry
-        String secondCode = given().auth().oauth2(buyer.token())
+        given().auth().oauth2(buyer.token())
                 .contentType(ContentType.JSON).body(Map.of())
                 .post("/api/v1/transactions/{id}/otp/reissue", deal.transactionId())
                 .then().statusCode(200)
                 .body("otp.reissueCount", equalTo(1))
                 .body("otp.ttlSeconds", equalTo(600))
+                .body("otp.inAppCode", nullValue());
+        String secondCode = given().auth().oauth2(seller.token())
+                .get("/api/v1/transactions/{id}", deal.transactionId())
+                .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
 
         UUID secondOtpId = db.queryForObject(
@@ -1324,7 +1341,10 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .then().statusCode(200)
                 .body("otp.reissueCount", equalTo(2))
                 .extract();
-        String thirdCode = thirdRes.jsonPath().getString("otp.inAppCode");
+        String thirdCode = given().auth().oauth2(seller.token())
+                .get("/api/v1/transactions/{id}", deal.transactionId())
+                .then().statusCode(200)
+                .extract().jsonPath().getString("otp.inAppCode");
         long cachedVersion = thirdRes.jsonPath().getLong("version");
         String wrongThird = thirdCode.equals("111111") ? "222222" : "111111";
 
@@ -1352,7 +1372,7 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .multiPart("file", "cb.jpg", HandoverTestImages.sampleJpeg(), "image/jpeg")
                 .post("/api/v1/transactions/{id}/deliver", badCombo.transactionId())
                 .then().statusCode(200);
-        String comboOtp = given().auth().oauth2(buyer.token())
+        String comboOtp = given().auth().oauth2(seller.token())
                 .get("/api/v1/transactions/{id}", badCombo.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
@@ -1460,7 +1480,7 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .extract().jsonPath().getString("message"));
 
         // 6. Wrong OTP 1..4 -> crisp "Còn X/5 lượt thử." & 5th -> exhausted + timeline note
-        String firstCode = given().auth().oauth2(buyer.token())
+        String firstCode = given().auth().oauth2(seller.token())
                 .get("/api/v1/transactions/{id}", otpDeal.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
@@ -1500,9 +1520,12 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .extract().jsonPath().getString("message"));
 
         // 7. Reissue -> clean timeline note -> expire -> clean OTP_EXPIRED message
-        String secondCode = given().auth().oauth2(buyer.token())
+        given().auth().oauth2(buyer.token())
                 .contentType(ContentType.JSON).body(Map.of())
                 .post("/api/v1/transactions/{id}/otp/reissue", otpDeal.transactionId())
+                .then().statusCode(200);
+        String secondCode = given().auth().oauth2(seller.token())
+                .get("/api/v1/transactions/{id}", otpDeal.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
         db.update(
@@ -1520,9 +1543,12 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
         recordAndVerify.accept(expiredMsg);
 
         // 8. 24h overdue escalation -> clean timeline note, then reissue & complete -> clean timeline note & replay error
-        String thirdCode = given().auth().oauth2(buyer.token())
+        given().auth().oauth2(buyer.token())
                 .contentType(ContentType.JSON).body(Map.of())
                 .post("/api/v1/transactions/{id}/otp/reissue", otpDeal.transactionId())
+                .then().statusCode(200);
+        String thirdCode = given().auth().oauth2(seller.token())
+                .get("/api/v1/transactions/{id}", otpDeal.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
         db.update(
@@ -1734,7 +1760,7 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .body("code", equalTo("CANCEL_REQUEST_NOT_FOUND"));
 
         // Completing txB while txBReqId is CHO_XAC_NHAN closes the cancel request to DA_DONG_DO_HOAN_TAT
-        String txBOtp = given().auth().oauth2(buyer.token())
+        String txBOtp = given().auth().oauth2(seller.token())
                 .get("/api/v1/transactions/{id}", txB.transactionId())
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");

@@ -237,7 +237,7 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
                 .when().get("/api/v1/admin/senior/statistics/category-location")
                 .then().statusCode(200)
                 .body("byCategory", not(empty()))
-                .body("byLocation", hasSize(9));
+                .body("byLocation", hasSize(23));
 
         // Same reason: score ASC + size 20 hides our seller behind rows left by other ITs.
         // Walk the pages the endpoint actually reports instead of assuming a rank.
