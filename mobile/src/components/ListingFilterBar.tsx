@@ -12,6 +12,7 @@ import {
   type ListingCategory,
   type ListingSortOption,
   type LocationZone,
+  type LocationZoneGroup,
 } from '../listings/types';
 import { component, primitive, semantic } from '../theme';
 import {
@@ -73,6 +74,11 @@ const QUICK_PRICE_RANGES: Array<{ label: string; min: string; max: string }> = [
 
 const QUICK_COURSE_PRESETS = ['SE100', 'IT003', 'MA006'];
 const QUICK_RADIUS_PRESETS = ['1', '2', '5'];
+const FILTER_ZONE_GROUP_TITLES: Array<{ group: LocationZoneGroup; title: string }> = [
+  { group: 'KTX', title: 'Ký túc xá' },
+  { group: 'TRUONG', title: 'Trường thành viên' },
+  { group: 'LAN_CAN', title: 'Khu vực lân cận' },
+];
 
 interface ActiveFilterChip {
   key: string;
@@ -253,6 +259,16 @@ export function ListingFilterBar({
     () => locations.find((zone) => zone.code === locationCode) ?? null,
     [locations, locationCode],
   );
+  const hasCustomCoords = !selectedZone && typeof filters.lat === 'number' && typeof filters.lng === 'number';
+  const hasLocationOrigin = Boolean(selectedZone || hasCustomCoords);
+  const groupedFilterLocations = useMemo(
+    () =>
+      FILTER_ZONE_GROUP_TITLES.map((entry) => ({
+        ...entry,
+        zones: locations.filter((z) => z.group === entry.group),
+      })).filter((entry) => entry.zones.length > 0),
+    [locations],
+  );
 
   const activeFilterCount = useMemo(() => countActiveDiscoveryFilters(filters), [filters]);
   const hasOriginZone = Boolean(
@@ -396,15 +412,15 @@ export function ListingFilterBar({
         setValidationError('Bán kính tìm kiếm phải lớn hơn 0 km.');
         return;
       }
-      if (!selectedZone) {
-        setValidationError('Hãy chọn một khu vực ĐHQG-HCM trước khi lọc theo bán kính.');
+      if (!hasLocationOrigin) {
+        setValidationError('Hãy chọn một khu vực ĐHQG-HCM hoặc vị trí hiện tại trước khi lọc theo bán kính.');
         return;
       }
       parsedRadius = normalized;
     }
 
     const effectiveSort: ListingSortOption =
-      sort === 'distance_asc' && !selectedZone ? 'newest' : sort;
+      sort === 'distance_asc' && !hasLocationOrigin ? 'newest' : sort;
 
     const nextFilters: DiscoverySearchFilters = {
       ...filters,
@@ -415,8 +431,8 @@ export function ListingFilterBar({
       freeOnly: freeOnly || undefined,
       type: listingType,
       locationCode: selectedZone?.code,
-      lat: selectedZone?.latitude,
-      lng: selectedZone?.longitude,
+      lat: selectedZone ? selectedZone.latitude : hasCustomCoords ? filters.lat : undefined,
+      lng: selectedZone ? selectedZone.longitude : hasCustomCoords ? filters.lng : undefined,
       radiusKm: parsedRadius,
       sort: effectiveSort,
       page: 0,
@@ -1053,7 +1069,7 @@ export function ListingFilterBar({
 
         {/* Campus Zone & Open Radius */}
         <View style={styles.sheetSection}>
-          <Text style={styles.sectionLabel}>Khu vực ĐHQG-HCM</Text>
+          <Text style={styles.sectionLabel}>Khu vực Làng Đại học</Text>
           <View style={styles.zoneWrap}>
             <Pressable
               testID="filter-location-all"
@@ -1070,29 +1086,36 @@ export function ListingFilterBar({
                 Tất cả khu vực
               </Text>
             </Pressable>
-
-            {locations.map((zone) => {
-              const selected = locationCode === zone.code;
-              return (
-                <Pressable
-                  key={zone.code}
-                  testID={`filter-location-${zone.code}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => handleSelectZone(zone)}
-                  style={({ pressed }) => [
-                    styles.zoneChip,
-                    selected && styles.zoneChipActive,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={[styles.zoneChipText, selected && styles.zoneChipTextActive]}>
-                    {zone.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
           </View>
+
+          {groupedFilterLocations.map((group) => (
+            <View key={group.group} style={styles.zoneGroupBlock}>
+              <Text style={styles.zoneGroupHeading}>{group.title}</Text>
+              <View style={styles.zoneWrap}>
+                {group.zones.map((zone) => {
+                  const selected = locationCode === zone.code;
+                  return (
+                    <Pressable
+                      key={zone.code}
+                      testID={`filter-location-${zone.code}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => handleSelectZone(zone)}
+                      style={({ pressed }) => [
+                        styles.zoneChip,
+                        selected && styles.zoneChipActive,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={[styles.zoneChipText, selected && styles.zoneChipTextActive]}>
+                        {zone.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ))}
 
           <FormField
             testID="filter-radius-km"
@@ -1102,16 +1125,18 @@ export function ListingFilterBar({
             placeholder={
               selectedZone
                 ? `Từ ${selectedZone.name} (nhập số km bất kỳ)`
-                : 'Chọn khu vực trước để nhập bán kính'
+                : hasCustomCoords
+                  ? 'Từ vị trí hiện tại của bạn (nhập số km)'
+                  : 'Chọn khu vực trước để nhập bán kính'
             }
             keyboardType="decimal-pad"
-            editable={Boolean(selectedZone)}
+            editable={hasLocationOrigin}
             value={radiusText}
             onChangeText={setRadiusText}
             containerStyle={styles.radiusField}
           />
 
-          {selectedZone ? (
+          {hasLocationOrigin ? (
             <View style={styles.presetRow}>
               {QUICK_RADIUS_PRESETS.map((km) => {
                 const selected = radiusText.trim() === km;
@@ -1140,7 +1165,7 @@ export function ListingFilterBar({
           <Text style={styles.sectionLabel}>Sắp xếp</Text>
           <View style={styles.sortList}>
             {SORT_OPTIONS.map((option, index) => {
-              const disabled = Boolean(option.requiresLocation && !selectedZone);
+              const disabled = Boolean(option.requiresLocation && !hasLocationOrigin);
               const selected = sort === option.value && !disabled;
               return (
                 <View key={option.value}>
@@ -1522,6 +1547,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: primitive.space[2],
+  },
+  zoneGroupBlock: {
+    gap: primitive.space[1.5],
+  },
+  zoneGroupHeading: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontWeight: primitive.fontWeight.bold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
   },
   zoneChip: {
     minHeight: 36,

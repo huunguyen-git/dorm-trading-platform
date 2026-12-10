@@ -39,6 +39,7 @@ import {
 } from '../listings/types';
 import { ListingCard, type ListingCardVariant } from '../components/ListingCard';
 import { ListingFilterBar } from '../components/ListingFilterBar';
+import { GoogleMapCard } from '../components/GoogleMapCard';
 import { RestrictedAccountNotice } from '../components/RestrictedAccountNotice';
 import {
   BottomNavBar,
@@ -47,10 +48,13 @@ import {
   HairlineDivider,
   Icon,
   InlineBanner,
+  NotificationBadge,
   type AppIconName,
   type BottomNavTab,
   type FilterLoosenSuggestion,
 } from '../components/ui';
+import { fetchCurrentLocation, type CurrentCoordinates } from '../location/locationService';
+import { useNotificationsHub } from '../notifications/store';
 import { component, primitive, semantic } from '../theme';
 
 const defaultLegacyLoad = useListings.getState().load;
@@ -111,18 +115,35 @@ const ZONE_GROUP_TITLES: Record<LocationZoneGroup, string> = {
 
 const ZONE_GROUP_ORDER: LocationZoneGroup[] = ['KTX', 'TRUONG', 'LAN_CAN'];
 
+const SHORT_ZONE_LABELS: Record<string, string> = {
+  KTX_KHU_A: 'KTX Khu A',
+  KTX_KHU_B: 'KTX Khu B',
+  UIT: 'ĐH CNTT (UIT)',
+  BACH_KHOA_CS2: 'Bách Khoa CS2',
+  KHTN: 'ĐH KHTN',
+  KHXH_NV: 'ĐH KHXH & NV',
+  UEL: 'ĐH KT-Luật',
+  IU: 'ĐH Quốc tế',
+  NVH_SV: 'NVH Sinh viên',
+  CHO_DEM_LANG_DH: 'Chợ đêm Làng ĐH',
+  HO_DA_LANG_DH: 'Hồ Đá',
+  BCONS_SUOI_TIEN: 'Bcons Suối Tiên',
+  BCONS_MIEN_DONG: 'Bcons Miền Đông',
+  BCONS_PLAZA: 'Bcons Plaza',
+  BCONS_CITY: 'Bcons City',
+  BCONS_GREEN_VIEW: 'Bcons Green View',
+  NEW_GALAXY: 'New Galaxy',
+  HONAS_RESIDENCE: 'Honas Residence',
+  GA_METRO_DHQG: 'Ga Metro ĐHQG',
+  BX_MIEN_DONG_MOI: 'BX Miền Đông mới',
+  GO_DI_AN: 'GO! Dĩ An',
+  KHU_TRO_DONG_HOA: 'Trọ Đông Hòa',
+  KHU_TRO_LINH_TRUNG: 'Trọ Linh Trung',
+};
+
 function shortZoneLabel(zone: LocationZone | null): string {
   if (!zone) return 'Toàn ĐHQG-HCM';
-  if (zone.code === 'KTX_KHU_A') return 'KTX Khu A';
-  if (zone.code === 'KTX_KHU_B') return 'KTX Khu B';
-  if (zone.code === 'UIT') return 'ĐH CNTT (UIT)';
-  if (zone.code === 'BACH_KHOA_CS2') return 'Bách Khoa CS2';
-  if (zone.code === 'KHTN') return 'ĐH KHTN';
-  if (zone.code === 'KHXH_NV') return 'ĐH KHXH & NV';
-  if (zone.code === 'UEL') return 'ĐH KT-Luật';
-  if (zone.code === 'IU') return 'ĐH Quốc tế';
-  if (zone.code === 'NVH_SV') return 'NVH Sinh viên';
-  return zone.name;
+  return SHORT_ZONE_LABELS[zone.code] ?? zone.name;
 }
 
 export default function ListingsScreen() {
@@ -139,6 +160,7 @@ export default function ListingsScreen() {
   );
   const isMember = Boolean(token && user?.roles.includes('MEMBER'));
   const inboxDisabled = Boolean(token && !isMember);
+  const badgeSummary = useNotificationsHub((state) => state.summary);
 
   const legacyLoad = useListings((state) => state.load);
   const legacyListings = useListings((state) => state.listings);
@@ -168,6 +190,10 @@ export default function ListingsScreen() {
   const [viewMode, setViewMode] = useState<ListingCardVariant>('grid');
   const [heroIndex, setHeroIndex] = useState(0);
   const [zoneSheetOpen, setZoneSheetOpen] = useState(false);
+  const [currentCoords, setCurrentCoords] = useState<CurrentCoordinates | null>(null);
+  const [currentAddress, setCurrentAddress] = useState<string | null>(null);
+  const [locatingZone, setLocatingZone] = useState(false);
+  const [locationNotice, setLocationNotice] = useState('');
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [searchText, setSearchText] = useState(filters.q ?? '');
   const prevFilterQRef = useRef<string | undefined>(filters.q);
@@ -250,6 +276,8 @@ export default function ListingsScreen() {
     () => locations.find((z) => z.code === filters.locationCode) ?? null,
     [locations, filters.locationCode],
   );
+  const usingGpsLocation = !activeZone && filters.lat != null && filters.lng != null;
+  const headerZoneLabel = usingGpsLocation ? 'Gần bạn' : shortZoneLabel(activeZone);
 
   const groupedLocations = useMemo(() => {
     const map = new Map<LocationZoneGroup, LocationZone[]>();
@@ -423,6 +451,34 @@ export default function ListingsScreen() {
     },
     [filters, handleApplyFilters, searchText],
   );
+
+  const handleUseCurrentLocation = useCallback(async () => {
+    setLocatingZone(true);
+    setLocationNotice('');
+    try {
+      const result = await fetchCurrentLocation(locations);
+      const coords = { latitude: result.latitude, longitude: result.longitude };
+      setCurrentCoords(coords);
+      setCurrentAddress(result.addressLabel);
+      handleApplyFilters({
+        ...filters,
+        q: searchText.trim() || undefined,
+        locationCode: undefined,
+        location: undefined,
+        lat: coords.latitude,
+        lng: coords.longitude,
+        sort: 'distance_asc',
+        page: 0,
+      });
+      setZoneSheetOpen(false);
+    } catch (cause) {
+      setLocationNotice(
+        cause instanceof Error ? cause.message : 'Không thể lấy vị trí hiện tại.',
+      );
+    } finally {
+      setLocatingZone(false);
+    }
+  }, [filters, handleApplyFilters, locations, searchText]);
 
   const loosenSuggestions = useMemo<FilterLoosenSuggestion[]>(() => {
     if (!filtersActive) return [];
@@ -887,14 +943,42 @@ export default function ListingsScreen() {
               testID="header-zone-picker"
               onPress={() => setZoneSheetOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel={`Chọn khu vực ĐHQG-HCM, hiện tại ${shortZoneLabel(activeZone)}`}
+              accessibilityLabel={`Chọn khu vực ĐHQG-HCM, hiện tại ${headerZoneLabel}`}
               style={({ pressed }) => [styles.zonePill, pressed && styles.zonePillPressed]}
             >
               <Icon name="map-pin" size={12} color={semantic.color.textInverse} />
               <Text style={styles.zonePillText} numberOfLines={1}>
-                {shortZoneLabel(activeZone)}
+                {headerZoneLabel}
               </Text>
               <Icon name="chevron-down" size={13} color={semantic.color.textInverseMuted} />
+            </Pressable>
+
+            <Pressable
+              testID="open-notifications-button"
+              disabled={inboxDisabled}
+              onPress={() => {
+                if (inboxDisabled) return;
+                navigation.navigate(token ? 'Notifications' : 'Login');
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Thông báo"
+              accessibilityState={{ disabled: inboxDisabled }}
+              style={({ pressed }) => [
+                styles.refreshBtn,
+                pressed && !inboxDisabled && styles.refreshBtnPressed,
+                inboxDisabled && styles.refreshBtnDisabled,
+              ]}
+            >
+              <Icon name="bell" size={16} color={semantic.color.textInverse} />
+              {isMember && badgeSummary.unreadNotifications > 0 ? (
+                <NotificationBadge
+                  count={badgeSummary.unreadNotifications}
+                  size="sm"
+                  testID="home-notifications-badge"
+                  style={styles.headerIconBadge}
+                />
+              ) : null}
             </Pressable>
 
             <Pressable
@@ -915,6 +999,14 @@ export default function ListingsScreen() {
               ]}
             >
               <Icon name="message-circle" size={16} color={semantic.color.textInverse} />
+              {isMember && badgeSummary.unreadMessages > 0 ? (
+                <NotificationBadge
+                  count={badgeSummary.unreadMessages}
+                  size="sm"
+                  testID="home-inbox-badge"
+                  style={styles.headerIconBadge}
+                />
+              ) : null}
             </Pressable>
 
             <Pressable
@@ -1053,14 +1145,67 @@ export default function ListingsScreen() {
       <BottomSheet
         visible={zoneSheetOpen}
         onClose={() => setZoneSheetOpen(false)}
-        title="Chọn khu vực ĐHQG-HCM"
+        title="Chọn khu vực Làng Đại học"
         testID="campus-zone-sheet"
         contentStyle={styles.zoneSheetBody}
       >
+        {locationNotice ? (
+          <InlineBanner tone="danger" message={locationNotice} style={styles.zoneMapBanner} />
+        ) : null}
+
+        <GoogleMapCard
+          mode="explore"
+          testID="home-google-map"
+          zones={locations}
+          selectedZoneCode={filters.locationCode}
+          latitude={activeZone?.latitude ?? currentCoords?.latitude}
+          longitude={activeZone?.longitude ?? currentCoords?.longitude}
+          currentLocation={currentCoords}
+          markerLabel={
+            activeZone?.name ??
+            currentAddress ??
+            'Khu vực ĐHQG-HCM & Làng Đại học'
+          }
+          locating={locatingZone}
+          onPressCurrentLocation={() => void handleUseCurrentLocation()}
+          onSelectZone={(zone) => handleQuickZoneSelect(zone)}
+          height={176}
+          style={styles.zoneMapCard}
+        />
+
+        <Pressable
+          testID="quick-zone-current-location"
+          accessibilityRole="radio"
+          accessibilityState={{ selected: usingGpsLocation, checked: usingGpsLocation }}
+          disabled={locatingZone}
+          onPress={() => void handleUseCurrentLocation()}
+          style={({ pressed }) => [
+            styles.zoneSheetRow,
+            usingGpsLocation && styles.zoneSheetRowSelected,
+            pressed && styles.zoneSheetRowPressed,
+          ]}
+        >
+          <View style={styles.zoneSheetRowLeft}>
+            <Icon name="crosshair" size={17} color={semantic.color.accent} />
+            <View style={styles.zoneSheetTextCol}>
+              <Text style={[styles.zoneSheetName, usingGpsLocation && styles.zoneSheetNameSelected]}>
+                {locatingZone ? 'Đang định vị GPS…' : 'Dùng vị trí hiện tại (gần bạn nhất)'}
+              </Text>
+              <Text style={styles.zoneSheetSub}>
+                {currentAddress ?? 'Tự động sắp xếp tin đăng theo khoảng cách từ vị trí của bạn'}
+              </Text>
+            </View>
+          </View>
+          {usingGpsLocation ? <Icon name="check" size={18} color={semantic.color.accent} /> : null}
+        </Pressable>
+
         <Pressable
           testID="quick-zone-ALL"
           accessibilityRole="radio"
-          accessibilityState={{ selected: !filters.locationCode, checked: !filters.locationCode }}
+          accessibilityState={{
+            selected: !filters.locationCode && !usingGpsLocation,
+            checked: !filters.locationCode && !usingGpsLocation,
+          }}
           onPress={() => handleQuickZoneSelect(null)}
           style={({ pressed }) => [styles.zoneSheetRow, pressed && styles.zoneSheetRowPressed]}
         >
@@ -1068,10 +1213,10 @@ export default function ListingsScreen() {
             <Icon name="compass" size={17} color={semantic.color.accent} />
             <View style={styles.zoneSheetTextCol}>
               <Text style={styles.zoneSheetName}>Toàn bộ khu vực ĐHQG-HCM</Text>
-              <Text style={styles.zoneSheetSub}>Hiển thị tất cả KTX và các trường thành viên</Text>
+              <Text style={styles.zoneSheetSub}>Hiển thị tất cả KTX, trường và chung cư Bcons</Text>
             </View>
           </View>
-          {!filters.locationCode ? (
+          {!filters.locationCode && !usingGpsLocation ? (
             <Icon name="check" size={18} color={semantic.color.accent} />
           ) : null}
         </Pressable>
@@ -1246,16 +1391,16 @@ const styles = StyleSheet.create({
   headerRightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: primitive.space[2],
+    gap: primitive.space[1.5],
     flexShrink: 1,
   },
   zonePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     height: 32,
-    maxWidth: 168,
-    paddingHorizontal: primitive.space[2.5],
+    maxWidth: 138,
+    paddingHorizontal: primitive.space[2],
     borderRadius: primitive.radius.full,
     backgroundColor: semantic.color.inversePillBg,
     borderWidth: 1,
@@ -1272,12 +1417,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   refreshBtn: {
+    position: 'relative',
     width: 32,
     height: 32,
     borderRadius: primitive.radius.full,
     backgroundColor: semantic.color.inversePillBg,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerIconBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
   },
   refreshBtnPressed: {
     opacity: primitive.opacity.pressed,
@@ -1673,6 +1824,12 @@ const styles = StyleSheet.create({
   // Quick Zone Picker Sheet
   zoneSheetBody: {
     paddingBottom: primitive.space[5],
+  },
+  zoneMapBanner: {
+    marginBottom: primitive.space[2],
+  },
+  zoneMapCard: {
+    marginBottom: primitive.space[3],
   },
   zoneSheetGroup: {
     paddingTop: primitive.space[2],
