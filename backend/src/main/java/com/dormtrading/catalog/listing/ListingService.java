@@ -197,6 +197,11 @@ public class ListingService {
         String action = parseCreateAction(req.action());
         boolean isPublish = ACTION_PUBLISH.equals(action);
 
+        List<String> resolvedImages = req.images();
+        if ((resolvedImages == null || resolvedImages.isEmpty()) && req.itemIds() != null && !req.itemIds().isEmpty()) {
+            resolvedImages = loadDefaultImagesFromInventoryItems(sellerId, req.itemIds());
+        }
+
         ValidatedFields fields = validateListingFields(
                 req.title(),
                 req.description(),
@@ -210,7 +215,7 @@ public class ListingService {
                 req.courseCode(),
                 req.courseName(),
                 req.author(),
-                req.images(),
+                resolvedImages,
                 req.itemIds(),
                 isPublish
         );
@@ -822,6 +827,43 @@ public class ListingService {
         if (!linkedItemIds.isEmpty()) {
             bumpItemsVersion(linkedItemIds, now);
         }
+    }
+
+    private List<String> loadDefaultImagesFromInventoryItems(UUID sellerId, List<UUID> itemIds) {
+        if (sellerId == null || itemIds == null || itemIds.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> distinctIds = new ArrayList<>(new LinkedHashSet<>(itemIds));
+        Map<UUID, List<String>> imagesByItem = new HashMap<>();
+        UUID[] idArr = distinctIds.toArray(new UUID[0]);
+        db.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            "SELECT ma_vat, hinh_anh FROM do_vats WHERE user_id = ? AND ma_vat = ANY(?)"
+                    );
+                    ps.setObject(1, sellerId);
+                    ps.setArray(2, con.createArrayOf("uuid", idArr));
+                    return ps;
+                },
+                rs -> {
+                    UUID id = rs.getObject("ma_vat", UUID.class);
+                    imagesByItem.put(id, ListingAssembler.extractTextArray(rs, "hinh_anh"));
+                }
+        );
+
+        LinkedHashSet<String> merged = new LinkedHashSet<>();
+        for (UUID itemId : distinctIds) {
+            List<String> itemImgs = imagesByItem.getOrDefault(itemId, List.of());
+            for (String url : itemImgs) {
+                if (url != null && !url.isBlank()) {
+                    merged.add(url.strip());
+                    if (merged.size() >= ListingValidation.MAX_IMAGES) {
+                        return List.copyOf(merged);
+                    }
+                }
+            }
+        }
+        return List.copyOf(merged);
     }
 
     private LockedSeller lockAndVerifyActiveSeller(UUID sellerId) {
