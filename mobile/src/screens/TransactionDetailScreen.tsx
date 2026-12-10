@@ -289,7 +289,7 @@ export default function TransactionDetailScreen() {
       setHandoverNote('');
       triggerSuccessHaptic();
       scrollToTop();
-      showToast('Đã báo giao và gửi mã xác nhận cho người mua.', 'success');
+      showToast('Đã báo giao hàng! Đưa mã xác nhận cho người mua để hoàn tất.', 'success');
     } catch (err) {
       setDeliverConfirmOpen(false);
       triggerErrorHaptic();
@@ -314,16 +314,6 @@ export default function TransactionDetailScreen() {
     } finally {
       submitGuardRef.current = false;
     }
-  };
-
-  const handleAutoFillInAppCode = (code: string) => {
-    const cleaned = code.replace(/\D/g, '').slice(0, 6);
-    if (cleaned.length !== 6) return;
-    setOtpInput(cleaned);
-    setOtpVisualStatus('idle');
-    setOtpErrorMsg('');
-    triggerLightHaptic();
-    showToast('Đã điền mã — bấm “Xác nhận đã nhận hàng” để hoàn tất.', 'info');
   };
 
   const handleOtpFocus = useCallback(() => {
@@ -1173,7 +1163,7 @@ export default function TransactionDetailScreen() {
                 tone="neutral"
                 icon="clock"
                 title="Người bán đang giao hàng"
-                message="Khi gặp mặt nhận đồ, người bán sẽ báo đã giao và mã xác nhận sẽ hiện tại đây."
+                message="Khi gặp mặt nhận đồ, người bán sẽ báo đã giao và đưa mã xác nhận cho bạn nhập tại đây."
               />
             </View>
             <View style={styles.sectionGap} />
@@ -1239,73 +1229,9 @@ export default function TransactionDetailScreen() {
                 </Text>
               )}
 
-              {/* Compact 1-Row Inline Code Strip */}
-              {otp && isOtpActive && otp.inAppCode ? (
-                <View style={styles.codeStrip} testID="buyer-inapp-otp-card">
-                  <View style={styles.codeStripLeft}>
-                    <View style={styles.codeStripIconWrap}>
-                      <Icon name="key" size={14} color={semantic.color.accent} />
-                    </View>
-                    <View style={styles.codeStripTextCol}>
-                      <View style={styles.codeStripLabelRow}>
-                        <Text style={styles.codeStripLabel} numberOfLines={1}>
-                          Mã nhận hàng
-                        </Text>
-                        {otp.reissueCount > 0 ? (
-                          <View style={styles.reissueCountPill} testID="otp-reissue-count-badge">
-                            <Text style={styles.reissueCountText}>Lần {otp.reissueCount}</Text>
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text
-                        selectable
-                        testID="buyer-inapp-otp-code"
-                        style={styles.codeStripDigits}
-                        numberOfLines={1}
-                      >
-                        {hideInAppCode ? '••• · •••' : formatOtpDisplay(otp.inAppCode)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.codeStripActions}>
-                    <Pressable
-                      testID="toggle-inapp-otp-visibility"
-                      onPress={() => setHideInAppCode((prev) => !prev)}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={hideInAppCode ? 'Hiện mã nhận hàng' : 'Ẩn mã nhận hàng'}
-                      style={({ pressed }) => [styles.codeStripEyeBtn, pressed && styles.pressed]}
-                    >
-                      <Icon
-                        name={hideInAppCode ? 'eye' : 'eye-off'}
-                        size={15}
-                        color={semantic.color.textSecondary}
-                      />
-                    </Pressable>
-
-                    <Pressable
-                      testID="autofill-inapp-otp-btn"
-                      disabled={submitting || isLockedAccount || !detail.actions.canVerifyOtp}
-                      onPress={() => handleAutoFillInAppCode(otp.inAppCode!)}
-                      hitSlop={4}
-                      accessibilityRole="button"
-                      accessibilityLabel="Điền nhanh mã nhận hàng"
-                      style={({ pressed }) => [
-                        styles.codeStripFillBtn,
-                        (submitting || isLockedAccount || !detail.actions.canVerifyOtp) &&
-                          styles.disabled,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Icon name="zap" size={13} color={semantic.color.accentDeep} />
-                      <Text style={styles.codeStripFillText} numberOfLines={1}>
-                        Điền nhanh
-                      </Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : null}
+              <Text style={styles.otpHintText}>
+                Hỏi người bán mã xác nhận sau khi kiểm tra đồ vật, rồi nhập vào bên dưới.
+              </Text>
 
               {/* Clean 6-Box Input */}
               <View style={styles.otpInputWrap}>
@@ -1554,6 +1480,57 @@ export default function TransactionDetailScreen() {
                     ) : undefined
                   }
                 />
+              ) : null}
+
+              {/* Seller In-App Confirmation Code (given to buyer after inspecting item) */}
+              {otp && isOtpActive && otp.inAppCode ? (
+                <View style={styles.codeStrip} testID="seller-inapp-otp-card">
+                  <View style={styles.codeStripLeft}>
+                    <View style={styles.codeStripIconWrap}>
+                      <Icon name="key" size={14} color={semantic.color.accent} />
+                    </View>
+                    <View style={styles.codeStripTextCol}>
+                      <View style={styles.codeStripLabelRow}>
+                        <Text style={styles.codeStripLabel} numberOfLines={1}>
+                          Mã giao hàng cho người mua
+                        </Text>
+                        {otp.reissueCount > 0 ? (
+                          <View style={styles.reissueCountPill} testID="otp-reissue-count-badge">
+                            <Text style={styles.reissueCountText}>Lần {otp.reissueCount}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text
+                        selectable
+                        testID="seller-inapp-otp-code"
+                        style={styles.codeStripDigits}
+                        numberOfLines={1}
+                      >
+                        {hideInAppCode ? '••• · •••' : formatOtpDisplay(otp.inAppCode)}
+                      </Text>
+                      <Text style={styles.otpHintText}>
+                        Đưa mã này cho người mua nhập sau khi đã kiểm tra và nhận đủ đồ.
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.codeStripActions}>
+                    <Pressable
+                      testID="toggle-inapp-otp-visibility"
+                      onPress={() => setHideInAppCode((prev) => !prev)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={hideInAppCode ? 'Hiện mã xác nhận' : 'Ẩn mã xác nhận'}
+                      style={({ pressed }) => [styles.codeStripEyeBtn, pressed && styles.pressed]}
+                    >
+                      <Icon
+                        name={hideInAppCode ? 'eye' : 'eye-off'}
+                        size={15}
+                        color={semantic.color.textSecondary}
+                      />
+                    </Pressable>
+                  </View>
+                </View>
               ) : null}
 
               {/* Concise 1-Line 24h Auto-Escalation Note */}
@@ -2169,6 +2146,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+  },
+  otpHintText: {
+    ...semantic.type.caption,
+    color: semantic.color.textSecondary,
+    lineHeight: 18,
   },
   codeStripTextCol: {
     flex: 1,

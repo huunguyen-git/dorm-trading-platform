@@ -113,20 +113,6 @@ export function ReviewFormSheet({
   const requiresDetails = rating <= 3;
   const isBusy = submitting || uploadingEvidence || refreshingConflict;
 
-  const editTransitionNote = useMemo(() => {
-    if (mode !== 'edit' || !existingReview) return null;
-    if (existingReview.status === 'CHAP_NHAN' && rating <= 3) {
-      return 'Chuyển sang 1–3 sao sẽ tạm gỡ đánh giá khỏi hiển thị công khai, hoàn lại điểm đã cộng (nếu có) và đưa vào hàng chờ kiểm duyệt.';
-    }
-    if (existingReview.status === 'CHO_XET' && rating <= 3) {
-      return 'Chỉnh sửa đánh giá đang chờ xét vẫn giữ nguyên vị trí ban đầu trong danh sách kiểm duyệt.';
-    }
-    if (existingReview.status === 'CHO_XET' && rating >= 4) {
-      return 'Chuyển lên 4–5 sao sẽ chấp nhận và công khai đánh giá ngay trên hồ sơ người bán.';
-    }
-    return null;
-  }, [mode, existingReview, rating]);
-
   const handleSubmit = async () => {
     if (submitGuardRef.current || isBusy) return;
     setRatingError('');
@@ -258,7 +244,7 @@ export function ReviewFormSheet({
       subtitle={
         mode === 'create'
           ? 'Chia sẻ trải nghiệm thực tế sau khi giao dịch hoàn tất.'
-          : 'Không mở thêm thời hạn 15 ngày mới; hệ thống lưu lịch sử phiên bản.'
+          : 'Cập nhật đánh giá của bạn cho giao dịch này.'
       }
       maxHeightRatio={0.92}
       testID={mode === 'create' ? 'create-review-sheet' : 'edit-review-sheet'}
@@ -401,22 +387,38 @@ export function ReviewFormSheet({
               {ratingError}
             </Text>
           ) : null}
+        </View>
 
-          <InlineBanner
-            testID="review-rating-policy-hint"
-            tone={ratingMeta.requiresModeration ? 'warning' : 'success'}
-            icon={ratingMeta.requiresModeration ? 'shield' : 'check-circle'}
-            message={ratingMeta.hint}
-          />
-
-          {editTransitionNote ? (
-            <InlineBanner
-              testID="review-edit-transition-note"
-              tone="neutral"
-              icon="info"
-              message={editTransitionNote}
-            />
-          ) : null}
+        {/* Quick Review Tags (Shopee / TikTok Shop style) */}
+        <View style={styles.quickTagsWrap} testID="review-quick-tags">
+          {(rating >= 4
+            ? ['Đúng mô tả', 'Giao đúng hẹn', 'Thân thiện', 'Đồ còn rất mới']
+            : ['Chưa đúng mô tả', 'Giao trễ hẹn', 'Thiếu phụ kiện']
+          ).map((tag) => {
+            const active = comment.includes(tag);
+            return (
+              <Pressable
+                key={tag}
+                testID={`review-quick-tag-${tag}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                disabled={isBusy}
+                onPress={() => {
+                  const trimmed = comment.trim();
+                  if (trimmed.includes(tag)) return;
+                  const next = trimmed ? `${trimmed}, ${tag}` : tag;
+                  setComment(next.slice(0, MAX_REVIEW_COMMENT_LENGTH));
+                  if (commentError) setCommentError('');
+                  if (submitError) setSubmitError('');
+                }}
+                style={[styles.quickTagChip, active && styles.quickTagChipActive]}
+              >
+                <Text style={[styles.quickTagText, active && styles.quickTagTextActive]}>
+                  {tag}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         {/* Comment Input */}
@@ -520,6 +522,32 @@ const styles = StyleSheet.create({
   },
   fieldGroup: {
     gap: primitive.space[2],
+  },
+  quickTagsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: primitive.space[1.5],
+  },
+  quickTagChip: {
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1.5],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSubtle,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+  },
+  quickTagChipActive: {
+    backgroundColor: semantic.color.accentSoft,
+    borderColor: semantic.color.accentBorder,
+  },
+  quickTagText: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    fontWeight: primitive.fontWeight.medium,
+  },
+  quickTagTextActive: {
+    color: semantic.color.accent,
+    fontWeight: primitive.fontWeight.semibold,
   },
   ratingLabelRow: {
     flexDirection: 'row',

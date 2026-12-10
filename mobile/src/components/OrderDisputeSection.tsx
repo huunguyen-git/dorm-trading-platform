@@ -670,7 +670,7 @@ export function OrderDisputeSection({
                 tone="success"
                 icon="star"
                 title="Mở quyền đánh giá giao dịch (15 ngày)"
-                message={`Hạn đánh giá giao dịch đến ${formatOrderDateTime(dispute.reviewDeadlineAt)}. Bạn có thể đánh giá đối tác cho giao dịch này theo quy định (UC-30).`}
+                message={`Hạn đánh giá giao dịch đến ${formatOrderDateTime(dispute.reviewDeadlineAt)}. Bạn có thể đánh giá đối tác cho giao dịch này.`}
               />
             ) : null}
 
