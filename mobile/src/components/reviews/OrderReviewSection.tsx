@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { formatOrderDateTime } from '../../orders/types';
 import {
-  formatAppliedScoreDelta,
   formatDaysRemainingLabel,
   formatEditDaysRemainingLabel,
   getReviewLockExplanation,
@@ -147,23 +146,16 @@ export function OrderReviewSection({
             />
           </View>
 
-          <View style={styles.metaChipsRow}>
-            <View style={styles.metaChip}>
-              <Icon name="award" size={12} color={semantic.color.textSecondary} />
-              <Text style={styles.metaChipText} testID="order-review-score-delta">
-                {formatAppliedScoreDelta(review.appliedScoreDelta, review.status)}
-              </Text>
-            </View>
-
-            {review.currentVersionNo > 1 ? (
+          {review.currentVersionNo > 1 ? (
+            <View style={styles.metaChipsRow}>
               <View style={styles.metaChip} testID="order-review-version-badge">
                 <Icon name="edit-2" size={11} color={semantic.color.textSecondary} />
                 <Text style={styles.metaChipText}>
                   Đã chỉnh sửa · Phiên bản {review.currentVersionNo}
                 </Text>
               </View>
-            ) : null}
-          </View>
+            </View>
+          ) : null}
 
           {review.comment ? (
             <Text style={styles.commentText} testID="order-review-comment">
@@ -341,11 +333,6 @@ export function OrderReviewSection({
                 </Text>
               </View>
             </View>
-
-            <Text style={styles.ctaBody}>
-              Đánh giá 4–5 sao sẽ công khai ngay; đánh giá 1–3 sao được Kiểm duyệt viên xem xét
-              trước khi áp dụng trừ điểm.
-            </Text>
 
             <Pressable
               testID="open-create-review-button"

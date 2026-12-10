@@ -7,16 +7,19 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * In-app notification persistence for P2-04/P2-05 order lifecycle events and P2-01
- * {@link ListingUpdatedWithPendingRequestsEvent} consumer (UC-17 Alt 2).
+ * In-app notification persistence, mobile push fan-out, and unread badge summary.
  */
 @Service
 @Transactional
@@ -24,10 +27,17 @@ public class OrderNotificationService {
 
     private final JdbcTemplate db;
     private final Clock clock;
+    private final ExpoPushSender expoPushSender;
 
-    public OrderNotificationService(JdbcTemplate db, Clock clock) {
+    @Autowired
+    public OrderNotificationService(JdbcTemplate db, Clock clock, ExpoPushSender expoPushSender) {
         this.db = db;
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.expoPushSender = expoPushSender;
+    }
+
+    public OrderNotificationService(JdbcTemplate db, Clock clock) {
+        this(db, clock, null);
     }
 
     private Instant now() {
@@ -58,6 +68,19 @@ public class OrderNotificationService {
                 orderId,
                 Timestamp.from(now())
         );
+
+        if (expoPushSender != null) {
+            Map<String, String> pushData = new LinkedHashMap<>();
+            pushData.put("type", type.name());
+            if (listingId != null) {
+                pushData.put("listingId", listingId.toString());
+            }
+            if (orderId != null) {
+                pushData.put("orderId", orderId.toString());
+            }
+            String channel = type.name().startsWith("REVIEW_") ? "general" : "orders";
+            expoPushSender.sendAfterCommit(recipientId, title, message, channel, pushData);
+        }
     }
 
     /**
@@ -138,12 +161,26 @@ public class OrderNotificationService {
                     """,
                     pending.buyerId(),
                     OrderDtos.NotificationType.LISTING_UPDATED_WITH_PENDING_REQUEST.name(),
-                    "Tin đăng bạn yêu cầu giữ chỗ vừa được cập nhật",
-                    "Người bán vừa cập nhật thông tin tin \"" + listingTitle + "\". Vui lòng kiểm tra lại trước khi người bán xác nhận giữ chỗ.",
+                    "Tin bạn đang giữ chỗ vừa cập nhật",
+                    "Người bán vừa sửa thông tin \"" + listingTitle + "\". Xem lại trước khi chốt giữ chỗ nhé.",
                     event.listingId(),
                     pending.orderId(),
                     createdAt
             );
+
+            if (expoPushSender != null) {
+                expoPushSender.sendAfterCommit(
+                        pending.buyerId(),
+                        "Tin bạn đang giữ chỗ vừa cập nhật",
+                        "Người bán vừa sửa thông tin \"" + listingTitle + "\". Xem lại trước khi chốt giữ chỗ nhé.",
+                        "orders",
+                        Map.of(
+                                "type", OrderDtos.NotificationType.LISTING_UPDATED_WITH_PENDING_REQUEST.name(),
+                                "listingId", event.listingId().toString(),
+                                "orderId", pending.orderId().toString()
+                        )
+                );
+            }
         }
     }
 
@@ -222,6 +259,142 @@ public class OrderNotificationService {
         return db.update(
                 "UPDATE thong_baos SET da_doc = TRUE WHERE nguoi_nhan_id = ? AND da_doc = FALSE",
                 userId
+        );
+    }
+
+    public void registerPushToken(UUID userId, String rawToken, String rawPlatform) {
+        if (userId == null) {
+            throw new AuthFailure(401, "UNAUTHORIZED", "Yêu cầu đăng nhập.");
+        }
+        String token = rawToken != null ? rawToken.strip() : "";
+        if (!ExpoPushSender.isValidExpoToken(token)) {
+            throw new AuthFailure(400, "INVALID_PUSH_TOKEN", "Mã thiết bị nhận thông báo không hợp lệ.");
+        }
+        String platform = (rawPlatform != null && !rawPlatform.isBlank())
+                ? rawPlatform.strip().toLowerCase(Locale.ROOT)
+                : "android";
+        if (platform.length() > 20) {
+            platform = platform.substring(0, 20);
+        }
+        Timestamp tsNow = Timestamp.from(now());
+        db.update(
+                """
+                INSERT INTO thiet_bi_thong_bao(user_id, expo_push_token, platform, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (expo_push_token)
+                DO UPDATE SET user_id = EXCLUDED.user_id,
+                              platform = EXCLUDED.platform,
+                              updated_at = EXCLUDED.updated_at
+                """,
+                userId,
+                token,
+                platform,
+                tsNow,
+                tsNow
+        );
+    }
+
+    public void unregisterPushToken(UUID userId, String rawToken) {
+        if (userId == null || rawToken == null || rawToken.isBlank()) {
+            return;
+        }
+        db.update(
+                "DELETE FROM thiet_bi_thong_bao WHERE user_id = ? AND expo_push_token = ?",
+                userId,
+                rawToken.strip()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public OrderDtos.BadgeSummaryDto getBadgeSummary(UUID userId) {
+        if (userId == null) {
+            throw new AuthFailure(401, "UNAUTHORIZED", "Yêu cầu đăng nhập.");
+        }
+        Long unreadNotificationsObj = db.queryForObject(
+                "SELECT COUNT(*) FROM thong_baos WHERE nguoi_nhan_id = ? AND da_doc = FALSE",
+                Long.class,
+                userId
+        );
+        Long unreadMessagesObj = db.queryForObject(
+                """
+                SELECT COUNT(*)
+                FROM tin_nhans m
+                JOIN hoi_thoais h ON h.ma_hoi_thoai = m.ma_hoi_thoai
+                WHERE (h.nguoi_mua_id = ? OR h.nguoi_ban_id = ?)
+                  AND m.nguoi_gui_id <> ?
+                  AND m.thoi_diem_gui > CASE
+                      WHEN h.nguoi_mua_id = ? THEN h.buyer_last_read_at
+                      ELSE h.seller_last_read_at
+                  END
+                """,
+                Long.class,
+                userId,
+                userId,
+                userId,
+                userId
+        );
+        Long pendingOrdersObj = db.queryForObject(
+                """
+                SELECT COUNT(*)
+                FROM giao_dichs g
+                WHERE (g.nguoi_ban_id = ? AND g.trang_thai = 'YEU_CAU')
+                   OR (
+                       (g.nguoi_ban_id = ? OR g.nguoi_mua_id = ?)
+                       AND g.trang_thai IN ('GIU_CHO', 'DANG_GIAO')
+                       AND g.thoi_diem_bao_giao IS NULL
+                       AND EXISTS (
+                           SELECT 1 FROM lich_hen_giao_dichs lh
+                           WHERE lh.ma_giao_dich = g.ma_giao_dich
+                             AND lh.trang_thai = 'CHO_XAC_NHAN'
+                             AND lh.nguoi_de_xuat_id <> ?
+                       )
+                   )
+                """,
+                Long.class,
+                userId,
+                userId,
+                userId,
+                userId
+        );
+        Timestamp overdueCutoff = Timestamp.from(now().minus(24, ChronoUnit.HOURS));
+        Long pendingTransactionsObj = db.queryForObject(
+                """
+                SELECT COUNT(*)
+                FROM giao_dichs g
+                WHERE (g.nguoi_ban_id = ? AND g.trang_thai = 'DANG_GIAO')
+                   OR (g.nguoi_mua_id = ? AND g.trang_thai = 'CHO_XAC_NHAN'
+                       AND (g.thoi_diem_bao_giao IS NULL OR g.thoi_diem_bao_giao > ?))
+                   OR (
+                       (g.nguoi_ban_id = ? OR g.nguoi_mua_id = ?)
+                       AND g.trang_thai IN ('CHO_XAC_NHAN', 'CHO_XU_LY')
+                       AND EXISTS (
+                           SELECT 1 FROM yeu_cau_huy_giao_dichs yc
+                           WHERE yc.ma_giao_dich = g.ma_giao_dich
+                             AND yc.trang_thai = 'CHO_XAC_NHAN'
+                             AND yc.nguoi_yeu_cau_id <> ?
+                       )
+                   )
+                """,
+                Long.class,
+                userId,
+                userId,
+                overdueCutoff,
+                userId,
+                userId,
+                userId
+        );
+        Long pendingSellerRequestsObj = db.queryForObject(
+                "SELECT COUNT(*) FROM giao_dichs WHERE nguoi_ban_id = ? AND trang_thai = 'YEU_CAU'",
+                Long.class,
+                userId
+        );
+
+        return new OrderDtos.BadgeSummaryDto(
+                unreadNotificationsObj != null ? unreadNotificationsObj : 0L,
+                unreadMessagesObj != null ? unreadMessagesObj : 0L,
+                pendingOrdersObj != null ? pendingOrdersObj : 0L,
+                pendingTransactionsObj != null ? pendingTransactionsObj : 0L,
+                pendingSellerRequestsObj != null ? pendingSellerRequestsObj : 0L
         );
     }
 

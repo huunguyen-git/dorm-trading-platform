@@ -81,6 +81,7 @@ public final class ChatDtos {
             Integer pendingOfferPrice,
             UUID pendingOfferSenderId,
             ChatMessageDto lastMessage,
+            int unreadCount,
             boolean canSendMessage,
             boolean canMakeOffer,
             String restrictionReason,
@@ -89,6 +90,47 @@ public final class ChatDtos {
             long version,
             Instant createdAt,
             Instant updatedAt) {
+        public ConversationSummaryDto(
+                UUID id,
+                ListingSummaryDto listing,
+                UUID listingId,
+                String listingTitle,
+                Integer listingPrice,
+                String listingType,
+                String listingStatus,
+                String listingThumbnailUrl,
+                ParticipantDto buyer,
+                UUID buyerId,
+                String buyerName,
+                ParticipantDto seller,
+                UUID sellerId,
+                String sellerName,
+                UUID counterpartyId,
+                String counterpartyName,
+                String counterpartyStatus,
+                boolean counterpartyRestricted,
+                Integer agreedPrice,
+                UUID pendingOfferId,
+                Integer pendingOfferPrice,
+                UUID pendingOfferSenderId,
+                ChatMessageDto lastMessage,
+                boolean canSendMessage,
+                boolean canMakeOffer,
+                String restrictionReason,
+                UUID activeOrderId,
+                String activeOrderStatus,
+                long version,
+                Instant createdAt,
+                Instant updatedAt) {
+            this(
+                    id, listing, listingId, listingTitle, listingPrice, listingType, listingStatus, listingThumbnailUrl,
+                    buyer, buyerId, buyerName, seller, sellerId, sellerName,
+                    counterpartyId, counterpartyName, counterpartyStatus, counterpartyRestricted,
+                    agreedPrice, pendingOfferId, pendingOfferPrice, pendingOfferSenderId,
+                    lastMessage, 0, canSendMessage, canMakeOffer, restrictionReason,
+                    activeOrderId, activeOrderStatus, version, createdAt, updatedAt);
+        }
+
         public ConversationSummaryDto(
                 UUID id,
                 ListingSummaryDto listing,
@@ -123,7 +165,7 @@ public final class ChatDtos {
                     buyer, buyerId, buyerName, seller, sellerId, sellerName,
                     counterpartyId, counterpartyName, counterpartyStatus, counterpartyRestricted,
                     agreedPrice, pendingOfferId, pendingOfferPrice, pendingOfferSenderId,
-                    lastMessage, canSendMessage, canMakeOffer, restrictionReason,
+                    lastMessage, 0, canSendMessage, canMakeOffer, restrictionReason,
                     null, null, version, createdAt, updatedAt);
         }
     }

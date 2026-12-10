@@ -1172,7 +1172,8 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     expect(orderShortcuts).toHaveLength(1);
     const unreadBadge = await screen.findByTestId('profile-orders-unread-badge');
     expect(unreadBadge).toBeTruthy();
-    expect(screen.getByText('3')).toBeTruthy();
+    expect(await screen.findByTestId('profile-header-notifications-badge')).toBeTruthy();
+    expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1);
     expect(
       mockedApi.mock.calls.some((call) => String(call[0]).startsWith('/notifications?')),
     ).toBe(true);

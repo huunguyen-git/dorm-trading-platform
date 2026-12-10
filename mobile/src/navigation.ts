@@ -43,6 +43,7 @@ export type RootStack = {
       }
     | undefined;
   OrderDetail: { id: string; justCreated?: boolean };
+  Notifications: undefined;
   Conversations: undefined;
   Chat: { conversationId: string; autoOpenOffer?: boolean };
   SellerReviews: {

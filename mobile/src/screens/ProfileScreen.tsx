@@ -24,6 +24,7 @@ import { useSellerListings } from '../listings/sellerStore';
 import { useTransactions } from '../transactions/store';
 import { formatReputationSummary, formatShortDate } from '../listings/types';
 import { useOrders } from '../orders/store';
+import { useNotificationsHub } from '../notifications/store';
 import { useReviews } from '../reviews/store';
 import { selectReviewComplaintUserId } from '../reviews/types';
 import { StarRatingRow } from '../components/reviews';
@@ -36,6 +37,7 @@ import {
   HairlineDivider,
   Icon,
   InlineBanner,
+  NotificationBadge,
   SectionHeading,
   SegmentedControl,
   StatusIndicator,
@@ -105,6 +107,7 @@ export default function ProfileScreen() {
   const pendingTxCount = useTransactions((s) => s.pendingActionCount);
   const loadPendingTxCount = useTransactions((s) => s.loadPendingActionCount);
   const unreadOrderNotifications = useOrders((s) => s.unreadCount);
+  const badgeSummary = useNotificationsHub((s) => s.summary);
   const myReceivedReviews = useReviews((s) => s.myReceivedReviews);
   const maskSensitiveInfo = usePreferences((s) => s.maskSensitiveInfo);
 
@@ -175,6 +178,7 @@ export default function ProfileScreen() {
       sessionUser.profileApproved
     ) {
       void useOrders.getState().loadNotifications().catch(() => { });
+      void useNotificationsHub.getState().refreshSummary().catch(() => { });
       if (sessionUser.id) {
         void useReviews.getState().loadMyReceivedReviews(sessionUser.id).catch(() => { });
       }
@@ -456,14 +460,27 @@ export default function ProfileScreen() {
           </Text>
           <View style={styles.heroActions}>
             <Pressable
-              testID="profile-header-settings"
+              testID="profile-header-notifications"
               accessibilityRole="button"
-              accessibilityLabel="Mở cài đặt"
+              accessibilityLabel="Thông báo"
               hitSlop={6}
-              onPress={() => nav.navigate('Settings')}
-              style={({ pressed }) => [styles.heroIconBtn, pressed && styles.tilePressed]}
+              disabled={!isActiveMember}
+              onPress={() => nav.navigate('Notifications')}
+              style={({ pressed }) => [
+                styles.heroIconBtn,
+                !isActiveMember && styles.heroIconBtnMuted,
+                pressed && isActiveMember && styles.tilePressed,
+              ]}
             >
-              <Icon name="settings" size={18} color={semantic.color.textInverse} />
+              <Icon name="bell" size={18} color={semantic.color.textInverse} />
+              {isActiveMember && (badgeSummary.unreadNotifications || unreadOrderNotifications) > 0 ? (
+                <NotificationBadge
+                  count={badgeSummary.unreadNotifications || unreadOrderNotifications}
+                  size="sm"
+                  testID="profile-header-notifications-badge"
+                  style={styles.heroBadgeOverlay}
+                />
+              ) : null}
             </Pressable>
 
             <Pressable
@@ -480,8 +497,14 @@ export default function ProfileScreen() {
               ]}
             >
               <Icon name="shopping-cart" size={18} color={semantic.color.textInverse} />
-              {isActiveMember && unreadOrderNotifications > 0 ? (
-                <View style={styles.heroBadgeDot} />
+              {isActiveMember &&
+              badgeSummary.pendingOrdersCount + badgeSummary.pendingTransactionsCount > 0 ? (
+                <NotificationBadge
+                  count={badgeSummary.pendingOrdersCount + badgeSummary.pendingTransactionsCount}
+                  size="sm"
+                  testID="profile-header-cart-badge"
+                  style={styles.heroBadgeOverlay}
+                />
               ) : null}
             </Pressable>
 
@@ -499,6 +522,25 @@ export default function ProfileScreen() {
               ]}
             >
               <Icon name="message-circle" size={18} color={semantic.color.textInverse} />
+              {isActiveMember && badgeSummary.unreadMessages > 0 ? (
+                <NotificationBadge
+                  count={badgeSummary.unreadMessages}
+                  size="sm"
+                  testID="profile-header-chat-badge"
+                  style={styles.heroBadgeOverlay}
+                />
+              ) : null}
+            </Pressable>
+
+            <Pressable
+              testID="profile-header-settings"
+              accessibilityRole="button"
+              accessibilityLabel="Mở cài đặt"
+              hitSlop={6}
+              onPress={() => nav.navigate('Settings')}
+              style={({ pressed }) => [styles.heroIconBtn, pressed && styles.tilePressed]}
+            >
+              <Icon name="settings" size={18} color={semantic.color.textInverse} />
             </Pressable>
           </View>
         </View>
@@ -1480,6 +1522,11 @@ const styles = StyleSheet.create({
   },
   heroIconBtnMuted: {
     opacity: primitive.opacity.disabled,
+  },
+  heroBadgeOverlay: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
   },
   heroBadgeDot: {
     position: 'absolute',

@@ -27,6 +27,7 @@ import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AccountRestrictedFailure.RestrictionPayload;
 import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.profile.AvatarUrlHelper;
+import com.dormtrading.order.ExpoPushSender;
 import com.dormtrading.review.reputation.ReputationLedgerService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -70,6 +71,7 @@ public class ChatService {
     private final JdbcTemplate db;
     private final Clock clock;
     private final ReputationLedgerService reputationLedger;
+    private final ExpoPushSender expoPushSender;
     private final TransactionTemplate requiresNewTx;
 
     @Autowired
@@ -77,10 +79,12 @@ public class ChatService {
             JdbcTemplate db,
             Clock clock,
             ReputationLedgerService reputationLedger,
+            ExpoPushSender expoPushSender,
             PlatformTransactionManager txManager) {
         this.db = db;
         this.clock = clock != null ? clock : Clock.systemUTC();
         this.reputationLedger = reputationLedger;
+        this.expoPushSender = expoPushSender;
         if (txManager != null) {
             TransactionTemplate tpl = new TransactionTemplate(txManager);
             tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -90,12 +94,20 @@ public class ChatService {
         }
     }
 
+    public ChatService(
+            JdbcTemplate db,
+            Clock clock,
+            ReputationLedgerService reputationLedger,
+            PlatformTransactionManager txManager) {
+        this(db, clock, reputationLedger, null, txManager);
+    }
+
     public ChatService(JdbcTemplate db, Clock clock, ReputationLedgerService reputationLedger) {
-        this(db, clock, reputationLedger, null);
+        this(db, clock, reputationLedger, null, null);
     }
 
     public ChatService(JdbcTemplate db, Clock clock) {
-        this(db, clock, null, null);
+        this(db, clock, null, null, null);
     }
 
     private Instant now() {
@@ -269,7 +281,17 @@ public class ChatService {
                        lm.client_message_id AS lm_client_id, lm.thoi_diem_gui AS lm_created_at,
                        lm.updated_at AS lm_updated_at, lm.thoi_diem_phan_hoi AS lm_responded_at,
                        po.ma_tin_nhan AS po_id, po.gia_de_nghi AS po_price, po.nguoi_gui_id AS po_sender_id,
-                       ao.ma_giao_dich AS ao_id, ao.trang_thai AS ao_status
+                       ao.ma_giao_dich AS ao_id, ao.trang_thai AS ao_status,
+                       (
+                           SELECT COUNT(*)::int
+                           FROM tin_nhans tm
+                           WHERE tm.ma_hoi_thoai = h.ma_hoi_thoai
+                             AND tm.nguoi_gui_id <> ?
+                             AND tm.thoi_diem_gui > CASE
+                                 WHEN h.nguoi_mua_id = ? THEN h.buyer_last_read_at
+                                 ELSE h.seller_last_read_at
+                             END
+                       ) AS unread_count
                 FROM hoi_thoais h
                 JOIN thanh_viens bm ON bm.user_id = h.nguoi_mua_id
                 JOIN thanh_viens sm ON sm.user_id = h.nguoi_ban_id
@@ -308,7 +330,7 @@ public class ChatService {
                 ORDER BY h.updated_at DESC, h.ma_hoi_thoai ASC
                 LIMIT ? OFFSET ?
                 """;
-        return db.query(sql, (rs, rowNum) -> mapSummaryDtoFromLateralRow(rs, userId), userId, userId, limit, offset);
+        return db.query(sql, (rs, rowNum) -> mapSummaryDtoFromLateralRow(rs, userId), userId, userId, userId, userId, limit, offset);
     }
 
     public OpenResult openOrCreateConversation(UUID userId, OpenConversationRequest req) {
@@ -450,7 +472,51 @@ public class ChatService {
     public ConversationDetailDto getConversationDetail(UUID userId, UUID conversationId) {
         checkCallerActive(userId);
         ConversationRow row = loadConversationForParticipant(userId, conversationId, false);
+        touchParticipantLastRead(row, userId, now());
         return buildDetailDto(row, userId);
+    }
+
+    public void markConversationRead(UUID userId, UUID conversationId) {
+        checkCallerActive(userId);
+        ConversationRow row = loadConversationForParticipant(userId, conversationId, false);
+        touchParticipantLastRead(row, userId, now());
+    }
+
+    private void touchParticipantLastRead(ConversationRow row, UUID userId, Instant readAt) {
+        Timestamp ts = Timestamp.from(readAt);
+        if (row.buyerId().equals(userId)) {
+            db.update(
+                    "UPDATE hoi_thoais SET buyer_last_read_at = GREATEST(buyer_last_read_at, ?) WHERE ma_hoi_thoai = ?",
+                    ts,
+                    row.id()
+            );
+        } else if (row.sellerId().equals(userId)) {
+            db.update(
+                    "UPDATE hoi_thoais SET seller_last_read_at = GREATEST(seller_last_read_at, ?) WHERE ma_hoi_thoai = ?",
+                    ts,
+                    row.id()
+            );
+        }
+    }
+
+    private void notifyCounterpartyPush(ConversationRow conv, UUID senderId, String previewText) {
+        if (expoPushSender == null) {
+            return;
+        }
+        boolean senderIsBuyer = conv.buyerId().equals(senderId);
+        UUID recipientId = senderIsBuyer ? conv.sellerId() : conv.buyerId();
+        String senderName = senderIsBuyer ? conv.buyerName() : conv.sellerName();
+        String title = (senderName != null && !senderName.isBlank()) ? senderName : "Tin nhắn mới";
+        String body = (previewText != null && previewText.length() > 140)
+                ? previewText.substring(0, 137) + "..."
+                : previewText;
+        expoPushSender.sendAfterCommit(
+                recipientId,
+                title,
+                body,
+                "messages",
+                Map.of("type", "CHAT_MESSAGE", "conversationId", conv.id().toString())
+        );
     }
 
     public MessageSendResult sendMessage(UUID userId, UUID conversationId, SendMessageRequest req) {
@@ -522,6 +588,8 @@ public class ChatService {
                 nowTs,
                 nextVersion,
                 conversationId);
+        touchParticipantLastRead(conv, userId, nowTs.toInstant());
+        notifyCounterpartyPush(conv, userId, content);
 
         return new MessageSendResult(loadSingleMessageDto(msgId, userId, cap.canMakeOffer(), nextVersion), true);
     }
@@ -621,6 +689,8 @@ public class ChatService {
                 nowTs,
                 nextVersion,
                 conversationId);
+        touchParticipantLastRead(conv, userId, nowTs.toInstant());
+        notifyCounterpartyPush(conv, userId, "Đề nghị giá " + String.format(Locale.ROOT, "%,d", offeredPrice).replace(',', '.') + " ₫");
 
         ConversationRow updated = withUpdatedConversation(
                 conv,
@@ -879,6 +949,15 @@ public class ChatService {
                     nowTs,
                     nextVersion,
                     conversationId);
+        }
+
+        touchParticipantLastRead(conv, userId, nowTs.toInstant());
+        if (ACTION_ACCEPT.equals(action)) {
+            notifyCounterpartyPush(conv, userId, "Đã đồng ý mức giá " + String.format(Locale.ROOT, "%,d", nextAgreedPrice).replace(',', '.') + " ₫");
+        } else if (ACTION_REJECT.equals(action)) {
+            notifyCounterpartyPush(conv, userId, "Chưa đồng ý với đề nghị giá của bạn");
+        } else if (nextPendingOfferPrice != null) {
+            notifyCounterpartyPush(conv, userId, "Đề xuất lại giá " + String.format(Locale.ROOT, "%,d", nextPendingOfferPrice).replace(',', '.') + " ₫");
         }
 
         ConversationRow updated = withUpdatedConversation(
@@ -1243,6 +1322,7 @@ public class ChatService {
         UUID activeOrderId = rs.getObject("ao_id", UUID.class);
         String activeOrderStatus = activeOrderId != null ? rs.getString("ao_status") : null;
         Integer effectiveAgreedPrice = resolveEffectiveAgreedPrice(row);
+        int unreadCount = Math.max(0, rs.getInt("unread_count"));
 
         return new ConversationSummaryDto(
                 row.id(),
@@ -1268,6 +1348,7 @@ public class ChatService {
                 row.pendingOfferPrice(),
                 row.pendingOfferSenderId(),
                 lastMsg,
+                unreadCount,
                 cap.canSendMessage(),
                 cap.canMakeOffer(),
                 cap.restrictionReason(),

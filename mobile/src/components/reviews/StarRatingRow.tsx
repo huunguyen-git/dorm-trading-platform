@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Icon } from '../ui';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { primitive, semantic } from '../../theme';
 
 export interface StarRatingRowProps {
@@ -48,10 +48,11 @@ export function StarRatingRow({
                 filled ? styles.readOnlyStarFilled : styles.readOnlyStarEmpty,
               ]}
             >
-              <Icon
-                name="star"
+              <Ionicons
+                name={filled ? 'star' : 'star-outline'}
                 size={iconSize}
-                color={filled ? semantic.color.ratingStar : semantic.color.borderStrong}
+                color={filled ? semantic.color.starGold : semantic.color.borderStrong}
+                style={filled ? styles.starGlowIcon : undefined}
               />
             </View>
           );
@@ -85,11 +86,14 @@ export function StarRatingRow({
               pressed && !disabled && styles.pressed,
             ]}
           >
-            <Icon
-              name="star"
-              size={iconSize}
-              color={filled ? semantic.color.ratingStar : semantic.color.textSecondary}
-            />
+            <View style={[styles.starAura, filled && styles.starAuraFilled]}>
+              <Ionicons
+                name={filled ? 'star' : 'star-outline'}
+                size={iconSize}
+                color={filled ? semantic.color.starGold : semantic.color.textSecondary}
+                style={filled ? styles.starGlowIcon : undefined}
+              />
+            </View>
             <Text style={[styles.starNum, filled && styles.starNumActive]}>{star}</Text>
           </Pressable>
         );
@@ -114,10 +118,31 @@ const styles = StyleSheet.create({
     padding: 1,
   },
   readOnlyStarFilled: {
-    backgroundColor: semantic.color.ratingBg,
+    backgroundColor: semantic.color.starGlowSoft,
+    borderRadius: primitive.radius.full,
   },
   readOnlyStarEmpty: {
     backgroundColor: 'transparent',
+  },
+  starAura: {
+    width: 34,
+    height: 34,
+    borderRadius: primitive.radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  starAuraFilled: {
+    backgroundColor: semantic.color.starGlowSoft,
+    shadowColor: semantic.color.starGold,
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 4,
+  },
+  starGlowIcon: {
+    textShadowColor: semantic.color.starGlow,
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
   },
   numericLabel: {
     ...semantic.type.micro,
@@ -146,7 +171,7 @@ const styles = StyleSheet.create({
   },
   starButtonActive: {
     backgroundColor: semantic.color.ratingBg,
-    borderColor: semantic.color.ratingStar,
+    borderColor: semantic.color.starGold,
   },
   starButtonSelected: {
     borderWidth: 1.5,

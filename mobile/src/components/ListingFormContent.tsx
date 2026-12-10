@@ -35,8 +35,15 @@ import {
   type LocationZoneGroup,
   type UpdateListingPayload,
 } from '../listings/types';
+import type { InventoryItem } from '../inventory/types';
+import {
+  fetchCurrentLocation,
+  findNearestZone,
+  reverseGeocodeWithGoogleMaps,
+} from '../location/locationService';
 import InventoryPickerSection, { type InventoryPickerMode } from './InventoryPickerSection';
 import ListingImageManager from './ListingImageManager';
+import { GoogleMapCard } from './GoogleMapCard';
 import {
   FormField,
   HairlineDivider,
@@ -355,6 +362,11 @@ export default function ListingFormContent({
   const [longitude, setLongitude] = useState<number | null>(initialValues?.longitude ?? null);
   const [description, setDescription] = useState(initialValues?.description ?? '');
   const [images, setImages] = useState<string[]>(initialValues?.images ?? []);
+  const [inventoryAutoImages, setInventoryAutoImages] = useState<string[]>([]);
+  const imagesManuallyEditedRef = useRef(false);
+  const initialAutoImagesRef = useRef<string[]>(initialValues?.images ?? []);
+  const [locatingLocation, setLocatingLocation] = useState(false);
+  const [locationGeoError, setLocationGeoError] = useState('');
   const [imageUploading, setImageUploading] = useState(false);
   const [activeSubmitAction, setActiveSubmitAction] = useState<'PUBLISH' | 'DRAFT' | 'KEEP' | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -378,7 +390,7 @@ export default function ListingFormContent({
       initialItemIds.length > 0
         ? initialItemIds.join('|')
         : (preselectedItemId ?? '');
-    const baseImages = (initialValues?.images ?? []).join('|');
+    const baseImages = initialAutoImagesRef.current.join('|');
     const basePrice =
       initialPrice !== undefined && initialPrice !== null ? String(initialPrice) : '';
     const isDirty =
@@ -583,6 +595,7 @@ export default function ListingFormContent({
   const handleSelectZone = (zone: LocationZone) => {
     if (formDisabled) return;
     clearFieldError('location');
+    setLocationGeoError('');
     if (locationCode === zone.code) {
       setLocationCode('');
       setLatitude(null);
@@ -592,6 +605,77 @@ export default function ListingFormContent({
     setLocationCode(zone.code);
     setLatitude(zone.latitude);
     setLongitude(zone.longitude);
+  };
+
+  const handleSelectedInventoryItemsChange = useCallback(
+    (selectedItems: InventoryItem[]) => {
+      const merged: string[] = [];
+      const seen = new Set<string>();
+      for (const item of selectedItems) {
+        for (const rawImg of item.images ?? []) {
+          const trimmed = rawImg?.trim();
+          if (trimmed && !seen.has(trimmed)) {
+            seen.add(trimmed);
+            merged.push(trimmed);
+            if (merged.length >= 5) break;
+          }
+        }
+        if (merged.length >= 5) break;
+      }
+      setInventoryAutoImages(merged);
+      if (
+        mode === 'create' &&
+        !imagesManuallyEditedRef.current &&
+        (initialValues?.images?.length ?? 0) === 0
+      ) {
+        initialAutoImagesRef.current = merged;
+        setImages(merged);
+        if (merged.length > 0) {
+          clearFieldError('images');
+        }
+      }
+    },
+    [initialValues?.images?.length, mode],
+  );
+
+  const handleUseCurrentLocation = async () => {
+    if (formDisabled || locatingLocation) return;
+    clearFieldError('location');
+    setLocationGeoError('');
+    setLocatingLocation(true);
+    try {
+      const result = await fetchCurrentLocation(locations);
+      setLatitude(result.latitude);
+      setLongitude(result.longitude);
+      if (result.nearestZone) {
+        setLocationCode(result.nearestZone.code);
+      }
+      if (!locationText.trim() && result.addressLabel) {
+        setLocationText(result.addressLabel);
+      }
+    } catch (err) {
+      setLocationGeoError(
+        err instanceof Error ? err.message : 'Không thể định vị vị trí hiện tại.',
+      );
+    } finally {
+      setLocatingLocation(false);
+    }
+  };
+
+  const handlePickMapCoordinates = async (coords: { latitude: number; longitude: number }) => {
+    if (formDisabled) return;
+    clearFieldError('location');
+    setLocationGeoError('');
+    setLatitude(coords.latitude);
+    setLongitude(coords.longitude);
+    const { zone } = findNearestZone(coords.latitude, coords.longitude, locations);
+    if (zone) {
+      setLocationCode(zone.code);
+    }
+    const label = await reverseGeocodeWithGoogleMaps(coords.latitude, coords.longitude);
+    if (label) {
+      setLocationText(label);
+    }
   };
 
   const validateAndBuildPayload = (targetAction: 'PUBLISH' | 'DRAFT' | 'KEEP') => {
@@ -684,8 +768,8 @@ export default function ListingFormContent({
       categoryId,
       locationCode: locationCode || null,
       locationText: trimmedLocationText || null,
-      latitude: selectedZone ? selectedZone.latitude : latitude,
-      longitude: selectedZone ? selectedZone.longitude : longitude,
+      latitude: latitude ?? selectedZone?.latitude ?? null,
+      longitude: longitude ?? selectedZone?.longitude ?? null,
       courseCode: courseCode.trim() ? courseCode.trim().toUpperCase() : null,
       courseName: courseName.trim() || null,
       author: author.trim() || null,
@@ -998,6 +1082,7 @@ export default function ListingFormContent({
                 : undefined
             }
             onNavigateToInventoryCreate={onNavigateToInventoryCreate}
+            onSelectedItemsChange={handleSelectedInventoryItemsChange}
             refreshKey={inventoryRefreshKey}
           />
         </View>
@@ -1398,12 +1483,24 @@ export default function ListingFormContent({
           <ListingImageManager
             images={images}
             onChange={(nextImages) => {
+              imagesManuallyEditedRef.current = true;
               clearFieldError('images');
               setImages(nextImages);
             }}
             disabled={formDisabled}
             error={fieldErrors.images}
             onUploadingChange={setImageUploading}
+            inventoryDefaultImages={inventoryAutoImages}
+            usingInventoryDefaults={
+              inventoryAutoImages.length > 0 &&
+              images.length > 0 &&
+              images.join('|') === inventoryAutoImages.join('|')
+            }
+            onRestoreInventoryImages={() => {
+              imagesManuallyEditedRef.current = false;
+              clearFieldError('images');
+              setImages(inventoryAutoImages);
+            }}
           />
         </View>
 
@@ -1417,7 +1514,53 @@ export default function ListingFormContent({
         >
           <SectionHeading
             title="Khu vực giao nhận"
-            subtitle="Chọn khu vực gần bạn để sinh viên dễ tìm và hẹn giao nhận."
+            subtitle="Chọn khu vực, dùng vị trí hiện tại hoặc ghim trực tiếp trên Google Maps."
+          />
+
+          <View style={styles.geoActionRow}>
+            <Pressable
+              testID="listing-form-use-current-location"
+              accessibilityRole="button"
+              accessibilityLabel="Lấy vị trí hiện tại trên bản đồ"
+              disabled={formDisabled || locatingLocation}
+              onPress={() => void handleUseCurrentLocation()}
+              style={({ pressed }) => [
+                styles.geoActionBtn,
+                (formDisabled || locatingLocation) && styles.disabledState,
+                pressed && !formDisabled && styles.pressedState,
+              ]}
+            >
+              {locatingLocation ? (
+                <ActivityIndicator size="small" color={semantic.color.accent} />
+              ) : (
+                <Icon name="crosshair" size={15} color={semantic.color.accent} />
+              )}
+              <Text style={styles.geoActionText}>
+                {locatingLocation ? 'Đang lấy vị trí…' : 'Lấy vị trí hiện tại (GPS)'}
+              </Text>
+            </Pressable>
+          </View>
+
+          {locationGeoError ? (
+            <InlineBanner tone="danger" message={locationGeoError} />
+          ) : null}
+
+          <GoogleMapCard
+            mode="picker"
+            testID="listing-form-google-map"
+            zones={locations}
+            selectedZoneCode={locationCode || null}
+            latitude={latitude ?? selectedZone?.latitude}
+            longitude={longitude ?? selectedZone?.longitude}
+            currentLocation={
+              latitude !== null && longitude !== null ? { latitude, longitude } : null
+            }
+            markerLabel={locationText.trim() || selectedZone?.name || 'Điểm giao nhận'}
+            locating={locatingLocation}
+            onPressCurrentLocation={() => void handleUseCurrentLocation()}
+            onSelectZone={handleSelectZone}
+            onSelectCoordinates={(coords) => void handlePickMapCoordinates(coords)}
+            height={176}
           />
 
           {loadingReferences && groupedLocations.length === 0 ? (
@@ -1946,6 +2089,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: primitive.space[1.5],
+  },
+  geoActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: primitive.space[2],
+  },
+  geoActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+    minHeight: component.button.minHeightSm,
+    paddingHorizontal: primitive.space[3],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accentSoft,
+    borderWidth: 1,
+    borderColor: semantic.color.accentBorder,
+  },
+  geoActionText: {
+    ...semantic.type.label,
+    color: semantic.color.accent,
   },
   selectedZoneText: {
     ...semantic.type.label,

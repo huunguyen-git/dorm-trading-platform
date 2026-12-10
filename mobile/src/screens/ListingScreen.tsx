@@ -27,6 +27,7 @@ import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-cont
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
 import { MediaImage } from '../components/MediaImage';
+import { GoogleMapCard } from '../components/GoogleMapCard';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
 import type { InventoryItemStatus } from '../inventory/types';
@@ -114,9 +115,12 @@ export default function ListingScreen() {
     detailError,
     detailNotFound,
     categories,
+    locations,
     loadDetail,
     clearDetail,
   } = useDiscovery();
+
+  const safeLocations = useMemo(() => (Array.isArray(locations) ? locations : []), [locations]);
 
   const previewSummary = useMemo<ListingSummary | null>(() => {
     if (!params?.listing) return null;
@@ -322,6 +326,10 @@ export default function ListingScreen() {
   const hasTextbookInfo = Boolean(display.courseCode || display.courseName || display.author);
   const postedDate = formatShortDate(display.publishedAt ?? display.createdAt);
   const locationZoneName = display.locationName ?? display.locationCode ?? 'ĐHQG-HCM';
+  const matchedLocationZone =
+    safeLocations.find((z) => z.code === display.locationCode) ?? null;
+  const resolvedLatitude = display.latitude ?? matchedLocationZone?.latitude ?? null;
+  const resolvedLongitude = display.longitude ?? matchedLocationZone?.longitude ?? null;
   const actualItemCount = detail ? detail.items.length : display.itemCount;
   const comboItemCount = actualItemCount > 0 ? actualItemCount : 2;
   const showUrgentStatusBadge = display.status !== 'CONG_KHAI';
@@ -1404,6 +1412,17 @@ export default function ListingScreen() {
               ) : null}
             </View>
           </View>
+
+          {resolvedLatitude !== null && resolvedLongitude !== null ? (
+            <GoogleMapCard
+              mode="detail"
+              testID="listing-detail-google-map"
+              latitude={resolvedLatitude}
+              longitude={resolvedLongitude}
+              markerLabel={display.locationText ? `${locationZoneName} · ${display.locationText}` : locationZoneName}
+              height={176}
+            />
+          ) : null}
 
           <View style={styles.handoffTipRow}>
             <Icon name="shield" size={15} color={semantic.color.freeFg} />
