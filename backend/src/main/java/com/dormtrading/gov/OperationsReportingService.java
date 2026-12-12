@@ -1,5 +1,6 @@
 package com.dormtrading.gov;
 
+import com.dormtrading.order.dispute.DisputeService;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.DayOfWeek;
@@ -8,7 +9,9 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,29 +37,39 @@ public class OperationsReportingService {
     public record DisputeCase(UUID orderId, String buyer, String seller, Instant openedAt, Instant closedAt, String outcome) {}
     public record MonthlyDisputes(String month, DisputeTotals totals, List<DisputeCase> cases, int page, boolean hasNext) {}
 
-    public Dashboard dashboard(String zone) {
+    public Dashboard dashboard(UUID moderatorId, String zone) {
         if (zone != null && !zone.matches("[A-Z0-9_]{1,50}")) {
             throw new GovernanceFailure(400, "INVALID_INPUT", "Mã khu vực không hợp lệ.");
         }
-        Instant now = clock.instant();
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         LocalDate week = now.atZone(VN).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         Timestamp from = Timestamp.from(week.atStartOfDay(VN).toInstant());
+        var reports = ReportModerationService.pendingGroups(moderatorId);
+        List<Object> queueArgs = new ArrayList<>();
+        queueArgs.add(Timestamp.from(now));
+        queueArgs.addAll(List.of(moderatorId, moderatorId)); // dispute parties
+        queueArgs.addAll(List.of(moderatorId, moderatorId)); // review and complaint parties
+        queueArgs.addAll(reports.args());
         List<Queue> queues = db.query("""
                 SELECT 'profiles' AS code, count(*) AS pending, 0 AS overdue
                   FROM thanh_viens
                   WHERE email_verified AND ly_do_tu_choi IS NULL AND trang_thai_tai_khoan <> 'VO_HIEU_HOA'
                     AND (NOT profile_approved OR cho_duyet_lai)
                 UNION ALL
-                SELECT 'disputes', count(*), count(*) FILTER (WHERE
-                    COALESCE(han_phan_hoi_kdv, thoi_diem_chuyen_xu_ly + INTERVAL '3 days') < ?)
-                  FROM giao_dichs WHERE trang_thai = 'CHO_XU_LY'
+                SELECT 'disputes', count(*), count(*) FILTER (WHERE %s <= ?)
+                  FROM giao_dichs g WHERE g.trang_thai = 'CHO_XU_LY'
+                    AND g.nguoi_ban_id <> ? AND g.nguoi_mua_id <> ?
                 UNION ALL
-                SELECT 'reviews', (SELECT count(*) FROM danh_gias WHERE trang_thai = 'CHO_XET')
-                    + (SELECT count(*) FROM khieu_nais WHERE trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY')), 0
+                SELECT 'reviews', count(*), 0 FROM (
+                    SELECT ma_danh_gia FROM danh_gias WHERE trang_thai = 'CHO_XET'
+                    UNION ALL
+                    SELECT ma_danh_gia FROM khieu_nais WHERE trang_thai = 'CHO_XU_LY'
+                ) pending JOIN danh_gias d USING (ma_danh_gia)
+                  WHERE d.nguoi_danh_gia_id <> ? AND d.nguoi_bi_danh_gia_id <> ?
                 UNION ALL
-                SELECT 'reports', count(DISTINCT (loai_doi_tuong, doi_tuong_id, danh_muc_vi_pham)), 0 FROM bao_caos
-                  WHERE trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY')
-                """, (rs, n) -> new Queue(rs.getString(1), rs.getLong(2), rs.getLong(3)), Timestamp.from(now));
+                SELECT 'reports', (%s), 0
+                """.formatted(DisputeService.RESPONSE_DEADLINE_SQL, reports.countSql()),
+                (rs, n) -> new Queue(rs.getString(1), rs.getLong(2), rs.getLong(3)), queueArgs.toArray());
         List<Stage> funnel = db.query("""
                 SELECT event_type, count(*), coalesce(sum(result_count), 0), coalesce(sum(displayed_count), 0),
                     count(*) FILTER (WHERE result_count = 0)

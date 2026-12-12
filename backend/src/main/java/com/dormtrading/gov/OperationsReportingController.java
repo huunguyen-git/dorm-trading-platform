@@ -1,5 +1,8 @@
 package com.dormtrading.gov;
 
+import com.dormtrading.catalog.ListingValidation;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -15,8 +18,9 @@ public class OperationsReportingController {
     }
 
     @GetMapping("/dashboard")
-    public OperationsReportingService.Dashboard dashboard(@RequestParam(required = false) String zone) {
-        return reports.dashboard(zone);
+    public OperationsReportingService.Dashboard dashboard(
+            @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String zone) {
+        return reports.dashboard(ListingValidation.requireUserId(jwt), zone);
     }
 
     @GetMapping("/senior/statistics/monthly-disputes")

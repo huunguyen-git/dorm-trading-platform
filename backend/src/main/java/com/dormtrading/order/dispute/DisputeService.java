@@ -69,6 +69,18 @@ public class DisputeService {
 
     public static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     public static final int SLA_RESPONSE_BUSINESS_DAYS = 3;
+
+    // UC-29: legacy rows may still await deadline backfill. Use the same deadline for
+    // queue ordering and dashboard counts, independent of the database session time zone.
+    public static final String RESPONSE_DEADLINE_SQL = """
+            COALESCE(g.han_phan_hoi_kdv, (
+                SELECT date_trunc('milliseconds', g.thoi_diem_chuyen_xu_ly) + n * INTERVAL '24 hours'
+                FROM generate_series(1, 7) AS days(n)
+                WHERE EXTRACT(ISODOW FROM (g.thoi_diem_chuyen_xu_ly AT TIME ZONE '%s') + n * INTERVAL '1 day') <= 5
+                ORDER BY n LIMIT 1 OFFSET %d
+            ))
+            """.formatted(VIETNAM_ZONE, SLA_RESPONSE_BUSINESS_DAYS - 1);
+
     public static final int REVIEW_WINDOW_DAYS = 15;
     public static final int OVERDUE_CONFIRM_HOURS = 24;
     public static final int MIN_BASIS_LENGTH = 10;
@@ -303,12 +315,12 @@ public class DisputeService {
                                  WHEN g.trang_thai = 'CHO_XU_LY' THEN 1
                                  ELSE 2
                              END ASC,
-                             CASE WHEN g.trang_thai = 'CHO_XU_LY' THEN COALESCE(g.han_phan_hoi_kdv, g.thoi_diem_chuyen_xu_ly + INTERVAL '3 days') END ASC NULLS LAST,
+                             CASE WHEN g.trang_thai = 'CHO_XU_LY' THEN %s END ASC NULLS LAST,
                              CASE WHEN g.trang_thai = 'CHO_XU_LY' THEN g.thoi_diem_chuyen_xu_ly END ASC NULLS LAST,
                              COALESCE(qd.thoi_diem, g.updated_at) DESC,
                              g.ma_giao_dich DESC
                          LIMIT ? OFFSET ?
-                        """,
+                        """.formatted(RESPONSE_DEADLINE_SQL),
                 (rs, rowNum) -> mapSummaryRow(rs, current),
                 pageParams.toArray()
         );

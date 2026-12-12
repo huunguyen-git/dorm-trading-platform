@@ -58,19 +58,18 @@ public class ReportModerationService {
                                 boolean penaltyApplied, Integer scoreAfter, String accountStatusAfter,
                                 boolean listingHidden) {}
 
-    @Transactional(readOnly = true)
-    public GovernanceService.Page<ReportGroup> groups(Jwt jwt, String status, String category, String targetType,
-                                                      String q, int page, int size) {
-        UUID moderatorId = actorId(jwt);
-        String effectiveStatus = (status == null || status.isBlank()) ? "CHO_XU_LY" : status.strip();
-        if (!STATUS_FILTERS.contains(effectiveStatus)) {
-            throw invalid("Trạng thái nhóm báo cáo không hợp lệ.");
+    record GroupQuery(String fromWhereGroupBy, List<Object> args) {
+        String countSql() {
+            return "SELECT count(*) FROM (SELECT 1" + fromWhereGroupBy + ") groups_visible";
         }
-        if (targetType != null && !targetType.isBlank() && !TARGET_TYPES.contains(targetType.strip())) {
-            throw invalid("Loại đối tượng báo cáo không hợp lệ.");
-        }
-        bounds(page, size);
+    }
 
+    static GroupQuery pendingGroups(UUID moderatorId) {
+        return groupQuery(moderatorId, "CHO_XU_LY", null, null, null);
+    }
+
+    private static GroupQuery groupQuery(UUID moderatorId, String effectiveStatus, String category,
+                                         String targetType, String q) {
         String statusCondition = "CHO_XU_LY".equals(effectiveStatus)
                 ? "b.trang_thai IN ('CHO_XU_LY', 'DANG_XU_LY')"
                 : "b.trang_thai = 'DA_XU_LY'";
@@ -119,13 +118,27 @@ public class ReportModerationService {
                 "qd.ma_quyet_dinh, qd.ket_luan, qd.ma_thang_phat, qd.ten_thang_phat_snapshot, " +
                 "qd.diem_tru_snapshot, qd.can_cu, qd.quyet_dinh_goc_id, qd.nguoi_ra_quyet_dinh_id, " +
                 "m.ho_ten, qd.thoi_diem";
+        return new GroupQuery(joins + where + groupBy, List.copyOf(args));
+    }
 
-        Long totalObj = db.queryForObject(
-                "SELECT count(*) FROM (SELECT 1" + joins + where + groupBy + ") g",
-                Long.class, args.toArray());
+    @Transactional(readOnly = true)
+    public GovernanceService.Page<ReportGroup> groups(Jwt jwt, String status, String category, String targetType,
+                                                      String q, int page, int size) {
+        UUID moderatorId = actorId(jwt);
+        String effectiveStatus = (status == null || status.isBlank()) ? "CHO_XU_LY" : status.strip();
+        if (!STATUS_FILTERS.contains(effectiveStatus)) {
+            throw invalid("Trạng thái nhóm báo cáo không hợp lệ.");
+        }
+        if (targetType != null && !targetType.isBlank() && !TARGET_TYPES.contains(targetType.strip())) {
+            throw invalid("Loại đối tượng báo cáo không hợp lệ.");
+        }
+        bounds(page, size);
+
+        GroupQuery query = groupQuery(moderatorId, effectiveStatus, category, targetType, q);
+        Long totalObj = db.queryForObject(query.countSql(), Long.class, query.args().toArray());
         long total = totalObj == null ? 0L : totalObj;
 
-        List<Object> pageArgs = new ArrayList<>(args);
+        List<Object> pageArgs = new ArrayList<>(query.args());
         pageArgs.add(size);
         pageArgs.add((long) page * size);
 
@@ -138,7 +151,7 @@ public class ReportModerationService {
                 "m.ho_ten AS moderator_name, qd.thoi_diem AS decided_at";
 
         List<ReportGroup> items = db.query(
-                select + joins + where + groupBy +
+                select + query.fromWhereGroupBy() +
                         " ORDER BY max(b.thoi_diem_tao) DESC, b.loai_doi_tuong, b.doi_tuong_id LIMIT ? OFFSET ?",
                 (rs, n) -> {
                     UUID decisionId = rs.getObject("ma_quyet_dinh", UUID.class);
