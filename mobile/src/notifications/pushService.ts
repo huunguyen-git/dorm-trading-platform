@@ -18,6 +18,17 @@ let permissionPrompt: Promise<Notifications.NotificationPermissionsStatus | null
 const PUSH_PERMISSION_PROMPTED = 'push_permission_prompted';
 const pushedLocalIds = new Set<string>();
 
+function claimBanner(id: unknown): boolean {
+  if (typeof id !== 'string' || id.length === 0) return true;
+  if (pushedLocalIds.has(id)) return false;
+  pushedLocalIds.add(id);
+  if (pushedLocalIds.size > 500) {
+    const oldest = pushedLocalIds.values().next().value;
+    if (oldest) pushedLocalIds.delete(oldest);
+  }
+  return true;
+}
+
 export function notificationSessionId(token: string | null): string | null {
   const payload = token?.split('.')[1];
   if (!payload) return null;
@@ -41,7 +52,10 @@ export function configureForegroundPushHandler(): void {
   handlerConfigured = true;
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
-      const show = notificationMatchesSession(notification.request.content.data);
+      const { content, trigger } = notification.request;
+      const remote = trigger && 'type' in trigger && trigger.type === 'push';
+      const show = notificationMatchesSession(content.data) &&
+        (!remote || claimBanner(content.data?.notificationId));
       return {
         shouldShowBanner: show,
         shouldShowList: show,
@@ -161,11 +175,10 @@ export async function presentLocalPushNotification(
   notification: Pick<AppNotification, 'id' | 'type' | 'listingId' | 'orderId'>,
   sessionId: string,
 ): Promise<void> {
-  if (!notification.id || pushedLocalIds.has(notification.id)) return;
-  pushedLocalIds.add(notification.id);
+  if (!notification.id) return;
   configureForegroundPushHandler();
   await ensureAndroidChannels();
-  if (!notificationMatchesSession({ sessionId })) return;
+  if (!notificationMatchesSession({ sessionId }) || !claimBanner(notification.id)) return;
 
   const channelId =
     notification.type.startsWith('RESERVATION_') ||
