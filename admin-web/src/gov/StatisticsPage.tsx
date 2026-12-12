@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { api as request } from '../api/client';
 import { errorMessage, listPath, LoadState, Pagination, usePage } from './shared';
 import {
@@ -24,6 +25,66 @@ function useData<T>(path: string, tick: number) {
   return state;
 }
 
+type MonthlyDisputes = {
+  month: string;
+  totals: { opened: number; closed: number; completed: number; cancelled: number; meanHours: number };
+  cases: { orderId: string; buyer: string; seller: string; openedAt: string; closedAt: string | null; outcome: string }[];
+  hasNext: boolean;
+};
+
+const disputeDate = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
+});
+const outcomeLabels: Record<string, string> = { HOAN_TAT: 'Hoàn tất', HUY: 'Đã hủy', CHO_XU_LY: 'Đang xử lý' };
+
+function MonthlyDisputesPanel({ tick, reload }: { tick: number; reload: () => void }) {
+  const [month, setMonth] = useState('');
+  const [page, setPage] = useState(0);
+  const query = new URLSearchParams({ page: String(page) });
+  if (month) query.set('month', month);
+  const report = useData<MonthlyDisputes>(`${statisticsApi}/monthly-disputes?${query}`, tick);
+  const data = report.data;
+  return <section className="panel stack" id="monthly-disputes">
+    <h2>Tranh chấp theo tháng</h2>
+    <div className="field">
+      <label htmlFor="stats-dispute-month">Tháng báo cáo</label>
+      <input id="stats-dispute-month" type="month" value={month || data?.month || ''}
+        onChange={(event) => { setMonth(event.target.value); setPage(0); }} />
+    </div>
+    <LoadState {...report} empty={false} emptyText="" reload={reload} />
+    {data?.totals && <>
+      <div className="account-grid">
+        <div className="account-card"><h3>Mở trong tháng</h3><strong>{data.totals.opened}</strong></div>
+        <div className="account-card">
+          <h3>Kết thúc trong tháng</h3>
+          <strong>{data.totals.closed}</strong>
+          <p>{data.totals.completed} hoàn tất · {data.totals.cancelled} hủy</p>
+        </div>
+        <div className="account-card"><h3>Thời gian xử lý trung bình</h3>
+          <strong>{data.totals.closed > 0 ? `${data.totals.meanHours.toLocaleString('vi-VN')} giờ` : '—'}</strong>
+        </div>
+      </div>
+      {data.cases.length === 0 ? <p className="notice">Không có hồ sơ mở hoặc kết thúc trong tháng này.</p> :
+        <div style={{ overflowX: 'auto' }}>
+          <table className="data-table">
+            <thead><tr><th>Giao dịch</th><th>Người mua</th><th>Người bán</th><th>Mở lúc</th><th>Kết thúc lúc</th><th>Kết quả hiện tại</th></tr></thead>
+            <tbody>{data.cases.map((item) => <tr key={item.orderId}>
+              <td><Link to={`/disputes/${item.orderId}`}>{item.orderId.slice(0, 8)}</Link></td>
+              <td>{item.buyer}</td><td>{item.seller}</td>
+              <td>{disputeDate.format(new Date(item.openedAt))}</td>
+              <td>{item.closedAt ? disputeDate.format(new Date(item.closedAt)) : '—'}</td>
+              <td>{outcomeLabels[item.outcome] ?? item.outcome}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+    </>}
+    <div className="pager">
+      <button className="button" disabled={page === 0 || report.loading} onClick={() => setPage(page - 1)}>Trang trước</button>
+      <button className="button" disabled={!data?.hasNext || report.loading} onClick={() => setPage(page + 1)}>Trang sau</button>
+    </div>
+  </section>;
+}
+
 export default function StatisticsPage() {
   const [semesters, setSemesters] = useState<SemesterOption[]>([]);
   const [semester, setSemester] = useState('');
@@ -31,6 +92,11 @@ export default function StatisticsPage() {
   const [minDisputes, setMinDisputes] = useState(1);
   const [userPage, setUserPage] = useState(0);
   const [tick, setTick] = useState(0);
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (hash === '#monthly-disputes') document.getElementById('monthly-disputes')?.scrollIntoView?.();
+  }, [hash]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -148,10 +214,12 @@ export default function StatisticsPage() {
         {topSubjects.data && (
           <>
             {!topSubjects.data.searchTrackingActive && (
-              <p className="notice">
-                Lượt tìm kiếm hiện hiển thị 0 do module tìm kiếm chưa ghi nhận log truy vấn.
-              </p>
+              <p className="notice">Chưa thu thập lượt tìm kiếm cho học kỳ này.</p>
             )}
+            {topSubjects.data.searchTrackingActive && topSubjects.data.searchTrackingSince &&
+              topSubjects.data.searchTrackingSince > topSubjects.data.period.from && (
+                <p className="notice">Có dữ liệu tìm kiếm từ {disputeDate.format(new Date(topSubjects.data.searchTrackingSince))}.</p>
+              )}
             {topSubjects.data.items.length === 0 ? (
               <p className="notice">Chưa có dữ liệu môn học trong kỳ này.</p>
             ) : (
@@ -172,7 +240,7 @@ export default function StatisticsPage() {
                       <td>{item.subjectName}</td>
                       <td>{item.exchangedCount}</td>
                       <td>{item.activeListingCount}</td>
-                      <td>{item.searchCount}</td>
+                      <td>{topSubjects.data?.searchTrackingActive ? item.searchCount : 'Chưa thu thập'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -312,6 +380,7 @@ export default function StatisticsPage() {
           </>
         )}
       </section>
+      <MonthlyDisputesPanel tick={tick} reload={() => setTick((value) => value + 1)} />
     </section>
   );
 }

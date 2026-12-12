@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError, api, attachment } from '../api/client';
 import type * as ApiClient from '../api/client';
@@ -228,15 +229,28 @@ it('renders statistics dashboard sections for senior admin', async () => {
         total: 1,
       } as never;
     }
+    if (path.startsWith('/admin/senior/statistics/monthly-disputes')) {
+      return {
+        month: '2026-12', totals: { opened: 0, closed: 1, completed: 1, cancelled: 0, meanHours: 3 },
+        cases: [{
+          orderId: '12345678', buyer: 'Người mua tranh chấp', seller: 'Người bán tranh chấp',
+          openedAt: '2026-11-30T14:00:00Z', closedAt: '2026-11-30T17:00:00Z', outcome: 'HOAN_TAT',
+        }],
+        hasNext: false,
+      } as never;
+    }
     return undefined as never;
   });
 
-  render(<StatisticsPage />);
+  render(<MemoryRouter><StatisticsPage /></MemoryRouter>);
 
   expect(await screen.findByText('40.00%')).toBeInTheDocument();
   expect(await screen.findByText('Lập trình hướng đối tượng')).toBeInTheDocument();
   expect(await screen.findByText('KTX Khu A')).toBeInTheDocument();
   expect(await screen.findByText('Lê Văn C')).toBeInTheDocument();
+  expect(await screen.findByText('Chưa thu thập lượt tìm kiếm cho học kỳ này.')).toBeInTheDocument();
+  expect(await screen.findByText('Người mua tranh chấp')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '12345678' })).toHaveAttribute('href', '/disputes/12345678');
 });
 
 it('resolves duplicate report group with originalDecisionId and handles conflict-of-interest', async () => {
