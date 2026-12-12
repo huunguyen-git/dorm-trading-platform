@@ -9,7 +9,7 @@ import { useDiscovery } from '../listings/discoveryStore';
 import type { ListingDetail } from '../listings/types';
 import { useChat } from './store';
 import * as chatApi from './api';
-import type { ChatMessage, ConversationDetail, ConversationSummary } from './types';
+import type { ChatMessage, ChatPage, ConversationDetail, ConversationSummary } from './types';
 import ConversationsScreen from '../screens/ConversationsScreen';
 import ChatScreen from '../screens/ChatScreen';
 import ListingScreen from '../screens/ListingScreen';
@@ -278,6 +278,7 @@ function makeSampleListingDetail(overrides: Partial<ListingDetail> = {}): Listin
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockedChatApi.fetchOlderMessages.mockReset();
   jest.useRealTimers();
   focusCleanup = undefined;
   for (const key of Object.keys(mockRouteParams)) {
@@ -502,6 +503,47 @@ describe('Phân trang hộp thư và lịch sử', () => {
     expect(mockedChatApi.fetchConversations).toHaveBeenCalledWith(undefined, 'inbox-anchor');
     expect(useChat.getState().conversations.map((row) => row.id)).toEqual(['conv-1', 'conv-older']);
     expect(useChat.getState().nextConversationCursor).toBeNull();
+  });
+
+  test('keeps the displaced message when a refresh wins the race against the first history page', async () => {
+    const messages = Array.from({ length: 502 }, (_, i) =>
+      makeTextMessage({ id: `m${i + 1}`, sequenceNumber: i + 1, clientMessageId: null }));
+    mockedChatApi.fetchConversationDetail
+      .mockResolvedValueOnce(makeSampleDetail({ messages: messages.slice(1, 501), version: 501, olderCursor: 'before-2' }))
+      .mockResolvedValueOnce(makeSampleDetail({ messages: messages.slice(2), version: 502, olderCursor: 'before-3' }));
+    let finish!: (page: ChatPage<ChatMessage>) => void;
+    mockedChatApi.fetchOlderMessages.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const chat = useChat.getState;
+    await chat().loadConversationDetail('conv-1');
+    const history = chat().loadOlderMessages('conv-1');
+    await chat().loadConversationDetail('conv-1');
+    finish({ items: [messages[0]], hasNext: false, nextCursor: null });
+    await history;
+    const detail = chat().detailsById['conv-1'];
+    expect(detail.messages.map((m) => m.id)).toEqual(messages.map((m) => m.id));
+    expect(detail.olderCursor).toBeNull();
+  });
+
+  test('a disjoint refresh keeps its own cursor until the gap is filled', async () => {
+    const messages = [1, 2, 3, 4].map((n) =>
+      makeTextMessage({ id: `m${n}`, sequenceNumber: n, clientMessageId: null }));
+    mockedChatApi.fetchConversationDetail
+      .mockResolvedValueOnce(makeSampleDetail({ messages: [messages[1]], version: 2, olderCursor: 'before-2' }))
+      .mockResolvedValueOnce(makeSampleDetail({ messages: [messages[3]], version: 4, olderCursor: 'before-4' }));
+    let finish!: (page: ChatPage<ChatMessage>) => void;
+    mockedChatApi.fetchOlderMessages
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ items: messages.slice(0, 3), hasNext: false, nextCursor: null });
+    const chat = useChat.getState;
+    await chat().loadConversationDetail('conv-1');
+    const history = chat().loadOlderMessages('conv-1');
+    await chat().loadConversationDetail('conv-1');
+    finish({ items: [messages[0]], hasNext: false, nextCursor: null });
+    await history;
+    expect(chat().detailsById['conv-1'].olderCursor).toBe('before-4');
+    await chat().loadOlderMessages('conv-1');
+    expect(mockedChatApi.fetchOlderMessages).toHaveBeenLastCalledWith('conv-1', 'before-4');
+    expect(chat().detailsById['conv-1'].messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4']);
   });
 
   test('keeps older messages when a fresh detail page arrives', async () => {

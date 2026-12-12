@@ -588,13 +588,15 @@ export const useChat = create<ChatState>((set, get) => {
       const cursor = get().detailsById[conversationId]?.olderCursor;
       if (!cursor || get().loadingOlderMessages[conversationId]) return;
       const guard = captureSessionGuard();
+      // Pin the current window before a refresh can displace its oldest messages.
+      historyOpened.add(conversationId);
       set((state) => ({ loadingOlderMessages: { ...state.loadingOlderMessages, [conversationId]: true }, error: null }));
       try {
         const page = await chatApi.fetchOlderMessages(conversationId, cursor);
         if (!isGuardActive(guard)) return;
         const detail = get().detailsById[conversationId];
-        if (!detail) return;
-        historyOpened.add(conversationId);
+        // A disjoint refresh needs its own cursor to fill the gap first.
+        if (detail?.olderCursor !== cursor) return;
         const knownIds = new Set(detail.messages.map((message) => message.id));
         const older = page.items.filter((message) => !knownIds.has(message.id));
         set((state) => ({
@@ -604,7 +606,9 @@ export const useChat = create<ChatState>((set, get) => {
           },
         }));
       } catch (err) {
-        if (isGuardActive(guard)) set({ error: err instanceof Error ? err.message : 'Không thể tải tin nhắn cũ.' });
+        if (isGuardActive(guard) && get().detailsById[conversationId]?.olderCursor === cursor) {
+          set({ error: err instanceof Error ? err.message : 'Không thể tải tin nhắn cũ.' });
+        }
       } finally {
         if (isGuardActive(guard)) {
           set((state) => ({ loadingOlderMessages: { ...state.loadingOlderMessages, [conversationId]: false } }));
