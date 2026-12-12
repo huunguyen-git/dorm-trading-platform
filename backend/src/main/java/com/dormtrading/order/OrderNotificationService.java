@@ -55,11 +55,13 @@ public class OrderNotificationService {
         if (recipientId == null || type == null) {
             return;
         }
-        db.update(
+        UUID eventId = db.queryForObject(
                 """
                 INSERT INTO thong_baos(nguoi_nhan_id, loai, tieu_de, noi_dung, ma_tin, ma_giao_dich, da_doc, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, FALSE, ?)
+                RETURNING id
                 """,
+                UUID.class,
                 recipientId,
                 type.name(),
                 title,
@@ -79,7 +81,7 @@ public class OrderNotificationService {
                 pushData.put("orderId", orderId.toString());
             }
             String channel = type.name().startsWith("REVIEW_") ? "general" : "orders";
-            expoPushSender.sendAfterCommit(recipientId, channel, pushData);
+            expoPushSender.enqueue(eventId, recipientId, channel, pushData);
         }
     }
 
@@ -154,11 +156,13 @@ public class OrderNotificationService {
                     pending.orderId()
             );
 
-            db.update(
+            UUID eventId = db.queryForObject(
                     """
                     INSERT INTO thong_baos(nguoi_nhan_id, loai, tieu_de, noi_dung, ma_tin, ma_giao_dich, da_doc, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, FALSE, ?)
+                    RETURNING id
                     """,
+                    UUID.class,
                     pending.buyerId(),
                     OrderDtos.NotificationType.LISTING_UPDATED_WITH_PENDING_REQUEST.name(),
                     "Tin bạn đang giữ chỗ vừa cập nhật",
@@ -169,7 +173,8 @@ public class OrderNotificationService {
             );
 
             if (expoPushSender != null) {
-                expoPushSender.sendAfterCommit(
+                expoPushSender.enqueue(
+                        eventId,
                         pending.buyerId(),
                         "orders",
                         Map.of(

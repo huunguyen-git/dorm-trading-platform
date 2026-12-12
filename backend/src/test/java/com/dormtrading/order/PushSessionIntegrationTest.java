@@ -17,6 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,6 +35,7 @@ class PushSessionIntegrationTest extends BaseIntegrationTest {
     @Autowired AuthService auth;
     @Autowired JdbcTemplate db;
     @Autowired Clock clock;
+    @Autowired PlatformTransactionManager transactions;
     private final List<JsonNode> sentPayloads = new ArrayList<>();
     private ExpoPushSender sender;
     private HttpClient http;
@@ -52,7 +55,7 @@ class PushSessionIntegrationTest extends BaseIntegrationTest {
             sentPayloads.add(json.valueToTree(call.getArgument(0)));
             return call.callRealMethod();
         }).when(json).writeValueAsString(any());
-        sender = new ExpoPushSender(db, json, clock, true, http, Runnable::run);
+        sender = new ExpoPushSender(db, json, clock, true, http);
     }
 
     @Test
@@ -117,13 +120,57 @@ class PushSessionIntegrationTest extends BaseIntegrationTest {
         String revokedDevice = deviceToken();
         register(expired, expiredDevice);
         register(revoked, revokedDevice);
+        enqueue(expired, UUID.randomUUID());
         db.update("UPDATE auth_session SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 day' WHERE id = ?", sessionId(expired));
         db.update("UPDATE auth_session SET revoked = TRUE WHERE id = ?", sessionId(revoked));
 
-        sendTo(expired);
+        sender.processDue();
         assertThat(sentPayloads).isEmpty();
         assertThat(boundSession(expiredDevice)).containsExactly(sessionId(expired));
         assertThat(boundSession(revokedDevice)).containsExactly(sessionId(revoked));
+    }
+
+    @Test
+    void workerRestartRetriesAndRecordsReceiptWithoutEnqueuingADuplicate() throws Exception {
+        var session = member();
+        register(session, deviceToken());
+        UUID event = UUID.randomUUID();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            enqueue(session, event);
+            status.setRollbackOnly();
+        });
+        assertThat(outboxState(event)).isEmpty();
+        enqueue(session, event);
+        enqueue(session, event);
+        assertThat(outboxState(event)).containsExactly("SEND");
+        when(response.statusCode()).thenReturn(503, 200);
+        sender.processDue();
+        assertThat(outboxState(event)).containsExactly("SEND");
+        sender.processDue();
+        assertThat(sentPayloads).hasSize(1);
+
+        // A crashed worker's lease must expire before another instance can resume this row.
+        db.update("""
+                UPDATE push_outbox SET next_attempt_at = CURRENT_TIMESTAMP - INTERVAL '1 second',
+                    lease_id = gen_random_uuid(), lease_until = CURRENT_TIMESTAMP + INTERVAL '1 minute'
+                WHERE event_id = ?
+                """, event);
+        var restarted = new ExpoPushSender(db, json, clock, true, http);
+        restarted.processDue();
+        assertThat(sentPayloads).hasSize(1);
+        db.update("UPDATE push_outbox SET lease_until = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE event_id = ?", event);
+        restarted.processDue();
+        assertThat(outboxState(event)).containsExactly("RECEIPT");
+        assertThat(sentPayloads).extracting(p -> p.at("/data/notificationId").asText())
+                .containsExactly(event.toString(), event.toString());
+        db.update("UPDATE push_outbox SET next_attempt_at = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE event_id = ?", event);
+        when(response.body()).thenReturn("{\"data\":{\"test-ticket\":{\"status\":\"ok\"}}}");
+        restarted.processDue();
+        assertThat(outboxState(event)).containsExactly("DELIVERED");
+    }
+
+    private List<String> outboxState(UUID event) {
+        return db.queryForList("SELECT state FROM push_outbox WHERE event_id = ?", String.class, event);
     }
 
     private AuthService.Session member() {
@@ -156,6 +203,11 @@ class PushSessionIntegrationTest extends BaseIntegrationTest {
     }
 
     private void sendTo(AuthService.Session session) {
-        sender.sendAfterCommit(session.user().id(), "messages", Map.of("type", "CHAT_MESSAGE"));
+        enqueue(session, UUID.randomUUID());
+        sender.processDue();
+    }
+
+    private void enqueue(AuthService.Session session, UUID event) {
+        sender.enqueue(event, session.user().id(), "messages", Map.of("type", "CHAT_MESSAGE"));
     }
 }

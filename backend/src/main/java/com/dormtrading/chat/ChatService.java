@@ -499,13 +499,14 @@ public class ChatService {
         }
     }
 
-    private void notifyCounterpartyPush(ConversationRow conv, UUID senderId) {
+    private void notifyCounterpartyPush(ConversationRow conv, UUID senderId, UUID eventId) {
         if (expoPushSender == null) {
             return;
         }
         boolean senderIsBuyer = conv.buyerId().equals(senderId);
         UUID recipientId = senderIsBuyer ? conv.sellerId() : conv.buyerId();
-        expoPushSender.sendAfterCommit(
+        expoPushSender.enqueue(
+                eventId,
                 recipientId,
                 "messages",
                 Map.of("type", "CHAT_MESSAGE", "conversationId", conv.id().toString())
@@ -582,7 +583,7 @@ public class ChatService {
                 nextVersion,
                 conversationId);
         touchParticipantLastRead(conv, userId, nowTs.toInstant());
-        notifyCounterpartyPush(conv, userId);
+        notifyCounterpartyPush(conv, userId, msgId);
 
         return new MessageSendResult(loadSingleMessageDto(msgId, userId, cap.canMakeOffer(), nextVersion), true);
     }
@@ -683,7 +684,7 @@ public class ChatService {
                 nextVersion,
                 conversationId);
         touchParticipantLastRead(conv, userId, nowTs.toInstant());
-        notifyCounterpartyPush(conv, userId);
+        notifyCounterpartyPush(conv, userId, offerId);
 
         ConversationRow updated = withUpdatedConversation(
                 conv,
@@ -945,7 +946,9 @@ public class ChatService {
         }
 
         touchParticipantLastRead(conv, userId, nowTs.toInstant());
-        notifyCounterpartyPush(conv, userId);
+        // The same offer can generate one notification when opened and one when answered.
+        UUID responseId = UUID.nameUUIDFromBytes(("offer-response:" + offerMessageId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        notifyCounterpartyPush(conv, userId, responseId);
 
         ConversationRow updated = withUpdatedConversation(
                 conv,
