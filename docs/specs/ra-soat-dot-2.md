@@ -25,6 +25,14 @@ Hai nhóm kiểm tra backend nằm trong [ReportModerationAndStatisticsIntegrati
 
 Sau sửa, **360/360** test backend trên PostgreSQL 16, **388/388** test mobile và **110/110** test admin-web đạt. Đã kiểm tra TypeScript, đóng gói backend, build Vite và export Android. Trong lần chạy toàn bộ backend, p95 trên máy thử là 21 ms cho Tổng quan và 21 ms cho báo cáo tranh chấp tháng, mỗi API 20 yêu cầu tuần tự.
 
+## CI của PR #62
+
+P0-04 · [Job backend bị lỗi](https://github.com/huunguyen-git/dorm-trading-platform/actions/runs/48997463388/job/150705973931) dừng ở bước chuẩn bị hộp thư Mockito trong `ListingApiTest`. Log còn ghi nhận năm lượt dọn bằng chứng đọc đồng hồ giả trước khi test thiết lập thời gian. Kéo dài khoảng cách giữa các lượt chạy vẫn cho phép lượt đầu khởi động cùng Spring.
+
+- [SchedulingIsolationIntegrationTest](../../backend/src/test/java/com/dormtrading/SchedulingIsolationIntegrationTest.java) kiểm tra profile `test` không tự chạy tác vụ, vẫn có thể gọi gửi OTP và dọn bằng chứng, đồng thời kiểm tra profile `prod` đăng ký được tác vụ theo lịch.
+- [ListingApiTest](../../backend/src/test/java/com/dormtrading/catalog/listing/ListingApiTest.java) dùng hộp thư trong bộ nhớ, xóa mã cũ trước mỗi ca và kiểm tra OTP đã đến đúng địa chỉ trước khi xác minh. Ca truy cập kho sau ngày 30 vẫn kiểm tra mở khóa, phiên bản và dữ liệu bằng chứng.
+- Trên cấu hình cũ, phép kiểm tra cô lập lịch thất bại và log ghi nhận lỗi đọc đồng hồ. Sau sửa, **25/25** ca đạt trên JDK 21, UTC và Docker, gồm 10 ca tin đăng, 5 ca tác vụ tranh chấp, 1 ca SMTP qua MailDev, 7 ca báo cáo và 2 ca cô lập lịch. Log không còn lỗi tác vụ nền. Đối chiếu lần chạy toàn bộ trên [CI của PR #62](https://github.com/huunguyen-git/dorm-trading-platform/pull/62/checks).
+
 ## Đầu ra
 
 - Backend V27 bổ sung mốc phân trang cho tin, hộp thư, tin nhắn và hàng đợi push theo phiên. V28 bổ sung sự kiện khám phá, tìm, xem tin, mở chat và các mốc giao dịch để thống kê. [Hợp đồng API và định nghĩa số liệu](../decisions/ra-soat-dot-2-phan-trang-push-va-so-lieu.md)
