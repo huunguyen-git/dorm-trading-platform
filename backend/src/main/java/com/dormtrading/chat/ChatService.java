@@ -499,21 +499,14 @@ public class ChatService {
         }
     }
 
-    private void notifyCounterpartyPush(ConversationRow conv, UUID senderId, String previewText) {
+    private void notifyCounterpartyPush(ConversationRow conv, UUID senderId) {
         if (expoPushSender == null) {
             return;
         }
         boolean senderIsBuyer = conv.buyerId().equals(senderId);
         UUID recipientId = senderIsBuyer ? conv.sellerId() : conv.buyerId();
-        String senderName = senderIsBuyer ? conv.buyerName() : conv.sellerName();
-        String title = (senderName != null && !senderName.isBlank()) ? senderName : "Tin nhắn mới";
-        String body = (previewText != null && previewText.length() > 140)
-                ? previewText.substring(0, 137) + "..."
-                : previewText;
         expoPushSender.sendAfterCommit(
                 recipientId,
-                title,
-                body,
                 "messages",
                 Map.of("type", "CHAT_MESSAGE", "conversationId", conv.id().toString())
         );
@@ -589,7 +582,7 @@ public class ChatService {
                 nextVersion,
                 conversationId);
         touchParticipantLastRead(conv, userId, nowTs.toInstant());
-        notifyCounterpartyPush(conv, userId, content);
+        notifyCounterpartyPush(conv, userId);
 
         return new MessageSendResult(loadSingleMessageDto(msgId, userId, cap.canMakeOffer(), nextVersion), true);
     }
@@ -690,7 +683,7 @@ public class ChatService {
                 nextVersion,
                 conversationId);
         touchParticipantLastRead(conv, userId, nowTs.toInstant());
-        notifyCounterpartyPush(conv, userId, "Đề nghị giá " + String.format(Locale.ROOT, "%,d", offeredPrice).replace(',', '.') + " ₫");
+        notifyCounterpartyPush(conv, userId);
 
         ConversationRow updated = withUpdatedConversation(
                 conv,
@@ -952,13 +945,7 @@ public class ChatService {
         }
 
         touchParticipantLastRead(conv, userId, nowTs.toInstant());
-        if (ACTION_ACCEPT.equals(action)) {
-            notifyCounterpartyPush(conv, userId, "Đã đồng ý mức giá " + String.format(Locale.ROOT, "%,d", nextAgreedPrice).replace(',', '.') + " ₫");
-        } else if (ACTION_REJECT.equals(action)) {
-            notifyCounterpartyPush(conv, userId, "Chưa đồng ý với đề nghị giá của bạn");
-        } else if (nextPendingOfferPrice != null) {
-            notifyCounterpartyPush(conv, userId, "Đề xuất lại giá " + String.format(Locale.ROOT, "%,d", nextPendingOfferPrice).replace(',', '.') + " ₫");
-        }
+        notifyCounterpartyPush(conv, userId);
 
         ConversationRow updated = withUpdatedConversation(
                 conv,

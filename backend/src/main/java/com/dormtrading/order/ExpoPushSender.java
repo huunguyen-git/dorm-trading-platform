@@ -6,12 +6,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,28 +35,35 @@ public class ExpoPushSender {
     private static final URI EXPO_PUSH_URI = URI.create("https://exp.host/--/api/v2/push/send");
 
     private final JdbcTemplate db;
+    private final Clock clock;
     private final ObjectMapper objectMapper;
     private final boolean enabled;
     private final HttpClient httpClient;
-    private final ExecutorService executor;
+    private final Executor executor;
 
     @Autowired
     public ExpoPushSender(
             JdbcTemplate db,
             ObjectMapper objectMapper,
+            Clock clock,
             @Value("${app.notifications.expo-push-enabled:true}") boolean enabled
     ) {
+        this(db, objectMapper, clock, enabled, HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(3)).build(), Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "unipass-push-sender");
+                    t.setDaemon(true);
+                    return t;
+                }));
+    }
+
+    ExpoPushSender(JdbcTemplate db, ObjectMapper objectMapper, Clock clock, boolean enabled,
+            HttpClient httpClient, Executor executor) {
         this.db = db;
         this.objectMapper = objectMapper;
+        this.clock = clock;
         this.enabled = enabled;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(3))
-                .build();
-        this.executor = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "unipass-push-sender");
-            t.setDaemon(true);
-            return t;
-        });
+        this.httpClient = httpClient;
+        this.executor = executor;
     }
 
     public static boolean isValidExpoToken(String token) {
@@ -69,15 +78,13 @@ public class ExpoPushSender {
 
     public void sendAfterCommit(
             UUID recipientId,
-            String title,
-            String body,
             String channelId,
             Map<String, String> data
     ) {
-        if (!enabled || recipientId == null || title == null || body == null) {
+        if (!enabled || recipientId == null) {
             return;
         }
-        Runnable task = () -> executor.submit(() -> dispatchToUser(recipientId, title, body, channelId, data));
+        Runnable task = () -> executor.execute(() -> dispatchToUser(recipientId, channelId, data));
         if (TransactionSynchronizationManager.isActualTransactionActive()
                 && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -93,25 +100,26 @@ public class ExpoPushSender {
 
     private void dispatchToUser(
             UUID recipientId,
-            String title,
-            String body,
             String channelId,
             Map<String, String> data
     ) {
         try {
-            List<String> tokens = db.queryForList(
-                    "SELECT expo_push_token FROM thiet_bi_thong_bao WHERE user_id = ?",
-                    String.class,
-                    recipientId
-            );
-            if (tokens.isEmpty()) {
-                return;
-            }
-            for (String token : tokens) {
-                if (!isValidExpoToken(token)) {
-                    continue;
+            List<UUID> deviceIds = db.queryForList(
+                    "SELECT id FROM thiet_bi_thong_bao WHERE user_id = ?", UUID.class, recipientId);
+            for (UUID deviceId : deviceIds) {
+                var devices = db.query("""
+                        SELECT d.expo_push_token, d.session_id
+                        FROM thiet_bi_thong_bao d
+                        JOIN auth_session s ON s.id = d.session_id AND s.user_id = d.user_id
+                        JOIN thanh_viens u ON u.user_id = d.user_id
+                        WHERE d.id = ? AND d.user_id = ? AND s.client = 'mobile'
+                          AND NOT s.revoked AND s.expires_at > ?
+                          AND u.trang_thai_tai_khoan = 'HOAT_DONG' AND u.email_verified AND u.profile_approved
+                        """, (rs, n) -> new Device(rs.getString(1), rs.getObject(2, UUID.class)),
+                        deviceId, recipientId, Timestamp.from(clock.instant()));
+                if (!devices.isEmpty() && isValidExpoToken(devices.getFirst().token())) {
+                    sendSingle(deviceId, devices.getFirst(), channelId, data);
                 }
-                sendSingle(token, title, body, channelId, data);
             }
         } catch (Exception ex) {
             log.debug("Skipping push delivery for recipient {}: {}", recipientId, ex.getMessage());
@@ -119,23 +127,22 @@ public class ExpoPushSender {
     }
 
     private void sendSingle(
-            String token,
-            String title,
-            String body,
+            UUID deviceId,
+            Device device,
             String channelId,
             Map<String, String> data
     ) {
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("to", token);
-            payload.put("title", title);
-            payload.put("body", body);
+            payload.put("to", device.token());
+            payload.put("title", "UniPass");
+            payload.put("body", "messages".equals(channelId) ? "Bạn có cập nhật trong hộp thư." : "Bạn có thông báo mới.");
             payload.put("sound", "default");
             payload.put("priority", "high");
             payload.put("channelId", channelId != null && !channelId.isBlank() ? channelId : "orders");
-            if (data != null && !data.isEmpty()) {
-                payload.put("data", data);
-            }
+            Map<String, String> route = data == null ? new LinkedHashMap<>() : new LinkedHashMap<>(data);
+            route.put("sessionId", device.sessionId().toString());
+            payload.put("data", route);
             String json = objectMapper.writeValueAsString(payload);
             HttpRequest request = HttpRequest.newBuilder(EXPO_PUSH_URI)
                     .timeout(Duration.ofSeconds(4))
@@ -150,11 +157,13 @@ public class ExpoPushSender {
                 JsonNode dataNode = root.path("data");
                 if ("error".equals(dataNode.path("status").asText())
                         && "DeviceNotRegistered".equals(dataNode.path("details").path("error").asText())) {
-                    db.update("DELETE FROM thiet_bi_thong_bao WHERE expo_push_token = ?", token);
+                    db.update("DELETE FROM thiet_bi_thong_bao WHERE id = ?", deviceId);
                 }
             }
         } catch (Exception ex) {
             log.debug("Expo push request failed: {}", ex.getMessage());
         }
     }
+
+    private record Device(String token, UUID sessionId) {}
 }
