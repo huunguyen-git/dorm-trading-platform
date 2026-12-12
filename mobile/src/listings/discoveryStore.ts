@@ -64,16 +64,16 @@ function cleanFilters(next: DiscoverySearchFilters): DiscoverySearchFilters {
   if (next.location?.trim()) cleaned.location = next.location.trim();
   if (typeof next.lat === 'number' && Number.isFinite(next.lat)) cleaned.lat = next.lat;
   if (typeof next.lng === 'number' && Number.isFinite(next.lng)) cleaned.lng = next.lng;
+  const hasDistanceOrigin = Boolean(cleaned.locationCode) || (cleaned.lat !== undefined && cleaned.lng !== undefined);
   if (
     typeof next.radiusKm === 'number' &&
     Number.isFinite(next.radiusKm) &&
     next.radiusKm > 0 &&
-    cleaned.lat !== undefined &&
-    cleaned.lng !== undefined
+    hasDistanceOrigin
   ) {
     cleaned.radiusKm = next.radiusKm;
   }
-  if (cleaned.sort === 'distance_asc' && (cleaned.lat === undefined || cleaned.lng === undefined)) {
+  if (cleaned.sort === 'distance_asc' && !hasDistanceOrigin) {
     cleaned.sort = 'newest';
   }
   return cleaned;
@@ -289,12 +289,13 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
       ...partial,
       page: 0,
     };
-    if ('locationCode' in partial && !partial.locationCode) {
+    if ('locationCode' in partial) {
       if (!('lat' in partial)) delete merged.lat;
       if (!('lng' in partial)) delete merged.lng;
       if (!('radiusKm' in partial)) delete merged.radiusKm;
     }
-    set({ filters: cleanFilters(merged) });
+    searchRequestSeq += 1;
+    set({ filters: cleanFilters(merged), loading: false, loadingMore: false, refreshing: false });
   },
 
   resetFilters: async () => {

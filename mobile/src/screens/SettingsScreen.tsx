@@ -28,6 +28,7 @@ import {
   type ActionSheetOption,
 } from '../components/ui';
 import { profileApi } from '../profile/api';
+import { useDiscovery } from '../listings/discoveryStore';
 import { CAMPUS_ZONE_OPTIONS, getZoneLabel, usePreferences } from '../preferences/store';
 import { triggerLightHaptic } from '../utils/haptics';
 import { maskEmail } from '../utils/privacyMask';
@@ -69,6 +70,11 @@ export default function SettingsScreen() {
   const newEmailRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const [changeEmailOpen, setChangeEmailOpen] = useState(false);
   const [zoneSheetOpen, setZoneSheetOpen] = useState(false);
+  const catalogZones = useDiscovery((state) => state.locations);
+  const loadReferences = useDiscovery((state) => state.loadReferences);
+  useEffect(() => {
+    if (zoneSheetOpen) void loadReferences();
+  }, [zoneSheetOpen, loadReferences]);
   const [safetySheetOpen, setSafetySheetOpen] = useState(false);
   const [currentPassword, setCurrent] = useState('');
   const [newEmail, setNewEmail] = useState('');
@@ -203,9 +209,13 @@ export default function SettingsScreen() {
   const displayedEmail = user?.email
     ? (maskSensitiveInfo ? maskEmail(user.email) : user.email)
     : 'Chưa cập nhật';
-  const currentZoneLabel = getZoneLabel(defaultLocationCode);
+  const zones = catalogZones.length > 0
+    ? [{ code: null, label: 'Toàn ĐHQG-HCM' }, ...catalogZones.map((zone) => ({ code: zone.code, label: zone.name }))]
+    : CAMPUS_ZONE_OPTIONS;
+  const currentZoneLabel = zones.find((zone) => zone.code === defaultLocationCode)?.label
+    ?? (defaultLocationCode && catalogZones.length > 0 ? 'Khu vực đã lưu' : getZoneLabel(defaultLocationCode));
 
-  const zoneOptions: ActionSheetOption[] = CAMPUS_ZONE_OPTIONS.map((zone) => {
+  const zoneOptions: ActionSheetOption[] = zones.map((zone) => {
     const selected = zone.code === defaultLocationCode;
     return {
       key: zone.code ?? 'ALL',
