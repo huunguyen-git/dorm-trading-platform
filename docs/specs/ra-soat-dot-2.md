@@ -10,6 +10,21 @@ Thực hiện trên nhánh `feat/ra-soat-dot-2`, tiếp nối các sửa đổi 
 | UC-02, UC-29, UC-37, UC-38 · Trực vận hành và báo cáo | FR-01, FR-15, FR-16, NFR-01 | Đúng quyền theo vai trò, hàng đợi có liên kết, số liệu đối soát với PostgreSQL và dùng giờ Việt Nam. |
 | Hạ tầng kiểm tra thí điểm | NFR-04 | Đo p95 trên dữ liệu thử, thử khôi phục DB và ảnh vào môi trường riêng. Ghi riêng kết quả thí điểm và số đo thực tế. |
 
+## Kiểm tra lại sau review PR #62
+
+[Nhận xét của reviewer](https://github.com/huunguyen-git/dorm-trading-platform/pull/62#pullrequestreview-6312882663) và các tình huống cần giữ khi thay đổi tiếp.
+
+| Task và tác nhân | Điều khoản | Cách tái hiện và kết quả cần đạt |
+|---|---|---|
+| P2-03 · UC-21 · Người mua và người bán | FR-07, NFR-01 | Mở tin 2–501 và giữ phản hồi tải tin 1. Thêm tin 502, làm mới rồi trả tin 1. [Chat.test.tsx](../../mobile/src/chat/Chat.test.tsx) kiểm đủ 502 ID theo thứ tự. Khi hai trang tách rời hoặc chỉ trùng đề nghị giá được ghim, vẫn tải tiếp từ mốc mới. |
+| P2-04 · Thành viên dùng push | NFR-01, NFR-03 | Cấp quyền, tắt rồi bật lại trong cài đặt khi ứng dụng còn chạy. [PushRegistration.test.ts](../../mobile/src/notifications/PushRegistration.test.ts) mô phỏng thay đổi quyền, kể cả khi yêu cầu đăng ký chưa xong. App kiểm lại khi trở về tiền cảnh, tránh hỏi lại và chỉ gửi lại token sau khi được cấp lại quyền. |
+| P3-06 · UC-38 · Quản trị viên cấp cao | FR-16 | Tạo ba giao dịch cùng tháng, một giao dịch thật, một có người mua demo và một có người bán demo. Trang cỡ 1 chỉ hiện giao dịch thật, không có trang sau. Số mở, số đóng và thời gian trung bình đều lấy từ giao dịch thật. |
+| P3-03, P3-05, P3-06 · UC-29, UC-34, UC-37 · Kiểm duyệt viên | FR-09, FR-10, FR-11, NFR-01 | So Tổng quan với các API hàng đợi theo từng người trực, gồm cả trường hợp người trực là một bên liên quan. Tranh chấp chuyển xử lý lúc 00h30 thứ Sáu giờ Việt Nam và chưa lưu hạn sẽ đến hạn lúc 00h30 thứ Tư. Kiểm cả thời điểm ngay trước và đúng hạn, thứ tự ưu tiên và từng ngày trong tuần. |
+
+Hai nhóm kiểm tra backend nằm trong [ReportModerationAndStatisticsIntegrationTest](../../backend/src/test/java/com/dormtrading/ReportModerationAndStatisticsIntegrationTest.java). Kiểm thử quyền trong Jest dùng mô phỏng Expo. Khi nghiệm thu trên máy thật, giữ nguyên phiên và kiểm tra nhận thông báo ở nền sau khi bật lại quyền.
+
+Sau sửa, **360/360** test backend trên PostgreSQL 16, **388/388** test mobile và **110/110** test admin-web đạt. Đã kiểm tra TypeScript, đóng gói backend, build Vite và export Android. Trong lần chạy toàn bộ backend, p95 trên máy thử là 21 ms cho Tổng quan và 21 ms cho báo cáo tranh chấp tháng, mỗi API 20 yêu cầu tuần tự.
+
 ## Đầu ra
 
 - Backend V27 bổ sung mốc phân trang cho tin, hộp thư, tin nhắn và hàng đợi push theo phiên. V28 bổ sung sự kiện khám phá, tìm, xem tin, mở chat và các mốc giao dịch để thống kê. [Hợp đồng API và định nghĩa số liệu](../decisions/ra-soat-dot-2-phan-trang-push-va-so-lieu.md)
@@ -31,16 +46,16 @@ Thực hiện trên nhánh `feat/ra-soat-dot-2`, tiếp nối các sửa đổi 
 | [ReportModerationAndStatisticsIntegrationTest](../../backend/src/test/java/com/dormtrading/ReportModerationAndStatisticsIntegrationTest.java) | Đối soát log tìm, quyền truy cập Tổng quan và tranh chấp có mốc mở và đóng ở hai tháng khác nhau. |
 | [DatabaseMediaRecoveryTest](../../backend/src/test/java/com/dormtrading/catalog/media/DatabaseMediaRecoveryTest.java) | Phục hồi PostgreSQL vào database thử khác và ảnh vào thư mục riêng. Đọc bản ghi media, kiểm kích thước và so nội dung ảnh. Xác nhận bản ghi và ảnh sinh sau điểm chụp vắng mặt trong bản phục hồi. |
 
-Lượt kiểm tra cuối đạt **356/356** backend trên PostgreSQL 16 qua Testcontainers, **110/110** admin-web và **383/383** mobile. Build Vite, kiểm tra TypeScript và Expo export Android đạt. Kết quả tiếp nhận ghi ở [roadmap](../02-roadmap-todo.md#bàn-giao-hiện-tại).
+Trước review PR #62, kết quả đạt **356/356** backend trên PostgreSQL 16 qua Testcontainers, **110/110** admin-web và **383/383** mobile. Build Vite, kiểm tra TypeScript và Expo export Android đạt. Kết quả tiếp nhận ghi ở [roadmap](../02-roadmap-todo.md#bàn-giao-hiện-tại).
 
 ## Diễn tập khôi phục và thí điểm
 
-- Trong lượt kiểm tra cuối, khôi phục và đọc lại ảnh mất **4,686 giây** từ lúc mô phỏng sự cố. Điểm chụp cách thời điểm sự cố **274 ms**. Một cặp bản ghi–ảnh tạo sau điểm chụp không có trong bản phục hồi như dự kiến.
+- Trong lần diễn tập trước review PR #62, khôi phục và đọc lại ảnh mất **4,686 giây** từ lúc mô phỏng sự cố. Điểm chụp cách thời điểm sự cố **274 ms**. Một cặp bản ghi–ảnh tạo sau điểm chụp không có trong bản phục hồi như dự kiến.
 - Lượt diễn tập tự động dùng PostgreSQL 16 qua Testcontainers, bản dump `pg_dump` và bản sao ảnh cùng điểm chụp. Thời gian khôi phục tính từ sự cố mô phỏng đến khi kiểm ảnh đọc được. Tuổi điểm chụp tính từ thời điểm chụp đến sự cố mô phỏng. Ca thử có một cặp bản ghi–ảnh được tạo sau điểm chụp. [PostgreSQL pg_dump](https://www.postgresql.org/docs/16/app-pgdump.html) · [PostgreSQL pg_restore](https://www.postgresql.org/docs/16/app-pgrestore.html)
 - Với môi trường thí điểm, dừng ghi trong khoảng chụp đồng bộ, lưu dump DB và ảnh theo cùng phiên bản, rồi phục hồi vào DB và kho ảnh riêng. Kiểm số bản ghi, ảnh đại diện cùng một ảnh hạn chế quyền, và chạy luồng tìm → giữ chỗ → bàn giao. Ghi thời điểm chụp, thời gian khôi phục và mức mất dữ liệu quan sát được trước khi xác lập chỉ tiêu vận hành.
 - KTX B là khu vực thử cục bộ. Thí điểm với người dùng thật cần môi trường, dữ liệu được phép sử dụng, người trực và bản cài có cấu hình push. Chỉ số chạy tại máy này dùng làm mốc đối chiếu khi thí điểm.
 
-### Độ trễ HTTP tại máy thử
+### Độ trễ HTTP tại máy thử trước review PR #62
 
 | API | Số mẫu tuần tự | p95 |
 |---|---:|---:|
