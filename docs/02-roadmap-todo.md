@@ -93,6 +93,8 @@ Nghiệm thu bằng bản cài trên thiết bị thật, web/API triển khai �
 
 ## Bàn giao hiện tại
 
+- **Đợt 1 sau tổng rà soát · 12/12 · Chờ review.** Push theo phiên, nhãn bản đồ, phục hồi lỗi web và tìm kiếm không dấu đã có kiểm thử hồi quy. Backend 349/349 khi dùng thư mục ảnh thử riêng, web 109/109, mobile 380/380. Build web và Expo export Android đạt. Còn nghiệm thu push và bàn giao trên hai điện thoại thật. [Bằng chứng, hướng dẫn thử và định nghĩa sự kiện](specs/ra-soat-dot-1.md#bằng-chứng-kiểm-thử)
+
 - **Tổng rà soát sàn và phương án AI · 12/12 · Chờ review.** [Báo cáo kiểm chứng, ưu tiên backend/UX và bốn phương án AI](ra-soat-san-thuong-mai-2026-12-12.md). Backend 344/344, admin-web 105/105 và mobile 375/375 sau khi chạy lại. Có phép thử tìm kiếm 12.000 tin và kiểm tra giao diện quản trị ở hai kích thước. Các đề xuất trong báo cáo là đầu vào cho nhóm chọn việc.
 
 - **Nâng cấp UX/UI Thông báo đẩy, Chấm đỏ số chưa đọc, Bản đồ Google Maps & Hoàn thiện Luồng Giao nhận · 10/12**:
