@@ -41,7 +41,8 @@ public class PublicListingsController {
             @RequestParam(required = false, defaultValue = "newest") String sort,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) Integer offset
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) String cursor
     ) {
         DiscoveryService.SearchCriteria criteria = new DiscoveryService.SearchCriteria(
                 q,
@@ -61,7 +62,7 @@ public class PublicListingsController {
                 size,
                 offset
         );
-        return discoveryService.searchListings(criteria);
+        return discoveryService.searchListings(criteria, cursor);
     }
 
     @GetMapping("/{id:[0-9a-fA-F-]{36}}")

@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -407,6 +408,93 @@ class DiscoveryApiTest extends BaseIntegrationTest {
             given().queryParam("q", query).get("/api/v1/listings").then().statusCode(200)
                     .body("items.id", contains(lamp.toString()));
         }
+    }
+
+    @Test
+    void cursorWalksTwelveThousandTiedListingsAndLegacyPagesDeclareTheirLimit() {
+        TestUser seller = createUser("Sinh viên thử phân trang", "HOAT_DONG", 125);
+        db.update("UPDATE thanh_viens SET marketplace_demo = TRUE WHERE user_id = ?", seller.id());
+        Instant now = currentTime.get();
+        String query = "cursor-" + UUID.randomUUID().toString().substring(0, 8);
+        db.update("""
+                INSERT INTO tin_dangs(nguoi_dang_id, tieu_de, gia_vnd, hinh_thuc, trang_thai, published_at, expires_at,
+                    ma_danh_muc, ma_khu_vuc)
+                SELECT ?, ?, 50000, 'BAN_LE', 'CONG_KHAI', ?, ?, 'THIET_BI_DIEN', 'KTX_KHU_B'
+                FROM generate_series(1, 12000)
+                """, seller.id(), query, Timestamp.from(now), Timestamp.from(now.plus(7, ChronoUnit.DAYS)));
+        db.update("""
+                INSERT INTO do_vats(ma_vat, user_id, ten, tinh_trang, trang_thai)
+                SELECT ma_tin, nguoi_dang_id, tieu_de, 'Tốt', 'KHA_DUNG' FROM tin_dangs WHERE nguoi_dang_id = ?
+                """, seller.id());
+        db.update("""
+                INSERT INTO tin_dang_do_vat(ma_tin, ma_vat)
+                SELECT ma_tin, ma_tin FROM tin_dangs WHERE nguoi_dang_id = ?
+                """, seller.id());
+        try {
+            given().queryParam("q", query).queryParam("page", 500).queryParam("size", 20)
+                    .get("/api/v1/listings").then().statusCode(200)
+                    .body("totalElements", equalTo(12000)).body("totalPages", equalTo(501))
+                    .body("hasNext", equalTo(false));
+            List<Long> elapsed = new ArrayList<>();
+            var ids = new HashSet<String>();
+            String cursor = "start";
+            int pages = 0;
+            while (cursor != null && pages < 241) {
+                long began = System.nanoTime();
+                var result = given().queryParam("q", query).queryParam("cursor", cursor)
+                        .queryParam("sort", "price_asc").queryParam("size", 50)
+                        .get("/api/v1/listings").then().statusCode(200).extract().jsonPath();
+                elapsed.add((System.nanoTime() - began) / 1_000_000);
+                List<String> pageIds = result.getList("items.id", String.class);
+                assertThat(pageIds).hasSize(50);
+                for (String id : pageIds) assertThat(ids.add(id)).isTrue();
+                cursor = result.getString("nextCursor");
+                if (pages == 0) {
+                    given().queryParam("q", "different").queryParam("cursor", cursor)
+                            .queryParam("sort", "price_asc").queryParam("size", 50)
+                            .get("/api/v1/listings").then().statusCode(400).body("code", equalTo("INVALID_CURSOR"));
+                }
+                pages++;
+            }
+            assertThat(cursor).isNull();
+            assertThat(ids).hasSize(12000);
+            assertThat(pages).isEqualTo(240);
+            elapsed.sort(Long::compare);
+            System.out.printf("DOT2_P95 GET /listings cursor n=%d p95=%dms%n",
+                    elapsed.size(), elapsed.get((int) Math.ceil(elapsed.size() * 0.95) - 1));
+        } finally {
+            db.update("DELETE FROM tin_dangs WHERE nguoi_dang_id = ?", seller.id());
+            db.update("DELETE FROM do_vats WHERE user_id = ?", seller.id());
+        }
+    }
+
+    @Test
+    void distanceCursorKeepsUnknownDistancesLastAndDoesNotSkipTiedRows() {
+        TestUser seller = createUser("Sinh viên thử khoảng cách", "HOAT_DONG", 110);
+        Instant now = currentTime.get();
+        Instant future = now.plus(7, ChronoUnit.DAYS);
+        String tag = "Distance-" + UUID.randomUUID().toString().substring(0, 8);
+        UUID near = createListing(seller.id(), tag + " gần", "Tốt", "Tốt", 20000, "BAN_LE", "CONG_KHAI",
+                "THIET_BI_DIEN", null, null, null, null, null, 10.8782, 106.8063, List.of(), now, future, null, List.of());
+        UUID far = createListing(seller.id(), tag + " xa", "Tốt", "Tốt", 20000, "BAN_LE", "CONG_KHAI",
+                "THIET_BI_DIEN", null, null, null, null, null, 10.8719, 106.8016, List.of(), now, future, null, List.of());
+        List<UUID> unknown = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            unknown.add(createListing(seller.id(), tag + " chưa rõ " + i, "Tốt", "Tốt", 20000, "BAN_LE", "CONG_KHAI",
+                    "THIET_BI_DIEN", null, null, null, null, null, null, null, List.of(), now, future, null, List.of()));
+        }
+        List<String> ids = new ArrayList<>();
+        String cursor = "start";
+        for (int page = 0; page < 4; page++) {
+            var result = given().queryParam("q", tag).queryParam("cursor", cursor).queryParam("size", 1)
+                    .queryParam("lat", 10.8782).queryParam("lng", 106.8063).queryParam("sort", "distance_asc")
+                    .get("/api/v1/listings").then().statusCode(200).extract().jsonPath();
+            ids.add(result.getString("items[0].id"));
+            cursor = result.getString("nextCursor");
+        }
+        assertThat(ids.subList(0, 2)).containsExactly(near.toString(), far.toString());
+        assertThat(ids.subList(2, 4)).containsExactlyInAnyOrderElementsOf(unknown.stream().map(UUID::toString).toList());
+        assertThat(cursor).isNull();
     }
 
     @Test
