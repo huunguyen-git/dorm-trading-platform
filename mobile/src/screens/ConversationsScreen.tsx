@@ -45,7 +45,8 @@ export default function ConversationsScreen() {
   const hasVisibleRestriction = Boolean(
     restriction ?? (restrictionDismissed ? null : resolveUserRestriction(user)),
   );
-  const { conversations, error, loadConversations, clearError } = useChat();
+  const { conversations, error, loadConversations, clearError,
+    nextConversationCursor, loadMoreConversations, loadingMoreConversations } = useChat();
   const { refreshing, refresh } = useConversationRefresh(loadConversations, clearError);
 
   const renderConversationCard = ({ item }: { item: ConversationSummary }) => {
@@ -282,6 +283,16 @@ export default function ConversationsScreen() {
           />
         }
         contentContainerStyle={styles.listContent}
+        ListFooterComponent={nextConversationCursor ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void loadMoreConversations()}
+            disabled={loadingMoreConversations}
+            style={{ alignSelf: 'center', padding: primitive.space[3] }}
+          >
+            <Text style={ui.caption}>{loadingMoreConversations ? 'Đang tải…' : 'Xem thêm hội thoại'}</Text>
+          </Pressable>
+        ) : undefined}
         ListEmptyComponent={
           !refreshing ? (
             <View style={styles.emptyContainer} testID="conversations-empty-state">

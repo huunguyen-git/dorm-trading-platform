@@ -8,9 +8,14 @@ const endpoints: Record<string, string> = {
 };
 
 export default function RolePage({ permission, role }: { permission: string; role: Role }) {
+  const endpoint = permission === 'overview' ? `${endpoints.overview}/${role}` : endpoints[permission];
+
+  return <RolePageContent key={endpoint} permission={permission} endpoint={endpoint} />;
+}
+
+function RolePageContent({ permission, endpoint }: { permission: string; endpoint: string }) {
   const [data, setData] = useState<unknown>();
   const [error, setError] = useState('');
-  const endpoint = permission === 'overview' ? `${endpoints.overview}/${role}` : endpoints[permission];
 
   useEffect(() => {
     let active = true;

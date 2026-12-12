@@ -488,6 +488,39 @@ describe('TC-01: ListingScreen & ConversationsScreen (Mở hội thoại, chặn
   });
 });
 
+describe('Phân trang hộp thư và lịch sử', () => {
+  test('loads another inbox page without dropping it on refresh', async () => {
+    const first = makeSampleSummary({ id: 'conv-1' });
+    const older = makeSampleSummary({ id: 'conv-older' });
+    mockedChatApi.fetchConversations
+      .mockResolvedValueOnce({ items: [first], hasNext: true, nextCursor: 'inbox-anchor' })
+      .mockResolvedValueOnce({ items: [older], hasNext: false, nextCursor: null })
+      .mockResolvedValueOnce({ items: [first], hasNext: true, nextCursor: 'inbox-anchor' });
+    await useChat.getState().loadConversations();
+    await useChat.getState().loadMoreConversations();
+    await useChat.getState().loadConversations();
+    expect(mockedChatApi.fetchConversations).toHaveBeenCalledWith(undefined, 'inbox-anchor');
+    expect(useChat.getState().conversations.map((row) => row.id)).toEqual(['conv-1', 'conv-older']);
+    expect(useChat.getState().nextConversationCursor).toBeNull();
+  });
+
+  test('keeps older messages when a fresh detail page arrives', async () => {
+    const first = makeTextMessage({ id: 'recent', clientMessageId: null, sequenceNumber: 4 });
+    const newer = makeTextMessage({ id: 'newest', clientMessageId: null, sequenceNumber: 5 });
+    const oldest = makeTextMessage({ id: 'older', clientMessageId: null, sequenceNumber: 2 });
+    mockedChatApi.fetchConversationDetail
+      .mockResolvedValueOnce(makeSampleDetail({ messages: [first], version: 10, olderCursor: 'older-anchor' }))
+      .mockResolvedValueOnce(makeSampleDetail({ messages: [first, newer], version: 11, olderCursor: 'other-anchor' }));
+    mockedChatApi.fetchOlderMessages.mockResolvedValueOnce({ items: [oldest], hasNext: false, nextCursor: null });
+    await useChat.getState().loadConversationDetail('conv-1');
+    await useChat.getState().loadOlderMessages('conv-1');
+    await useChat.getState().loadConversationDetail('conv-1');
+    const detail = useChat.getState().detailsById['conv-1'];
+    expect(detail.messages.map((message) => message.id)).toEqual(['older', 'recent', 'newest']);
+    expect(detail.olderCursor).toBeNull();
+  });
+});
+
 describe('TC-02: Gửi tin nhắn văn bản & Thử gửi lại giữ nguyên clientMessageId', () => {
   test('keeps failed message bubble on network error and retries with the exact same clientMessageId without duplicate bubble', async () => {
     mockRouteParams.conversationId = 'conv-1';

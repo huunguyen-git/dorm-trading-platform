@@ -32,12 +32,20 @@ public class ChatController {
         this.chatService = chatService;
     }
 
-    @GetMapping
+    @GetMapping(params = "!cursor")
     public List<ConversationSummaryDto> list(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "0") int offset,
             @RequestParam(defaultValue = "50") int limit) {
         return chatService.listConversations(userId(jwt), offset, limit);
+    }
+
+    @GetMapping(params = "cursor")
+    public ChatDtos.CursorPage<ConversationSummaryDto> listPage(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam String cursor,
+            @RequestParam(defaultValue = "50") int limit) {
+        return chatService.listConversationPage(userId(jwt), cursor, limit);
     }
 
     @PostMapping
@@ -72,6 +80,15 @@ public class ChatController {
         ChatService.MessageSendResult result = chatService.sendMessage(userId(jwt), conversationId, req);
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(result.message());
+    }
+
+    @GetMapping("/{conversationId}/messages")
+    public ChatDtos.CursorPage<ChatMessageDto> olderMessages(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID conversationId,
+            @RequestParam String before,
+            @RequestParam(defaultValue = "50") int limit) {
+        return chatService.olderMessages(userId(jwt), conversationId, before, limit);
     }
 
     @PostMapping("/{conversationId}/offers")

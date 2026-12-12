@@ -379,7 +379,9 @@ public class AuthService {
     }
     public void logout(Jwt jwt) {
         var row = requireSession(jwt); lock(row.get("email").toString());
-        db.update("update auth_session set revoked=true where id=?",UUID.fromString(jwt.getClaimAsString("sid")));
+        UUID sessionId = UUID.fromString(jwt.getClaimAsString("sid"));
+        db.update("update auth_session set revoked=true where id=?", sessionId);
+        db.update("delete from thiet_bi_thong_bao where session_id=?", sessionId);
     }
     public void changePassword(Jwt jwt, String current, String password) {
         var initial = requireSession(jwt); lock(initial.get("email").toString());

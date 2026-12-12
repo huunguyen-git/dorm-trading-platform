@@ -64,6 +64,31 @@ describe('role-based session', () => {
     expect(screen.getByText('listings')).toBeInTheDocument();
   });
 
+  it('shows operations queues, retries after an error and filters the funnel by campus', async () => {
+    let dashboardCalls = 0;
+    request.mockImplementation(async (path) => {
+      if (path === '/auth/me') return moderator as never;
+      if (path === '/locations') return { items: [{ code: 'KTX_KHU_B', name: 'KTX B' }] } as never;
+      if (path.startsWith('/admin/dashboard')) {
+        if (++dashboardCalls === 1) throw new Error('Dịch vụ tạm gián đoạn');
+        return {
+          asOf: '2026-12-12T01:00:00Z', weekStart: '2026-12-07', hasEvents: true,
+          queues: [{ code: 'disputes', pending: 3, overdue: 1 }],
+          funnel: [{ type: 'SEARCH', count: 5, returnedCards: 20, zeroResults: 1, results: 35 }],
+        } as never;
+      }
+      return {} as never;
+    });
+    render(<MemoryRouter initialEntries={['/overview']}><App /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dịch vụ tạm gián đoạn');
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
+    expect(await screen.findByRole('link', { name: /Tranh chấp đang xử lý/ })).toHaveAttribute('href', '/disputes');
+    expect(screen.getByText('1 quá hạn')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Báo cáo tranh chấp theo tháng' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Khu vực thống kê'), { target: { value: 'KTX_KHU_B' } });
+    await waitFor(() => expect(request).toHaveBeenCalledWith('/admin/dashboard?zone=KTX_KHU_B', expect.anything()));
+  });
+
   it('allows admins on governance routes and keeps moderator routes restricted', async () => {
     request.mockImplementation(async (path) => {
       if (path === '/auth/me') return { ...moderator, role: 'admin' } as never;

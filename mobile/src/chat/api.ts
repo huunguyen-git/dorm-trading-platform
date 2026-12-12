@@ -1,6 +1,7 @@
 import { api } from '../api/client';
 import type {
   ChatMessage,
+  ChatPage,
   ConversationDetail,
   ConversationSummary,
   CreateOfferInput,
@@ -8,8 +9,19 @@ import type {
   SendMessageInput,
 } from './types';
 
-export async function fetchConversations(signal?: AbortSignal): Promise<ConversationSummary[]> {
-  return api<ConversationSummary[]>('/conversations', { signal });
+export async function fetchConversations(
+  signal?: AbortSignal,
+  cursor = 'start',
+): Promise<ConversationSummary[] | ChatPage<ConversationSummary>> {
+  return api<ConversationSummary[] | ChatPage<ConversationSummary>>(
+    `/conversations?cursor=${encodeURIComponent(cursor)}`, { signal },
+  );
+}
+
+export async function fetchOlderMessages(conversationId: string, cursor: string): Promise<ChatPage<ChatMessage>> {
+  return api<ChatPage<ChatMessage>>(
+    `/conversations/${conversationId}/messages?before=${encodeURIComponent(cursor)}`,
+  );
 }
 
 export async function openOrCreateConversation(listingId: string): Promise<ConversationDetail> {

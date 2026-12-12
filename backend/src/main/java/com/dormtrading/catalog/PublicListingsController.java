@@ -1,6 +1,7 @@
 package com.dormtrading.catalog;
 
 import com.dormtrading.catalog.discovery.DiscoveryService;
+import com.dormtrading.catalog.discovery.DiscoveryMetrics;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,9 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class PublicListingsController {
 
     private final DiscoveryService discoveryService;
+    private final DiscoveryMetrics metrics;
 
-    public PublicListingsController(DiscoveryService discoveryService) {
+    public PublicListingsController(DiscoveryService discoveryService, DiscoveryMetrics metrics) {
         this.discoveryService = discoveryService;
+        this.metrics = metrics;
     }
 
     @GetMapping
@@ -41,7 +44,10 @@ public class PublicListingsController {
             @RequestParam(required = false, defaultValue = "newest") String sort,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) Integer offset
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) String searchId,
+            @AuthenticationPrincipal Jwt jwt
     ) {
         DiscoveryService.SearchCriteria criteria = new DiscoveryService.SearchCriteria(
                 q,
@@ -61,7 +67,9 @@ public class PublicListingsController {
                 size,
                 offset
         );
-        return discoveryService.searchListings(criteria);
+        var result = discoveryService.searchListings(criteria, cursor);
+        metrics.search(searchId, jwt == null ? null : UUID.fromString(jwt.getSubject()), criteria, result);
+        return result;
     }
 
     @GetMapping("/{id:[0-9a-fA-F-]{36}}")
@@ -69,12 +77,15 @@ public class PublicListingsController {
             @PathVariable("id") UUID id,
             @RequestParam(required = false) Double lat,
             @RequestParam(required = false) Double lng,
+            @RequestParam(required = false) String viewId,
             @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
         boolean isActiveMember = authentication != null
                 && authentication.getAuthorities().stream()
                 .anyMatch(authority -> "ROLE_MEMBER".equals(authority.getAuthority()));
-        return discoveryService.getListingDetail(id, jwt, isActiveMember, lat, lng);
+        var result = discoveryService.getListingDetail(id, jwt, isActiveMember, lat, lng);
+        metrics.listingView(viewId, jwt == null ? null : UUID.fromString(jwt.getSubject()), result);
+        return result;
     }
 }

@@ -1,8 +1,11 @@
+import { toByteArray } from 'base64-js';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { api } from '../api/client';
+import { useSessionStore } from '../auth/sessionStore';
 import type { AppNotification } from '../orders/types';
 
 export interface NotificationRouteTarget {
@@ -11,20 +14,55 @@ export interface NotificationRouteTarget {
 }
 
 let handlerConfigured = false;
-let activeExpoPushToken: string | null = null;
+let permissionPrompt: Promise<Notifications.NotificationPermissionsStatus | null> | null = null;
+const PUSH_PERMISSION_PROMPTED = 'push_permission_prompted';
 const pushedLocalIds = new Set<string>();
+
+function claimBanner(id: unknown): boolean {
+  if (typeof id !== 'string' || id.length === 0) return true;
+  if (pushedLocalIds.has(id)) return false;
+  pushedLocalIds.add(id);
+  if (pushedLocalIds.size > 500) {
+    const oldest = pushedLocalIds.values().next().value;
+    if (oldest) pushedLocalIds.delete(oldest);
+  }
+  return true;
+}
+
+export function notificationSessionId(token: string | null): string | null {
+  const payload = token?.split('.')[1];
+  if (!payload) return null;
+  try {
+    // JWT payloads use unpadded base64url. Only the ASCII session ID is read here.
+    const bytes = toByteArray(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='));
+    const { sid } = JSON.parse(String.fromCharCode(...bytes)) as { sid?: unknown };
+    return typeof sid === 'string' && sid.length > 0 ? sid : null;
+  } catch {
+    return null;
+  }
+}
+
+export function notificationMatchesSession(data: Record<string, unknown> | undefined): boolean {
+  const sessionId = notificationSessionId(useSessionStore.getState().token);
+  return sessionId !== null && data?.sessionId === sessionId;
+}
 
 export function configureForegroundPushHandler(): void {
   if (handlerConfigured) return;
   handlerConfigured = true;
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-    }),
+    handleNotification: async (notification) => {
+      const { content, trigger } = notification.request;
+      const remote = trigger && 'type' in trigger && trigger.type === 'push';
+      const show = notificationMatchesSession(content.data) &&
+        (!remote || claimBanner(content.data?.notificationId));
+      return {
+        shouldShowBanner: show,
+        shouldShowList: show,
+        shouldPlaySound: show,
+        shouldSetBadge: show,
+      };
+    },
   });
 }
 
@@ -60,24 +98,41 @@ async function ensureAndroidChannels(): Promise<void> {
   }
 }
 
-export async function registerDevicePushToken(): Promise<string | null> {
+export type PushRegistrationResult = 'registered' | 'denied' | 'unavailable' | 'retry';
+
+function requestPushPermissionOnce() {
+  if (!permissionPrompt) {
+    permissionPrompt = (async () => {
+      if (await SecureStore.getItemAsync(PUSH_PERMISSION_PROMPTED)) return null;
+      await SecureStore.setItemAsync(PUSH_PERMISSION_PROMPTED, 'true');
+      return Notifications.requestPermissionsAsync();
+    })().finally(() => { permissionPrompt = null; });
+  }
+  return permissionPrompt;
+}
+
+export async function registerDevicePushToken(
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<PushRegistrationResult> {
+  if (Platform.OS !== 'android' && (Platform.OS !== 'ios' || !Device.isDevice)) {
+    return 'unavailable';
+  }
   configureForegroundPushHandler();
   await ensureAndroidChannels();
 
-  if (!Device.isDevice && Platform.OS !== 'android') {
-    return null;
-  }
-
   try {
-    const current = await Notifications.getPermissionsAsync();
-    let finalStatus = current.status;
-    if (finalStatus !== 'granted') {
-      const requested = await Notifications.requestPermissionsAsync();
-      finalStatus = requested.status;
+    let permission = await Notifications.getPermissionsAsync();
+    if (signal.aborted) return 'retry';
+    // Expo can report "denied" before the first prompt on Android 13+.
+    if (permission.status !== 'granted' && permission.canAskAgain &&
+        (permission.status === 'undetermined' || Platform.OS === 'android')) {
+      permission = await requestPushPermissionOnce() ?? permission;
     }
-    if (finalStatus !== 'granted') {
-      return null;
+    if (permission.status !== 'granted') {
+      return 'denied';
     }
+    if (signal.aborted) return 'retry';
 
     const projectId =
       Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
@@ -85,34 +140,31 @@ export async function registerDevicePushToken(): Promise<string | null> {
       ? await Notifications.getExpoPushTokenAsync({ projectId })
       : await Notifications.getExpoPushTokenAsync();
     const token = tokenResult?.data?.trim();
-    if (!token) return null;
+    const accessToken = useSessionStore.getState().token;
+    if (!token || !accessToken || signal.aborted || notificationSessionId(accessToken) !== sessionId) {
+      return 'retry';
+    }
 
-    activeExpoPushToken = token;
-    await api<void>('/notifications/push-token', {
+    const ack = await api<{ registered: boolean }>('/notifications/push-token', {
       method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal,
       body: JSON.stringify({
         token,
         platform: Platform.OS.toUpperCase(),
       }),
-    });
-    return token;
+    }, { refreshSession: false });
+    return ack?.registered === true ? 'registered' : 'retry';
   } catch {
-    return null;
+    return 'retry';
   }
 }
 
-export async function unregisterDevicePushToken(): Promise<void> {
-  const token = activeExpoPushToken;
-  activeExpoPushToken = null;
-  pushedLocalIds.clear();
-  if (!token) return;
-  try {
-    await api<void>(`/notifications/push-token?token=${encodeURIComponent(token)}`, {
-      method: 'DELETE',
-    });
-  } catch {
-    // Best-effort cleanup on logout.
-  }
+export async function clearPresentedNotifications(): Promise<void> {
+  await Promise.allSettled([
+    Notifications.dismissAllNotificationsAsync(),
+    Notifications.clearLastNotificationResponseAsync(),
+  ]);
 }
 
 export function clearLocalPushDedup(): void {
@@ -120,14 +172,13 @@ export function clearLocalPushDedup(): void {
 }
 
 export async function presentLocalPushNotification(
-  notification: Pick<AppNotification, 'id' | 'type' | 'title' | 'message' | 'listingId' | 'orderId'>,
+  notification: Pick<AppNotification, 'id' | 'type' | 'listingId' | 'orderId'>,
+  sessionId: string,
 ): Promise<void> {
-  if (!notification.id || pushedLocalIds.has(notification.id)) {
-    return;
-  }
-  pushedLocalIds.add(notification.id);
+  if (!notification.id) return;
   configureForegroundPushHandler();
   await ensureAndroidChannels();
+  if (!notificationMatchesSession({ sessionId }) || !claimBanner(notification.id)) return;
 
   const channelId =
     notification.type.startsWith('RESERVATION_') ||
@@ -142,12 +193,13 @@ export async function presentLocalPushNotification(
   try {
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: notification.title,
-        body: notification.message,
+        title: 'UniPass',
+        body: 'Bạn có thông báo mới.',
         sound: true,
         ...(Platform.OS === 'android' ? { channelId } : {}),
         data: {
           notificationId: notification.id,
+          sessionId,
           type: notification.type,
           listingId: notification.listingId ?? undefined,
           orderId: notification.orderId ?? undefined,

@@ -3,6 +3,7 @@ package com.dormtrading.catalog.discovery;
 import com.dormtrading.catalog.ListingDtos;
 import com.dormtrading.catalog.ListingLifecycleHelper;
 import com.dormtrading.catalog.ListingValidation;
+import com.dormtrading.common.CursorToken;
 import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.profile.AvatarUrlHelper;
 import java.sql.Array;
@@ -120,6 +121,36 @@ public class DiscoveryService {
 
     @Transactional(readOnly = true)
     public ListingDtos.ListingPageDto searchListings(SearchCriteria criteria) {
+        return searchListings(criteria, null);
+    }
+
+    private record ListingCursor(int rank, double metric, Instant publishedAt, UUID id) {
+        private String encode(String scope) {
+            return CursorToken.encode(scope, Integer.toString(rank), Double.toString(metric), publishedAt.toString(), id.toString());
+        }
+
+        private static ListingCursor decode(String token, String scope) {
+            try {
+                String[] fields = CursorToken.decode(token, 5);
+                if (!scope.equals(fields[0])) throw CursorToken.invalid();
+                int rank = Integer.parseInt(fields[1]);
+                double metric = Double.parseDouble(fields[2]);
+                if (rank < 0 || rank > 2 || Double.isNaN(metric)) throw CursorToken.invalid();
+                Instant publishedAt = Instant.parse(fields[3]);
+                if (publishedAt.getEpochSecond() < 0 || publishedAt.getEpochSecond() > 253402300799L) {
+                    throw CursorToken.invalid();
+                }
+                return new ListingCursor(rank, metric, publishedAt, UUID.fromString(fields[4]));
+            } catch (IllegalArgumentException | java.time.DateTimeException ex) {
+                throw CursorToken.invalid();
+            }
+        }
+    }
+
+    private record ListingRow(ListingDtos.ListingSummaryDto item, ListingCursor cursor) {}
+
+    @Transactional(readOnly = true)
+    public ListingDtos.ListingPageDto searchListings(SearchCriteria criteria, String cursor) {
         SearchCriteria input = criteria != null
                 ? criteria
                 : new SearchCriteria(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
@@ -131,6 +162,12 @@ public class DiscoveryService {
             throw new AuthFailure(400, "INVALID_INPUT", "Kích thước trang phải từ 1 đến " + MAX_DISCOVERY_PAGE_SIZE + ".");
         }
 
+        boolean cursorMode = cursor != null;
+        if (cursorMode && (input.page() != null || input.offset() != null)) throw CursorToken.invalid();
+        String cursorScope = cursorMode ? CursorToken.scope(input.q(), input.categoryId(), input.courseCode(),
+                input.minPrice(), input.maxPrice(), input.freeOnly(), input.type(), input.locationCode(),
+                input.location(), input.lat(), input.lng(), input.radiusKm(), input.sort(), resolvedSize) : null;
+        ListingCursor anchor = cursorMode && !"start".equals(cursor) ? ListingCursor.decode(cursor, cursorScope) : null;
         if (input.offset() != null && (input.offset() < 0 || input.offset() > MAX_LEGACY_OFFSET)) {
             throw new AuthFailure(400, "INVALID_INPUT", "Vị trí trang không hợp lệ.");
         }
@@ -159,6 +196,7 @@ public class DiscoveryService {
                 ListingValidation.MAX_SEARCH_QUERY_LENGTH,
                 "Từ khóa tìm kiếm không được vượt quá " + ListingValidation.MAX_SEARCH_QUERY_LENGTH + " ký tự."
         );
+        boolean prioritizeExactKeyword = trimmedQ != null && "newest".equals(resolvedSort);
         String trimmedCategoryId = ListingValidation.optionalText(
                 input.categoryId(),
                 ListingValidation.MAX_CATEGORY_ID_LENGTH,
@@ -290,6 +328,18 @@ public class DiscoveryService {
             cteSql.append("        CAST(NULL AS DOUBLE PRECISION) AS distance_km,\n");
         }
 
+        if (prioritizeExactKeyword) {
+            cteSql.append("""
+                        CASE WHEN lower(t.ma_mon_hoc) = lower(?) THEN 0
+                             WHEN lower(t.tieu_de) = lower(?) THEN 1
+                             ELSE 2 END AS keyword_rank,
+                    """);
+            cteParams.add(trimmedQ);
+            cteParams.add(trimmedQ);
+        } else {
+            cteSql.append("        0 AS keyword_rank,\n");
+        }
+
         cteSql.append("""
                         t.hinh_anh,
                         t.published_at,
@@ -322,12 +372,14 @@ public class DiscoveryService {
             String pattern = toContainsPattern(trimmedQ);
             cteSql.append("""
                       AND (
-                          (COALESCE(t.tieu_de, '') || E'\\n' || COALESCE(t.mo_ta, '') || E'\\n' || COALESCE(t.ma_mon_hoc, '') || E'\\n' || COALESCE(t.ten_mon_hoc, '') || E'\\n' || COALESCE(t.tac_gia, '')) ILIKE ? ESCAPE '\\'
+                          unipass_search_text(COALESCE(t.tieu_de, '') || E'\\n' || COALESCE(t.mo_ta, '') || E'\\n' ||
+                              COALESCE(t.ma_mon_hoc, '') || E'\\n' || COALESCE(t.ten_mon_hoc, '') || E'\\n' || COALESCE(t.tac_gia, ''))
+                              ILIKE NULLIF(unipass_search_text(?), '%%') ESCAPE '\\'
                           OR t.ma_tin = ANY(ARRAY(
                               SELECT DISTINCT tdv_q.ma_tin
                               FROM tin_dang_do_vat tdv_q
                               JOIN do_vats dv_q ON dv_q.ma_vat = tdv_q.ma_vat
-                              WHERE dv_q.ten ILIKE ? ESCAPE '\\'
+                              WHERE unipass_search_text(dv_q.ten) ILIKE NULLIF(unipass_search_text(?), '%%') ESCAPE '\\'
                           ))
                       )
                     """);
@@ -394,22 +446,37 @@ public class DiscoveryService {
             countParams.add(input.radiusKm());
         }
 
-        Long totalObj = db.queryForObject(countSql.toString(), Long.class, countParams.toArray());
-        long totalElements = totalObj != null ? totalObj : 0L;
-        if (totalElements == 0L) {
-            return new ListingDtos.ListingPageDto(List.of(), resolvedPage, resolvedSize, 0L, 0);
+        Long totalElements = anchor == null ? db.queryForObject(countSql.toString(), Long.class, countParams.toArray()) : null;
+        Integer totalPages = totalElements == null ? null
+                : ListingValidation.calculateTotalPages(totalElements, resolvedSize);
+        if (!cursorMode) {
+            totalPages = Math.min(totalPages, Math.min(ListingValidation.MAX_PAGE, MAX_LEGACY_OFFSET / resolvedSize) + 1);
+        }
+        if (Long.valueOf(0).equals(totalElements)) {
+            return new ListingDtos.ListingPageDto(List.of(), resolvedPage, resolvedSize, 0L, 0, false, null);
         }
 
-        String innerOrderBy = buildOrderByClause(resolvedSort, "");
-        String outerOrderBy = buildOrderByClause(resolvedSort, "p.");
+        String metric = switch (resolvedSort) {
+            case "price_asc" -> "gia_vnd::double precision";
+            case "price_desc" -> "-gia_vnd::double precision";
+            case "distance_asc" -> "COALESCE(distance_km, 'Infinity'::double precision)";
+            default -> "0::double precision";
+        };
 
         StringBuilder dataSql = new StringBuilder(cteSql);
-        dataSql.append(", paged_listings AS (\n");
-        dataSql.append("    SELECT * FROM candidate_listings\n");
+        dataSql.append(", ranked_listings AS (SELECT *, ").append(metric)
+                .append(" AS sort_metric, COALESCE(published_at, created_at) AS sort_at FROM candidate_listings\n");
         if (!radiusFilterClause.isEmpty()) {
             dataSql.append("    ").append(radiusFilterClause);
         }
-        dataSql.append("    ORDER BY ").append(innerOrderBy).append("\n");
+        dataSql.append("), paged_listings AS (\n    SELECT * FROM ranked_listings\n");
+        if (anchor != null) {
+            dataSql.append("""
+                    WHERE (keyword_rank, sort_metric) > (?, ?)
+                       OR ((keyword_rank, sort_metric) = (?, ?) AND (sort_at, ma_tin) < (?, ?))
+                    """);
+        }
+        dataSql.append("    ORDER BY keyword_rank, ").append(buildOrderByClause(resolvedSort, "")).append("\n");
         dataSql.append("    LIMIT ? OFFSET ?\n");
         dataSql.append(")\n");
         dataSql.append("""
@@ -432,23 +499,35 @@ public class DiscoveryService {
                     WHERE dg.nguoi_bi_danh_gia_id = p.nguoi_dang_id
                       AND dg.trang_thai = 'CHAP_NHAN'
                 ) seller_stats ON TRUE
-                ORDER BY\s""").append(outerOrderBy);
+                ORDER BY p.keyword_rank,\s""").append(buildOrderByClause(resolvedSort, "p."));
 
         List<Object> dataParams = new ArrayList<>(cteParams);
         if (input.radiusKm() != null) {
             dataParams.add(input.radiusKm());
         }
-        dataParams.add(resolvedSize);
+        if (anchor != null) {
+            dataParams.add(anchor.rank());
+            dataParams.add(anchor.metric());
+            dataParams.add(anchor.rank());
+            dataParams.add(anchor.metric());
+            dataParams.add(Timestamp.from(anchor.publishedAt()));
+            dataParams.add(anchor.id());
+        }
+        dataParams.add(cursorMode ? resolvedSize + 1 : resolvedSize);
         dataParams.add(resolvedOffset);
 
-        List<ListingDtos.ListingSummaryDto> items = db.query(
+        List<ListingRow> rows = db.query(
                 dataSql.toString(),
-                (rs, rowNum) -> mapSummaryRow(rs, now, false),
+                (rs, rowNum) -> new ListingRow(mapSummaryRow(rs, now, false),
+                        new ListingCursor(rs.getInt("keyword_rank"), rs.getDouble("sort_metric"),
+                                rs.getTimestamp("sort_at").toInstant(), rs.getObject("ma_tin", UUID.class))),
                 dataParams.toArray()
         );
 
-        int totalPages = ListingValidation.calculateTotalPages(totalElements, resolvedSize);
-        return new ListingDtos.ListingPageDto(List.copyOf(items), resolvedPage, resolvedSize, totalElements, totalPages);
+        boolean hasNext = cursorMode ? rows.size() > resolvedSize : resolvedPage + 1 < totalPages;
+        String nextCursor = cursorMode && hasNext ? rows.get(resolvedSize - 1).cursor().encode(cursorScope) : null;
+        return new ListingDtos.ListingPageDto(rows.stream().limit(resolvedSize).map(ListingRow::item).toList(),
+                resolvedPage, resolvedSize, totalElements, totalPages, hasNext, nextCursor);
     }
 
     @Transactional(readOnly = true)

@@ -656,7 +656,11 @@ async function authorizedSend(
   return response;
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  { refreshSession = true }: { refreshSession?: boolean } = {},
+): Promise<T> {
   const origin = baseUrl();
   const publicCall = [
     '/auth/login',
@@ -667,7 +671,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   ].includes(path);
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
   const send = async () => {
-    const token = publicCall ? null : await tokenStore.get();
+    const token = publicCall || !refreshSession ? null : await tokenStore.get();
     return safeFetch(`${origin}${path}`, {
       ...init,
       headers: {
@@ -677,10 +681,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       },
     });
   };
-  const sentToken = await tokenStore.get();
+  const sentToken = refreshSession ? await tokenStore.get() : null;
   let response = await send();
   let refreshError: ApiError | null = null;
-  if (response.status === 401 && !publicCall && hasBearerChallenge(response)) {
+  if (response.status === 401 && refreshSession && !publicCall && hasBearerChallenge(response)) {
     try {
       if ((await tokenStore.get()) === sentToken) await refresh();
       response = await send();
@@ -690,7 +694,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
   // Chỉ 401 có thử thách Bearer mới chứng minh phiên hỏng. 401 sai mật khẩu (không có header) phải giữ phiên.
-  if (response.status === 401 && !publicCall && hasBearerChallenge(response)) {
+  if (response.status === 401 && refreshSession && !publicCall && hasBearerChallenge(response)) {
     await tokenStore.clear();
     useSessionStore.setState({
       token: null,
@@ -703,7 +707,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     if (refreshError) throw refreshError;
     const raw = await readResponseText(response);
-    await handleRestrictedResponse(response, raw, path === '/auth/login' || path === '/auth/refresh');
+    if (refreshSession) {
+      await handleRestrictedResponse(response, raw, path === '/auth/login' || path === '/auth/refresh');
+    }
     let message = `API ${response.status}: ${raw}`;
     let code: string | undefined;
     let details: ApiErrorDetails | undefined;

@@ -55,11 +55,13 @@ public class OrderNotificationService {
         if (recipientId == null || type == null) {
             return;
         }
-        db.update(
+        UUID eventId = db.queryForObject(
                 """
                 INSERT INTO thong_baos(nguoi_nhan_id, loai, tieu_de, noi_dung, ma_tin, ma_giao_dich, da_doc, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, FALSE, ?)
+                RETURNING id
                 """,
+                UUID.class,
                 recipientId,
                 type.name(),
                 title,
@@ -79,7 +81,7 @@ public class OrderNotificationService {
                 pushData.put("orderId", orderId.toString());
             }
             String channel = type.name().startsWith("REVIEW_") ? "general" : "orders";
-            expoPushSender.sendAfterCommit(recipientId, title, message, channel, pushData);
+            expoPushSender.enqueue(eventId, recipientId, channel, pushData);
         }
     }
 
@@ -154,11 +156,13 @@ public class OrderNotificationService {
                     pending.orderId()
             );
 
-            db.update(
+            UUID eventId = db.queryForObject(
                     """
                     INSERT INTO thong_baos(nguoi_nhan_id, loai, tieu_de, noi_dung, ma_tin, ma_giao_dich, da_doc, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, FALSE, ?)
+                    RETURNING id
                     """,
+                    UUID.class,
                     pending.buyerId(),
                     OrderDtos.NotificationType.LISTING_UPDATED_WITH_PENDING_REQUEST.name(),
                     "Tin bạn đang giữ chỗ vừa cập nhật",
@@ -169,10 +173,9 @@ public class OrderNotificationService {
             );
 
             if (expoPushSender != null) {
-                expoPushSender.sendAfterCommit(
+                expoPushSender.enqueue(
+                        eventId,
                         pending.buyerId(),
-                        "Tin bạn đang giữ chỗ vừa cập nhật",
-                        "Người bán vừa sửa thông tin \"" + listingTitle + "\". Xem lại trước khi chốt giữ chỗ nhé.",
                         "orders",
                         Map.of(
                                 "type", OrderDtos.NotificationType.LISTING_UPDATED_WITH_PENDING_REQUEST.name(),
@@ -262,10 +265,7 @@ public class OrderNotificationService {
         );
     }
 
-    public void registerPushToken(UUID userId, String rawToken, String rawPlatform) {
-        if (userId == null) {
-            throw new AuthFailure(401, "UNAUTHORIZED", "Yêu cầu đăng nhập.");
-        }
+    public void registerPushToken(UUID userId, UUID sessionId, String rawToken, String rawPlatform) {
         String token = rawToken != null ? rawToken.strip() : "";
         if (!ExpoPushSender.isValidExpoToken(token)) {
             throw new AuthFailure(400, "INVALID_PUSH_TOKEN", "Mã thiết bị nhận thông báo không hợp lệ.");
@@ -277,16 +277,29 @@ public class OrderNotificationService {
             platform = platform.substring(0, 20);
         }
         Timestamp tsNow = Timestamp.from(now());
+        // Serialize registration with logout and simultaneous token rotation on this session.
+        List<UUID> activeSessions = db.queryForList("""
+                SELECT id FROM auth_session
+                WHERE id = ? AND user_id = ? AND client = 'mobile' AND NOT revoked AND expires_at > ?
+                FOR NO KEY UPDATE
+                """, UUID.class, sessionId, userId, tsNow);
+        if (activeSessions.isEmpty()) {
+            throw new AuthFailure(403, "INVALID_PUSH_SESSION", "Cần phiên đăng nhập trên điện thoại để nhận thông báo.");
+        }
+        db.update("DELETE FROM thiet_bi_thong_bao WHERE session_id = ? AND expo_push_token <> ?", sessionId, token);
         db.update(
                 """
-                INSERT INTO thiet_bi_thong_bao(user_id, expo_push_token, platform, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO thiet_bi_thong_bao(user_id, session_id, expo_push_token, platform, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT (expo_push_token)
-                DO UPDATE SET user_id = EXCLUDED.user_id,
+                DO UPDATE SET id = EXCLUDED.id,
+                              user_id = EXCLUDED.user_id,
+                              session_id = EXCLUDED.session_id,
                               platform = EXCLUDED.platform,
                               updated_at = EXCLUDED.updated_at
                 """,
                 userId,
+                sessionId,
                 token,
                 platform,
                 tsNow,
@@ -294,13 +307,14 @@ public class OrderNotificationService {
         );
     }
 
-    public void unregisterPushToken(UUID userId, String rawToken) {
+    public void unregisterPushToken(UUID userId, UUID sessionId, String rawToken) {
         if (userId == null || rawToken == null || rawToken.isBlank()) {
             return;
         }
         db.update(
-                "DELETE FROM thiet_bi_thong_bao WHERE user_id = ? AND expo_push_token = ?",
+                "DELETE FROM thiet_bi_thong_bao WHERE user_id = ? AND session_id = ? AND expo_push_token = ?",
                 userId,
+                sessionId,
                 rawToken.strip()
         );
     }

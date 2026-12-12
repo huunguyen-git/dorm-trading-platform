@@ -13,13 +13,16 @@ import PenaltiesPage from '../gov/PenaltiesPage';
 import ReportsModerationPage from '../gov/ReportsModerationPage';
 import StatisticsPage from '../gov/StatisticsPage';
 import RolePage from '../pages/RolePage';
+import OperationsDashboard from '../pages/OperationsDashboard';
 import PendingProfilesPage from '../profiles/PendingProfilesPage';
 import ProfileDetailPage from '../profiles/ProfileDetailPage';
 import ReviewModerationPage from '../reviews/ReviewModerationPage';
 import UsersManagementPage from '../users/UsersManagementPage';
+const PLACEHOLDER_ROUTES = new Set(['transactions', 'categories', 'listings', 'my-listings']);
 function ProtectedPage({ user, permission, detail = false }: { user: User; permission: string; detail?: boolean }) {
   const allowed = rolePages[user.role].some((page) => page.path === permission);
   if (!allowed) return <Navigate to="/account" replace />;
+  if (permission === 'overview' && user.role !== 'member') return <OperationsDashboard senior={user.role === 'admin'} />;
   if (permission === 'profiles') return detail ? <ProfileDetailPage /> : <PendingProfilesPage />;
   if (permission === 'disputes') return detail ? <DisputeDetailPage /> : <DisputesQueuePage />;
   if (permission === 'users') return <UsersManagementPage />;
@@ -50,7 +53,7 @@ export default function AppLayout() {
   </section>;
   return <div className="app-shell"><aside className="sidebar">
     <div className="brand"><UniPassLogo size={30} tone="light" subtitle="QUẢN TRỊ CỘNG ĐỒNG" /></div>
-    <nav aria-label="Điều hướng chính"><NavLink to="/account">Tài khoản & bảo mật</NavLink>{pages.map((page) => <NavLink key={page.path} to={`/${page.path}`}>{page.label}</NavLink>)}</nav>
+    <nav aria-label="Điều hướng chính"><NavLink to="/account">Tài khoản & bảo mật</NavLink>{pages.filter((page) => !PLACEHOLDER_ROUTES.has(page.path)).map((page) => <NavLink key={page.path} to={`/${page.path}`}>{page.label}</NavLink>)}</nav>
     <footer><span>{user.name}</span><small>{roleName}</small><button className="button" disabled={busy} onClick={() => void signOut()}>{busy ? 'Đang đăng xuất…' : 'Đăng xuất'}</button></footer>
   </aside><main className="main-content">{error && <p className="notice notice-error" role="alert">{error}</p>}<Routes>
     <Route path="/" element={<Navigate to="/account" replace />} /><Route path="/account" element={account} />

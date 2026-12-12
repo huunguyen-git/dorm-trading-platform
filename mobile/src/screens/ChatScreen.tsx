@@ -304,6 +304,8 @@ export default function ChatScreen() {
   );
   const storeError = useChat((s) => s.error);
   const loadConversationDetail = useChat((s) => s.loadConversationDetail);
+  const loadOlderMessages = useChat((s) => s.loadOlderMessages);
+  const loadingOlderMessages = useChat((s) => s.loadingOlderMessages[conversationId]);
   const sendMessage = useChat((s) => s.sendMessage);
   const retryMessage = useChat((s) => s.retryMessage);
   const dismissPendingMessage = useChat((s) => s.dismissPendingMessage);
@@ -336,12 +338,15 @@ export default function ChatScreen() {
   const submittingOfferRef = useRef(false);
   const respondingOfferRef = useRef(false);
   const flatListRef = useRef<FlatList<TimelineItem>>(null);
+  const nearBottom = useRef(true);
   const lastScrollStateRef = useRef<{
     conversationId: string;
+    lastKey: string | undefined;
     count: number;
     hasScrolledInitial: boolean;
   }>({
     conversationId,
+    lastKey: undefined,
     count: 0,
     hasScrolledInitial: false,
   });
@@ -357,6 +362,9 @@ export default function ChatScreen() {
     }));
     return [...delivered, ...pending];
   }, [detail?.messages, pendingMessages]);
+  const newestItem = timelineItems.at(-1);
+  const newestKey = newestItem?.kind === 'message' ? newestItem.message.id : newestItem?.pending.clientMessageId;
+  const timelineCount = timelineItems.length;
 
   const loadDetail = useCallback(
     (options: ConversationLoadOptions) => loadConversationDetail(conversationId, options),
@@ -475,23 +483,22 @@ export default function ChatScreen() {
   useEffect(() => {
     const prev = lastScrollStateRef.current;
     const isNewConversation = prev.conversationId !== conversationId;
-    const prevCount = isNewConversation ? 0 : prev.count;
     const hasScrolledInitial = isNewConversation ? false : prev.hasScrolledInitial;
-    const currentCount = timelineItems.length;
-
-    const shouldScroll =
-      currentCount > 0 && (!hasScrolledInitial || currentCount > prevCount);
+    const shouldScroll = newestKey !== undefined &&
+      (!hasScrolledInitial ||
+        (timelineCount > prev.count && newestKey !== prev.lastKey && nearBottom.current));
 
     lastScrollStateRef.current = {
       conversationId,
-      count: currentCount,
+      lastKey: newestKey,
+      count: timelineCount,
       hasScrolledInitial: hasScrolledInitial || shouldScroll,
     };
 
     if (shouldScroll) {
       flatListRef.current?.scrollToEnd?.({ animated: true });
     }
-  }, [conversationId, timelineItems.length]);
+  }, [conversationId, newestKey, timelineCount]);
 
   const handleOpenListing = () => {
     if (!detail?.listingId) return;
@@ -1182,6 +1189,15 @@ export default function ChatScreen() {
         <FlatList
           ref={flatListRef}
           data={timelineItems}
+          maintainVisibleContentPosition={
+            detail?.olderCursor || loadingOlderMessages !== undefined ? { minIndexForVisible: 1 } : undefined
+          }
+          onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
+            if (contentSize && contentOffset && layoutMeasurement) {
+              nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100;
+            }
+          }}
+          scrollEventThrottle={100}
           keyExtractor={(item) =>
             item.kind === 'message'
               ? `msg:${item.message.id}`
@@ -1195,6 +1211,16 @@ export default function ChatScreen() {
             />
           }
           contentContainerStyle={styles.messagesList}
+          ListHeaderComponent={<View>{detail?.olderCursor ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={loadingOlderMessages}
+              onPress={() => void loadOlderMessages(conversationId)}
+              style={{ alignSelf: 'center', padding: primitive.space[3] }}
+            >
+              <Text style={ui.caption}>{loadingOlderMessages ? 'Đang tải…' : 'Xem tin cũ hơn'}</Text>
+            </Pressable>
+          ) : null}</View>}
           ListEmptyComponent={
             !refreshing ? (
               <View style={styles.emptyChat} testID="chat-empty-messages">

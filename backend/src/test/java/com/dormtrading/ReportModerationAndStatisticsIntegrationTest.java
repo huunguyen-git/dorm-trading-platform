@@ -698,6 +698,63 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
                 id, listingId, seller, buyer, price, Timestamp.from(at), Timestamp.from(at));
     }
 
+    @Test
+    void dashboardAndSearchEventsRespectRolesAndCountEachRequestOnce() {
+        String course = "PILOT" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
+        createListing(sellerId, "Tìm môn " + course, course, "Môn thử", 12000, "BAN_LE");
+        String request = UUID.randomUUID().toString();
+        try {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                given().queryParam("q", course).queryParam("cursor", "start").queryParam("searchId", request)
+                        .get("/api/v1/listings").then().statusCode(200);
+            }
+            assertThat(db.queryForObject("SELECT result_count FROM marketplace_events WHERE event_type = 'SEARCH' AND event_key = ?",
+                    Long.class, request)).isEqualTo(1L);
+            given().auth().oauth2(modToken).get("/api/v1/admin/dashboard").then().statusCode(200)
+                    .body("queues.code", hasItem("profiles")).body("funnel.type", hasItem("SEARCH"));
+            given().auth().oauth2(seniorToken).get("/api/v1/admin/dashboard").then().statusCode(200);
+            reportP95("GET /admin/dashboard", () -> given().auth().oauth2(modToken).get("/api/v1/admin/dashboard"));
+            given().auth().oauth2(seniorToken).queryParam("limit", 50)
+                    .get("/api/v1/admin/senior/statistics/top-subjects").then().statusCode(200)
+                    .body("searchTrackingActive", equalTo(true))
+                    .body("items.find { it.subjectCode == '%s' }.searchCount".formatted(course), equalTo(1));
+            given().get("/api/v1/admin/dashboard").then().statusCode(401);
+        } finally {
+            db.update("DELETE FROM marketplace_events WHERE event_type = 'SEARCH' AND event_key = ?", request);
+        }
+    }
+
+    @Test
+    void monthlyDisputesCountsCrossMonthClosuresInVietnamTime() {
+        UUID listing = createListing(sellerId, "Tranh chấp bàn giao", "SE100", "Thiết kế", 20000, "BAN_LE");
+        UUID closed = UUID.randomUUID();
+        UUID opened = UUID.randomUUID();
+        transactions.add(closed);
+        transactions.add(opened);
+        var priorMonth = Instant.parse("2024-11-30T16:30:00Z");
+        var currentMonth = Instant.parse("2024-11-30T18:00:00Z");
+        db.update("""
+                INSERT INTO giao_dichs(ma_giao_dich, ma_tin, nguoi_ban_id, nguoi_mua_id,
+                    gia_thoa_thuan, trang_thai, thoi_diem_chuyen_xu_ly, thoi_diem_huy)
+                VALUES (?, ?, ?, ?, 20000, 'HUY', ?, ?), (?, ?, ?, ?, 20000, 'CHO_XU_LY', ?, NULL)
+                """, closed, listing, sellerId, buyerId, Timestamp.from(priorMonth), Timestamp.from(currentMonth),
+                opened, listing, sellerId, buyerId, Timestamp.from(currentMonth));
+        db.update("""
+                INSERT INTO quyet_dinh_giao_dichs(ma_giao_dich, nguoi_quyet_dinh_id, ket_luan, can_cu, thoi_diem)
+                VALUES (?, ?, 'HUY', 'Căn cứ thử nghiệm báo cáo tháng', ?)
+                """, closed, modId, Timestamp.from(currentMonth));
+        String path = "/api/v1/admin/senior/statistics/monthly-disputes";
+        given().auth().oauth2(modToken).queryParam("month", "2024-12").get(path).then().statusCode(403);
+        given().auth().oauth2(seniorToken).queryParam("month", "2024-12").get(path).then().statusCode(200)
+                .body("totals.opened", equalTo(1)).body("totals.closed", equalTo(1))
+                .body("totals.cancelled", equalTo(1)).body("totals.meanHours", equalTo(1.5f))
+                .body("cases.orderId", hasItem(closed.toString())).body("cases.orderId", hasItem(opened.toString()));
+        given().auth().oauth2(seniorToken).queryParam("month", "2024-11").get(path).then().statusCode(200)
+                .body("totals.opened", equalTo(1)).body("totals.closed", equalTo(0));
+        reportP95("GET /admin/senior/statistics/monthly-disputes", () ->
+                given().auth().oauth2(seniorToken).queryParam("month", "2024-12").get(path));
+    }
+
     /** UC-29: giao dich tranh chap luu o trang thai CHO_XU_LY (schema khong co gia tri 'TRANH_CHAP'). */
     private void createTx(UUID listingId, UUID seller, UUID buyer, int price, String status) {
         UUID id = UUID.randomUUID();

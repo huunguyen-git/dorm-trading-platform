@@ -19,6 +19,13 @@ import {
 import { component, primitive, semantic } from '../theme';
 import { Icon } from './ui/Icon';
 
+const MAP_DOCUMENT = 'https://map.unipass.invalid';
+const isMapDocument = (url: string) => url === MAP_DOCUMENT || url === MAP_DOCUMENT + '/';
+
+function validCoordinate(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= max;
+}
+
 export type GoogleMapMode = 'explore' | 'picker' | 'detail';
 
 export interface GoogleMapCardProps {
@@ -56,27 +63,35 @@ export function GoogleMapCard({
 }: GoogleMapCardProps) {
   const focusLat = latitude ?? currentLocation?.latitude ?? VNU_CENTER.latitude;
   const focusLng = longitude ?? currentLocation?.longitude ?? VNU_CENTER.longitude;
+  const visibleZones = useMemo(
+    () => zones.slice(0, 30).filter((z) => validCoordinate(z.latitude, 90) && validCoordinate(z.longitude, 180)),
+    [zones],
+  );
 
   const html = useMemo(() => {
-    const safeZones = JSON.stringify(
-      zones.slice(0, 30).map((z) => ({
+    const mapData = JSON.stringify({
+      zones: visibleZones.map((z) => ({
         code: z.code,
         name: z.name,
         lat: z.latitude,
         lng: z.longitude,
         selected: z.code === selectedZoneCode,
       })),
-    );
-    const safeMarkerLabel = JSON.stringify(markerLabel ?? 'Điểm giao nhận');
-    const hasPrimaryPin = typeof latitude === 'number' && typeof longitude === 'number';
-    const safeCurrent = currentLocation ? JSON.stringify(currentLocation) : 'null';
+      focus: [focusLat, focusLng],
+      mode,
+      markerLabel: markerLabel ?? 'Điểm giao nhận',
+      hasPrimaryPin: validCoordinate(latitude, 90) && validCoordinate(longitude, 180),
+      current: currentLocation ? [currentLocation.latitude, currentLocation.longitude] : null,
+    }).replace(/</g, '\\u003c');
 
     return `<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline' https://unpkg.com/leaflet@1.9.4/dist/leaflet.js; style-src 'unsafe-inline' https://unpkg.com/leaflet@1.9.4/dist/leaflet.css; img-src data: https://unpkg.com/leaflet@1.9.4/dist/images/ https://mt0.google.com https://mt1.google.com https://mt2.google.com https://mt3.google.com" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
   <style>
     html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #ECE9E1; font-family: system-ui, -apple-system, sans-serif; }
     .leaflet-control-attribution { font-size: 9px; background: rgba(255,255,255,0.75); }
@@ -87,22 +102,26 @@ export function GoogleMapCard({
 </head>
 <body>
   <div id="map"></div>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script id="map-data" type="application/json">${mapData}</script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
   <script>
     (function () {
       if (typeof L === 'undefined') return;
-      var map = L.map('map', { zoomControl: true, attributionControl: false }).setView([${focusLat}, ${focusLng}], ${mode === 'detail' ? 16 : 15});
+      var data = JSON.parse(document.getElementById('map-data').textContent);
+      var map = L.map('map', { zoomControl: true, attributionControl: false }).setView(data.focus, data.mode === 'detail' ? 16 : 15);
       L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}', {
         subdomains: ['0', '1', '2', '3'],
         maxZoom: 20
       }).addTo(map);
 
-      var zones = ${safeZones};
-      zones.forEach(function (z) {
-        if (typeof z.lat !== 'number' || typeof z.lng !== 'number') return;
+      data.zones.forEach(function (z) {
+        var label = document.createElement('div');
+        label.className = 'zone-label' + (z.selected ? ' active' : '');
+        label.textContent = z.name;
         var icon = L.divIcon({
           className: '',
-          html: '<div class="zone-label' + (z.selected ? ' active' : '') + '">' + z.name + '</div>'
+          html: label
         });
         var m = L.marker([z.lat, z.lng], { icon: icon }).addTo(map);
         m.on('click', function () {
@@ -113,18 +132,19 @@ export function GoogleMapCard({
       });
 
       var primaryMarker = null;
-      if (${hasPrimaryPin ? 'true' : 'false'}) {
-        primaryMarker = L.marker([${focusLat}, ${focusLng}]).addTo(map);
-        primaryMarker.bindPopup(${safeMarkerLabel});
+      if (data.hasPrimaryPin) {
+        primaryMarker = L.marker(data.focus).addTo(map);
+        var popupLabel = document.createElement('span');
+        popupLabel.textContent = data.markerLabel;
+        primaryMarker.bindPopup(popupLabel);
       }
 
-      var currentLoc = ${safeCurrent};
-      if (currentLoc && typeof currentLoc.latitude === 'number') {
+      if (data.current) {
         var meIcon = L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
-        L.marker([currentLoc.latitude, currentLoc.longitude], { icon: meIcon }).addTo(map);
+        L.marker(data.current, { icon: meIcon }).addTo(map);
       }
 
-      if ('${mode}' === 'picker') {
+      if (data.mode === 'picker') {
         map.on('click', function (e) {
           var lat = Number(e.latlng.lat.toFixed(6));
           var lng = Number(e.latlng.lng.toFixed(6));
@@ -142,9 +162,10 @@ export function GoogleMapCard({
   </script>
 </body>
 </html>`;
-  }, [currentLocation, focusLat, focusLng, latitude, longitude, markerLabel, mode, selectedZoneCode, zones]);
+  }, [currentLocation, focusLat, focusLng, latitude, longitude, markerLabel, mode, selectedZoneCode, visibleZones]);
 
   const handleMessage = (event: WebViewMessageEvent) => {
+    if (!isMapDocument(event.nativeEvent.url) || event.nativeEvent.data.length > 1024) return;
     try {
       const payload = JSON.parse(event.nativeEvent.data) as {
         type?: string;
@@ -154,15 +175,16 @@ export function GoogleMapCard({
       };
       if (
         payload.type === 'pick_location' &&
-        typeof payload.latitude === 'number' &&
-        typeof payload.longitude === 'number'
+        mode === 'picker' &&
+        validCoordinate(payload.latitude, 90) &&
+        validCoordinate(payload.longitude, 180)
       ) {
         onSelectCoordinates?.({
           latitude: payload.latitude,
           longitude: payload.longitude,
         });
-      } else if (payload.type === 'select_zone' && payload.code) {
-        const matched = zones.find((z) => z.code === payload.code);
+      } else if (mode !== 'detail' && payload.type === 'select_zone' && typeof payload.code === 'string') {
+        const matched = visibleZones.find((z) => z.code === payload.code);
         if (matched) {
           onSelectZone?.(matched);
         }
@@ -177,9 +199,11 @@ export function GoogleMapCard({
       <View style={[styles.mapFrame, { height }]}>
         <WebView
           originWhitelist={['*']}
-          source={{ html }}
+          source={{ html, baseUrl: MAP_DOCUMENT }}
+          onShouldStartLoadWithRequest={({ url }) => isMapDocument(url) || url === 'about:blank'}
           javaScriptEnabled
-          domStorageEnabled
+          allowFileAccess={false}
+          setSupportMultipleWindows={false}
           nestedScrollEnabled
           scrollEnabled={false}
           onMessage={handleMessage}
