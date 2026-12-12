@@ -524,12 +524,18 @@ describe('Phân trang hộp thư và lịch sử', () => {
     expect(detail.olderCursor).toBeNull();
   });
 
-  test('a disjoint refresh keeps its own cursor until the gap is filled', async () => {
+  test.each([false, true])('a disjoint refresh keeps its cursor with pinned offer = %s', async (pinned) => {
     const messages = [1, 2, 3, 4].map((n) =>
       makeTextMessage({ id: `m${n}`, sequenceNumber: n, clientMessageId: null }));
+    if (pinned) messages[1] = makeOfferMessage({ id: 'm2', sequenceNumber: 2, clientMessageId: null });
+    const pendingOfferId = pinned ? 'm2' : null;
     mockedChatApi.fetchConversationDetail
-      .mockResolvedValueOnce(makeSampleDetail({ messages: [messages[1]], version: 2, olderCursor: 'before-2' }))
-      .mockResolvedValueOnce(makeSampleDetail({ messages: [messages[3]], version: 4, olderCursor: 'before-4' }));
+      .mockResolvedValueOnce(makeSampleDetail({
+        messages: [messages[1]], pendingOfferId, version: 2, olderCursor: 'before-2',
+      }))
+      .mockResolvedValueOnce(makeSampleDetail({
+        messages: pinned ? [messages[1], messages[3]] : [messages[3]], pendingOfferId, version: 4, olderCursor: 'before-4',
+      }));
     let finish!: (page: ChatPage<ChatMessage>) => void;
     mockedChatApi.fetchOlderMessages
       .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))

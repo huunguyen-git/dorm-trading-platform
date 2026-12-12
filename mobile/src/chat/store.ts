@@ -287,8 +287,11 @@ export const useChat = create<ChatState>((set, get) => {
       const latestTime = latestMerged ? new Date(latestMerged.createdAt).getTime() : NaN;
       const detailTime = new Date(detail.updatedAt).getTime();
       const cachedNewest = existing.messages.at(-1);
-      const hasGap = detail.olderCursor && detail.version > existing.version &&
-        cachedNewest && !detail.messages.some((message) => message.id === cachedNewest.id);
+      // The server can prepend a pending offer from outside the latest window.
+      // That offer alone does not prove that the two windows overlap.
+      const hasGap = detail.olderCursor && detail.version > existing.version && cachedNewest &&
+        !detail.messages.some((message, index) => message.id === cachedNewest.id &&
+          (index !== 0 || message.id !== detail.pendingOfferId));
       effectiveDetail = {
         ...detail,
         olderCursor: historyOpened.has(detail.id) && !hasGap ? existing.olderCursor : detail.olderCursor,
