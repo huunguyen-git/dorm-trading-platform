@@ -159,6 +159,7 @@ public class DiscoveryService {
                 ListingValidation.MAX_SEARCH_QUERY_LENGTH,
                 "Từ khóa tìm kiếm không được vượt quá " + ListingValidation.MAX_SEARCH_QUERY_LENGTH + " ký tự."
         );
+        boolean prioritizeExactKeyword = trimmedQ != null && "newest".equals(resolvedSort);
         String trimmedCategoryId = ListingValidation.optionalText(
                 input.categoryId(),
                 ListingValidation.MAX_CATEGORY_ID_LENGTH,
@@ -290,6 +291,16 @@ public class DiscoveryService {
             cteSql.append("        CAST(NULL AS DOUBLE PRECISION) AS distance_km,\n");
         }
 
+        if (prioritizeExactKeyword) {
+            cteSql.append("""
+                        CASE WHEN lower(t.ma_mon_hoc) = lower(?) THEN 0
+                             WHEN lower(t.tieu_de) = lower(?) THEN 1
+                             ELSE 2 END AS keyword_rank,
+                    """);
+            cteParams.add(trimmedQ);
+            cteParams.add(trimmedQ);
+        }
+
         cteSql.append("""
                         t.hinh_anh,
                         t.published_at,
@@ -322,12 +333,14 @@ public class DiscoveryService {
             String pattern = toContainsPattern(trimmedQ);
             cteSql.append("""
                       AND (
-                          (COALESCE(t.tieu_de, '') || E'\\n' || COALESCE(t.mo_ta, '') || E'\\n' || COALESCE(t.ma_mon_hoc, '') || E'\\n' || COALESCE(t.ten_mon_hoc, '') || E'\\n' || COALESCE(t.tac_gia, '')) ILIKE ? ESCAPE '\\'
+                          unipass_search_text(COALESCE(t.tieu_de, '') || E'\\n' || COALESCE(t.mo_ta, '') || E'\\n' ||
+                              COALESCE(t.ma_mon_hoc, '') || E'\\n' || COALESCE(t.ten_mon_hoc, '') || E'\\n' || COALESCE(t.tac_gia, ''))
+                              ILIKE NULLIF(unipass_search_text(?), '%%') ESCAPE '\\'
                           OR t.ma_tin = ANY(ARRAY(
                               SELECT DISTINCT tdv_q.ma_tin
                               FROM tin_dang_do_vat tdv_q
                               JOIN do_vats dv_q ON dv_q.ma_vat = tdv_q.ma_vat
-                              WHERE dv_q.ten ILIKE ? ESCAPE '\\'
+                              WHERE unipass_search_text(dv_q.ten) ILIKE NULLIF(unipass_search_text(?), '%%') ESCAPE '\\'
                           ))
                       )
                     """);
@@ -402,6 +415,10 @@ public class DiscoveryService {
 
         String innerOrderBy = buildOrderByClause(resolvedSort, "");
         String outerOrderBy = buildOrderByClause(resolvedSort, "p.");
+        if (prioritizeExactKeyword) {
+            innerOrderBy = "keyword_rank ASC, " + innerOrderBy;
+            outerOrderBy = "p.keyword_rank ASC, " + outerOrderBy;
+        }
 
         StringBuilder dataSql = new StringBuilder(cteSql);
         dataSql.append(", paged_listings AS (\n");

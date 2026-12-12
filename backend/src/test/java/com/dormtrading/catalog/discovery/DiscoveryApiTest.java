@@ -6,6 +6,7 @@ import com.dormtrading.iam.auth.AuthService;
 import com.dormtrading.iam.auth.OtpDelivery;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -379,6 +380,55 @@ class DiscoveryApiTest extends BaseIntegrationTest {
                 .statusCode(200)
                 .extract().jsonPath().getList("items.id", String.class);
         assertThat(wildcardIds).contains(wildcardLiteral.toString()).doesNotContain(wildcardDecoy.toString());
+    }
+
+    @Test
+    void keywordSearchFoldsVietnameseAndKeepsTheOriginalText() {
+        TestUser seller = createUser("Nguyễn Văn Search", "HOAT_DONG", 110);
+        Instant now = currentTime.get();
+        Instant future = now.plus(20, ChronoUnit.DAYS);
+        String tag = UUID.randomUUID().toString().substring(0, 6);
+        String title = "Quạt bàn " + tag;
+        UUID item = createItem(seller.id(), "Đèn đọc sách " + tag, "Tốt", "KHA_DUNG", List.of());
+        UUID fan = createListing(seller.id(), title, "Mát", "Tốt", 150000, "BAN_LE", "CONG_KHAI",
+                "THIET_BI_DIEN", null, null, null, "KTX_KHU_A", "KTX Khu A", null, null,
+                List.of(), now, future, null, List.of());
+        UUID lamp = createListing(seller.id(), "Đồ dùng " + tag, "Còn tốt", "Tốt", 90000, "BAN_LE", "CONG_KHAI",
+                "DO_GIA_DUNG", null, null, null, "KTX_KHU_A", "KTX Khu A", null, null,
+                List.of(), now, future, null, List.of(item));
+
+        for (String query : List.of(title, "QUAT BAN " + tag, Normalizer.normalize(title, Normalizer.Form.NFD))) {
+            given().queryParam("q", query).queryParam("maxPrice", 150000)
+                    .get("/api/v1/listings").then().statusCode(200)
+                    .body("items.id", contains(fan.toString()))
+                    .body("items[0].title", equalTo(title));
+        }
+        for (String query : List.of("den doc sach " + tag, "do dung " + tag)) {
+            given().queryParam("q", query).get("/api/v1/listings").then().statusCode(200)
+                    .body("items.id", contains(lamp.toString()));
+        }
+    }
+
+    @Test
+    void exactCourseCodeWinsOnTheDefaultSortAndPriceSortStillUsesPrice() {
+        TestUser seller = createUser("Nguyễn Văn Search", "HOAT_DONG", 110);
+        Instant now = currentTime.get();
+        Instant future = now.plus(20, ChronoUnit.DAYS);
+        String location = "Khu thử " + UUID.randomUUID().toString().substring(0, 6);
+        UUID exact = createListing(seller.id(), "Giáo trình thiết kế", "Sách cũ", "Tốt", 100000,
+                "BAN_LE", "CONG_KHAI", "GT_CNTT", "SE100", null, null, "UIT", location, null, null,
+                List.of(), now.minusSeconds(60), future, null, List.of());
+        UUID partial = createListing(seller.id(), "Tài liệu SE100 và SE101", "Sách cũ", "Tốt", 70000,
+                "BAN_LE", "CONG_KHAI", "GT_CNTT", "SE1001", null, null, "UIT", location, null, null,
+                List.of(), now, future, null, List.of());
+
+        given().queryParam("q", "se100").queryParam("location", location).queryParam("size", 1)
+                .get("/api/v1/listings").then().statusCode(200)
+                .body("items.id", contains(exact.toString()))
+                .body("totalElements", equalTo(2));
+        given().queryParam("q", "SE100").queryParam("location", location).queryParam("sort", "price_asc")
+                .get("/api/v1/listings").then().statusCode(200)
+                .body("items.id", contains(partial.toString(), exact.toString()));
     }
 
     @Test
