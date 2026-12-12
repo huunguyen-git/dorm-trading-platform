@@ -77,6 +77,10 @@ public class OperationsReportingService {
                 FROM giao_dichs g
                 LEFT JOIN quyet_dinh_giao_dichs d ON d.ma_giao_dich = g.ma_giao_dich
                 WHERE g.thoi_diem_chuyen_xu_ly IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM thanh_viens u
+                      WHERE u.user_id IN (g.nguoi_mua_id, g.nguoi_ban_id) AND u.marketplace_demo
+                  )
             ), changes AS (
                 SELECT *, (opened_at >= ? AND opened_at < ?) AS opened_this_month,
                     COALESCE(closed_at >= ? AND closed_at < ?, FALSE) AS closed_this_month

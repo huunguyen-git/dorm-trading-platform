@@ -725,6 +725,31 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void monthlyDisputesExcludesEitherDemoPartyBeforeAggregatingAndPaging() {
+        db.update("UPDATE thanh_viens SET marketplace_demo = TRUE WHERE user_id = ?", modId);
+        UUID actual = cancelledDispute(sellerId, buyerId, "2024-10-08T04:00:00Z");
+        cancelledDispute(sellerId, modId, "2024-10-08T09:00:00Z");
+        cancelledDispute(modId, buyerId, "2024-10-08T09:00:00Z");
+        given().auth().oauth2(seniorToken).queryParam("month", "2024-10").queryParam("size", 1)
+                .get("/api/v1/admin/senior/statistics/monthly-disputes").then().statusCode(200)
+                .body("totals.opened", equalTo(1)).body("totals.closed", equalTo(1))
+                .body("totals.cancelled", equalTo(1)).body("totals.meanHours", equalTo(1.0f))
+                .body("cases.orderId", contains(actual.toString())).body("hasNext", is(false));
+    }
+
+    private UUID cancelledDispute(UUID seller, UUID buyer, String closedAt) {
+        UUID listing = createListing(seller, "Báo cáo tháng", "SE100", "Thiết kế", 20000, "BAN_LE");
+        UUID order = UUID.randomUUID();
+        transactions.add(order);
+        db.update("""
+                INSERT INTO giao_dichs(ma_giao_dich, ma_tin, nguoi_ban_id, nguoi_mua_id,
+                    gia_thoa_thuan, trang_thai, thoi_diem_chuyen_xu_ly, thoi_diem_huy)
+                VALUES (?, ?, ?, ?, 20000, 'HUY', '2024-10-08 10:00+07', ?)
+                """, order, listing, seller, buyer, Timestamp.from(Instant.parse(closedAt)));
+        return order;
+    }
+
+    @Test
     void monthlyDisputesCountsCrossMonthClosuresInVietnamTime() {
         UUID listing = createListing(sellerId, "Tranh chấp bàn giao", "SE100", "Thiết kế", 20000, "BAN_LE");
         UUID closed = UUID.randomUUID();
