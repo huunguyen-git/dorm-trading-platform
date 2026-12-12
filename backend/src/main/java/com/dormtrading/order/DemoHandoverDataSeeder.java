@@ -412,6 +412,7 @@ public class DemoHandoverDataSeeder implements ApplicationRunner {
             );
         }
 
+        db.update("UPDATE thanh_viens SET marketplace_demo = TRUE WHERE user_id = ?", userId);
         if (moderator && MODERATOR_EMAIL.equalsIgnoreCase(resolvedEmail)) {
             Integer modCount = db.queryForObject(
                     "SELECT COUNT(*) FROM vai_tro_quan_tri WHERE user_id = ? AND loai_vai_tro = 'KIEM_DUYET_VIEN' AND trang_thai_hieu_luc = TRUE",

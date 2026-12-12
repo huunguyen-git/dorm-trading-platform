@@ -30,7 +30,7 @@ public class StatisticsService {
     public record TopSubjectStat(String subjectCode, String subjectName, long exchangedCount,
                                  long activeListingCount, long searchCount) {}
 
-    public record TopSubjectsResponse(SemesterOption period, List<TopSubjectStat> items, boolean searchTrackingActive) {}
+    public record TopSubjectsResponse(SemesterOption period, List<TopSubjectStat> items, boolean searchTrackingActive, Instant searchTrackingSince) {}
 
     public record LowReputationUser(UUID userId, String fullName, String studentId, int reputationScore,
                                     String accountStatus, long disputeCount, long violationCount) {}
@@ -67,51 +67,48 @@ public class StatisticsService {
         }
         SemesterOption period = resolvePeriod(semester, from, to);
 
-        // ponytail: search_logs chưa có trong DiscoveryService; trả searchCount = 0 cho đến khi P2-02 bổ sung log tìm kiếm.
-        String sql = "WITH exchanged AS (" +
-                "  SELECT COALESCE(NULLIF(trim(t.ma_mon_hoc), ''), 'KHONG_MA') AS code, " +
-                "         COALESCE(NULLIF(trim(t.ten_mon_hoc), ''), trim(t.ma_mon_hoc)) AS name, " +
-                "         count(DISTINCT gd.ma_giao_dich) AS exchanged_cnt " +
-                "  FROM giao_dichs gd " +
-                "  JOIN tin_dangs t ON t.ma_tin = gd.ma_tin " +
-                "  WHERE gd.trang_thai = 'HOAN_TAT' " +
-                "    AND gd.thoi_diem_hoan_tat >= ? AND gd.thoi_diem_hoan_tat < ? " +
-                "    AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL) " +
-                "  GROUP BY 1, 2" +
-                "), listed AS (" +
-                "  SELECT COALESCE(NULLIF(trim(t.ma_mon_hoc), ''), 'KHONG_MA') AS code, " +
-                "         COALESCE(NULLIF(trim(t.ten_mon_hoc), ''), trim(t.ma_mon_hoc)) AS name, " +
-                "         count(*) AS listing_cnt " +
-                "  FROM tin_dangs t " +
-                "  WHERE t.trang_thai = 'CONG_KHAI' " +
-                "    AND COALESCE(t.published_at, t.created_at) >= ? AND COALESCE(t.published_at, t.created_at) < ? " +
-                // FR-15 "tin dang ban" = con song o thoi diem hien tai (khop DiscoveryService), khong phai
-                // con ton tai den het hoc kỳ: tin P2-01 co expires_at = published_at + 30 ngay nen loc theo
-                // period.to() (hoc ky 3-5 thang) loai gan nhu moi tin dang hoat dong.
-                "    AND (t.expires_at IS NULL OR t.expires_at > ?) " +
-                "    AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL) " +
-                "  GROUP BY 1, 2" +
-                ") " +
-                "SELECT COALESCE(e.code, l.code) AS subject_code, " +
-                "       COALESCE(e.name, l.name) AS subject_name, " +
-                "       COALESCE(e.exchanged_cnt, 0) AS exchanged_count, " +
-                "       COALESCE(l.listing_cnt, 0) AS active_listing_count " +
-                "FROM exchanged e " +
-                "FULL OUTER JOIN listed l ON l.code = e.code AND l.name = e.name " +
-                "ORDER BY exchanged_count DESC, active_listing_count DESC, lower(COALESCE(e.name, l.name)) ASC " +
-                "LIMIT ?";
+        String sql = """
+                WITH activity AS (
+                    SELECT COALESCE(NULLIF(upper(trim(t.ma_mon_hoc)), ''), 'KHONG_MA') AS code,
+                        NULLIF(trim(t.ma_mon_hoc), '') AS display_code, NULLIF(trim(t.ten_mon_hoc), '') AS name,
+                        1 AS exchanged, 0 AS listed, 0 AS searches
+                    FROM giao_dichs g JOIN tin_dangs t ON t.ma_tin = g.ma_tin
+                    WHERE g.trang_thai = 'HOAN_TAT' AND g.thoi_diem_hoan_tat >= ? AND g.thoi_diem_hoan_tat < ?
+                        AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL)
+                        AND NOT EXISTS (SELECT 1 FROM thanh_viens WHERE marketplace_demo
+                            AND user_id IN (g.nguoi_mua_id, g.nguoi_ban_id))
+                    UNION ALL
+                    SELECT COALESCE(NULLIF(upper(trim(t.ma_mon_hoc)), ''), 'KHONG_MA'),
+                        NULLIF(trim(t.ma_mon_hoc), ''), NULLIF(trim(t.ten_mon_hoc), ''), 0, 1, 0
+                    FROM tin_dangs t JOIN thanh_viens u ON u.user_id = t.nguoi_dang_id
+                    WHERE t.trang_thai = 'CONG_KHAI' AND NOT u.marketplace_demo
+                        AND COALESCE(t.published_at, t.created_at) >= ? AND COALESCE(t.published_at, t.created_at) < ?
+                        AND (t.expires_at IS NULL OR t.expires_at > ?)
+                        AND (NULLIF(trim(t.ma_mon_hoc), '') IS NOT NULL OR NULLIF(trim(t.ten_mon_hoc), '') IS NOT NULL)
+                    UNION ALL
+                    SELECT course_code, NULL, NULL, 0, 0, 1
+                    FROM marketplace_events
+                    WHERE event_type = 'SEARCH' AND course_code IS NOT NULL AND happened_at >= ? AND happened_at < ?
+                )
+                SELECT COALESCE(max(display_code), code) AS code, COALESCE(max(name), code) AS name, sum(exchanged) AS exchanged_count,
+                    sum(listed) AS active_listing_count, sum(searches) AS search_count
+                FROM activity
+                GROUP BY code, CASE WHEN code = 'KHONG_MA' THEN name END
+                ORDER BY exchanged_count DESC, search_count DESC, active_listing_count DESC, code, name
+                LIMIT ?
+                """;
 
+        Timestamp fromTs = Timestamp.from(period.from());
+        Timestamp toTs = Timestamp.from(period.to());
         List<TopSubjectStat> items = db.query(sql, (rs, n) -> new TopSubjectStat(
-                rs.getString("subject_code"),
-                rs.getString("subject_name"),
-                rs.getLong("exchanged_count"),
-                rs.getLong("active_listing_count"),
-                0L),
-                Timestamp.from(period.from()), Timestamp.from(period.to()),
-                Timestamp.from(period.from()), Timestamp.from(period.to()), Timestamp.from(clock.instant()),
-                limit);
-
-        return new TopSubjectsResponse(period, items, false);
+                rs.getString("code"), rs.getString("name"), rs.getLong("exchanged_count"),
+                rs.getLong("active_listing_count"), rs.getLong("search_count")),
+                fromTs, toTs, fromTs, toTs, Timestamp.from(clock.instant()), fromTs, toTs, limit);
+        Timestamp trackingSince = db.queryForObject("""
+                SELECT min(happened_at) FROM marketplace_events WHERE event_type IN ('SEARCH', 'DISCOVERY')
+                """, Timestamp.class);
+        Instant since = trackingSince != null ? trackingSince.toInstant() : null;
+        return new TopSubjectsResponse(period, items, since != null && since.isBefore(period.to()), since);
     }
 
     public GovernanceService.Page<LowReputationUser> lowReputationDisputes(int maxScore, int minDisputes,
