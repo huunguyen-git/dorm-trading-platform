@@ -93,6 +93,8 @@ Nghiệm thu bằng bản cài trên thiết bị thật, web/API triển khai �
 
 ## Bàn giao hiện tại
 
+- **Đợt 2 sau tổng rà soát · 12/12 · Chờ review.** Cursor cho tin và chat, gốc khoảng cách theo khu vực, hàng đợi push và receipt, Tổng quan vận hành và báo cáo tranh chấp theo tháng. Backend 356/356, web 110/110, mobile 383/383. Build web và Expo export Android đạt. Đã đo p95 và thử khôi phục PostgreSQL cùng ảnh trong môi trường riêng. Còn thí điểm tại ký túc xá và nghiệm thu push trên thiết bị thật. [Bằng chứng và hướng dẫn nghiệm thu](specs/ra-soat-dot-2.md)
+
 - **Đợt 1 sau tổng rà soát · 12/12 · Chờ review.** Push theo phiên, nhãn bản đồ, phục hồi lỗi web và tìm kiếm không dấu đã có kiểm thử hồi quy. Backend 349/349 khi dùng thư mục ảnh thử riêng, web 109/109, mobile 380/380. Build web và Expo export Android đạt. Còn nghiệm thu push và bàn giao trên hai điện thoại thật. [Bằng chứng, hướng dẫn thử và định nghĩa sự kiện](specs/ra-soat-dot-1.md#bằng-chứng-kiểm-thử)
 
 - **Tổng rà soát sàn và phương án AI · 12/12 · Chờ review.** [Báo cáo kiểm chứng, ưu tiên backend/UX và bốn phương án AI](ra-soat-san-thuong-mai-2026-12-12.md). Backend 344/344, admin-web 105/105 và mobile 375/375 sau khi chạy lại. Có phép thử tìm kiếm 12.000 tin và kiểm tra giao diện quản trị ở hai kích thước. Các đề xuất trong báo cáo là đầu vào cho nhóm chọn việc.
