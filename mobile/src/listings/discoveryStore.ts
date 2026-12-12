@@ -213,7 +213,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
     try {
       const result = await discoveryApi.searchListings(
         nextFilters.page === 0
-          ? { ...nextFilters, cursor: 'start' }
+          ? { ...nextFilters, cursor: 'start', searchId: discoveryApi.discoveryRequestId() }
           : nextFilters,
       );
       if (requestId !== searchRequestSeq) return null;
@@ -337,7 +337,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
       detailNotFound: false,
     });
     try {
-      const detail = await discoveryApi.fetchListingDetail(trimmed, coords);
+      const detail = await discoveryApi.fetchListingDetail(trimmed, { ...coords, viewId: discoveryApi.discoveryRequestId() });
       if (requestId !== detailRequestSeq) return null;
       let mergedDetail = detail;
       set((state) => {
