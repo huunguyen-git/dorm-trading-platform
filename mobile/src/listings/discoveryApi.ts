@@ -19,6 +19,7 @@ export type DiscoveryListingTypeFilter = 'SINGLE' | 'COMBO' | 'FREE';
 
 export type DiscoverySearchFilters = Omit<ListingSearchFilters, 'type'> & {
   type?: DiscoveryListingTypeFilter | ListingType;
+  cursor?: string;
 };
 
 export function normalizeSearchTypeParam(type?: string | null): DiscoveryListingTypeFilter | undefined {
@@ -89,13 +90,15 @@ export function buildListingSearchQuery(filters: DiscoverySearchFilters = {}): s
   if (filters.sort) {
     pairs.push(['sort', filters.sort]);
   }
-  if (isFiniteNonNegative(filters.page)) {
+  if (filters.cursor) {
+    pairs.push(['cursor', filters.cursor]);
+  } else if (isFiniteNonNegative(filters.page)) {
     pairs.push(['page', String(Math.floor(filters.page))]);
   }
   if (isFiniteNumber(filters.size) && filters.size > 0) {
     pairs.push(['size', String(Math.floor(filters.size))]);
   }
-  if (isFiniteNonNegative(filters.offset)) {
+  if (!filters.cursor && isFiniteNonNegative(filters.offset)) {
     pairs.push(['offset', String(Math.floor(filters.offset))]);
   }
 

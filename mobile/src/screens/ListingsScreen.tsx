@@ -172,6 +172,7 @@ export default function ListingsScreen() {
     page,
     totalElements,
     totalPages,
+    nextCursor,
     filters,
     categories,
     categoryTree,
@@ -249,7 +250,7 @@ export default function ListingsScreen() {
   const effectiveError = error || legacyError;
   const activeFilterCount = useMemo(() => countActiveDiscoveryFilters(filters), [filters]);
   const filtersActive = hasActiveDiscoveryFilters(filters);
-  const hasMore = page + 1 < totalPages && displayItems.length > 0;
+  const hasMore = (nextCursor === undefined ? page + 1 < totalPages : Boolean(nextCursor)) && displayItems.length > 0;
   const shownTotal = totalElements > 0 ? totalElements : displayItems.length;
 
   const heroMetaByAction = useMemo(() => {

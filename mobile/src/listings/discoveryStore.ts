@@ -117,6 +117,7 @@ export interface DiscoveryState {
   size: number;
   totalElements: number;
   totalPages: number;
+  nextCursor?: string | null;
   filters: DiscoverySearchFilters;
   categories: ListingCategory[];
   categoryTree: CategoryTreeNode[];
@@ -153,6 +154,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
   size: 20,
   totalElements: 0,
   totalPages: 0,
+  nextCursor: undefined,
   filters: { ...DEFAULT_DISCOVERY_FILTERS },
   categories: [],
   categoryTree: [],
@@ -203,11 +205,17 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
       filters: nextFilters,
       loading: !isRefreshing,
       refreshing: isRefreshing,
+      loadingMore: false,
+      nextCursor: null,
       error: null,
     });
 
     try {
-      const result = await discoveryApi.searchListings(nextFilters);
+      const result = await discoveryApi.searchListings(
+        nextFilters.page === 0
+          ? { ...nextFilters, cursor: 'start' }
+          : nextFilters,
+      );
       if (requestId !== searchRequestSeq) return null;
       set((state) => ({
         items: result.items,
@@ -215,6 +223,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
         size: result.size || nextFilters.size || 20,
         totalElements: result.totalElements,
         totalPages: result.totalPages,
+        nextCursor: result.nextCursor,
         hasLoadedOnce: true,
         stale: state.staleVersion !== startedStaleVersion,
         error: null,
@@ -242,7 +251,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
   loadMore: async () => {
     const state = get();
     if (state.loading || state.loadingMore || state.refreshing) return;
-    if (state.page + 1 >= state.totalPages) return;
+    if (state.nextCursor === null || (state.nextCursor === undefined && state.page + 1 >= state.totalPages)) return;
 
     const nextPage = state.page + 1;
     const nextFilters = cleanFilters({
@@ -254,16 +263,19 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
     set({ loadingMore: true, error: null });
 
     try {
-      const result = await discoveryApi.searchListings(nextFilters);
+      const result = await discoveryApi.searchListings(
+        state.nextCursor ? { ...nextFilters, cursor: state.nextCursor } : nextFilters,
+      );
       if (requestId !== searchRequestSeq) return;
       const existingIds = new Set(get().items.map((item) => item.id));
       const appended = result.items.filter((item) => !existingIds.has(item.id));
       set({
         items: [...get().items, ...appended],
-        page: result.page,
+        page: state.nextCursor ? nextPage : result.page,
         size: result.size || nextFilters.size || 20,
-        totalElements: result.totalElements,
-        totalPages: result.totalPages,
+        totalElements: state.nextCursor ? state.totalElements : result.totalElements,
+        totalPages: state.nextCursor ? state.totalPages : result.totalPages,
+        nextCursor: result.nextCursor,
         filters: nextFilters,
         error: null,
       });
@@ -295,7 +307,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
       if (!('radiusKm' in partial)) delete merged.radiusKm;
     }
     searchRequestSeq += 1;
-    set({ filters: cleanFilters(merged), loading: false, loadingMore: false, refreshing: false });
+    set({ filters: cleanFilters(merged), nextCursor: null, loading: false, loadingMore: false, refreshing: false });
   },
 
   resetFilters: async () => {
@@ -409,6 +421,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
       size: 20,
       totalElements: 0,
       totalPages: 0,
+      nextCursor: undefined,
       filters: { ...DEFAULT_DISCOVERY_FILTERS },
       categories: [],
       categoryTree: [],
