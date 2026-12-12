@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -160,6 +161,60 @@ class ChatIntegrationTest extends BaseIntegrationTest {
                 email);
         auth.verify((UUID) challenge.get("id"), email, "REGISTER", code, ip);
         return auth.login(email, PASSWORD, "mobile", ip).token();
+    }
+
+    @Test
+    void cursorPagesReturnTheFiftyFirstConversationAndOlderMessagesWithoutLosingThePendingOffer() {
+        db.update("""
+                INSERT INTO tin_dangs(nguoi_dang_id, tieu_de, gia_vnd, hinh_thuc, trang_thai)
+                SELECT ?, 'Tin hộp thư thử ' || n, 10000, 'BAN_LE', 'CONG_KHAI'
+                FROM generate_series(1, 50) n
+                """, sellerId);
+        db.update("""
+                INSERT INTO hoi_thoais(ma_tin, nguoi_mua_id, nguoi_ban_id, updated_at)
+                SELECT ma_tin, ?, ?, TIMESTAMPTZ '2026-11-30 07:00:00+07'
+                FROM tin_dangs WHERE nguoi_dang_id = ? AND tieu_de LIKE 'Tin hộp thư thử %'
+                """, buyerId, sellerId, sellerId);
+        UUID conversation = db.queryForObject("""
+                INSERT INTO hoi_thoais(ma_tin, nguoi_mua_id, nguoi_ban_id)
+                VALUES (?, ?, ?) RETURNING ma_hoi_thoai
+                """, UUID.class, saleListingId, buyerId, sellerId);
+        var firstPage = given().auth().oauth2(buyerToken).queryParam("cursor", "start")
+                .get("/api/v1/conversations").then().statusCode(200).body("items", hasSize(50))
+                .body("hasNext", equalTo(true)).extract().jsonPath();
+        given().auth().oauth2(buyerToken).queryParam("cursor", firstPage.getString("nextCursor"))
+                .get("/api/v1/conversations").then().statusCode(200).body("items", hasSize(1))
+                .body("hasNext", equalTo(false));
+        given().auth().oauth2(outsiderToken).queryParam("cursor", firstPage.getString("nextCursor"))
+                .get("/api/v1/conversations").then().statusCode(400);
+
+        UUID offer = db.queryForObject("""
+                INSERT INTO tin_nhans(ma_hoi_thoai, nguoi_gui_id, noi_dung, loai_tin_nhan,
+                    gia_de_nghi, trang_thai_de_nghi, thoi_diem_gui)
+                VALUES (?, ?, 'Đề nghị thử', 'DE_NGHI_GIA', 100000, 'CHO_PHAN_HOI', CURRENT_TIMESTAMP - INTERVAL '1 hour')
+                RETURNING ma_tin_nhan
+                """, UUID.class, conversation, buyerId);
+        db.update("""
+                INSERT INTO tin_nhans(ma_hoi_thoai, nguoi_gui_id, noi_dung)
+                SELECT ?, ?, 'Tin ' || n FROM generate_series(1, 501) n
+                """, conversation, buyerId);
+        var detail = given().auth().oauth2(sellerToken).get("/api/v1/conversations/" + conversation)
+                .then().statusCode(200).body("messages", hasSize(500)).extract().jsonPath();
+        assertThat(detail.getList("messages.id", String.class)).contains(offer.toString());
+        String before = detail.getString("olderCursor");
+        assertThat(before).isNotBlank();
+        String historyPath = "/api/v1/conversations/" + conversation + "/messages";
+        var older = given().auth().oauth2(sellerToken).queryParam("before", before)
+                .get(historyPath).then().statusCode(200).body("hasNext", equalTo(false)).extract().jsonPath();
+        var allMessages = new HashSet<>(detail.getList("messages.id", String.class));
+        allMessages.addAll(older.getList("items.id", String.class));
+        assertThat(allMessages).hasSize(502);
+        assertThat(given().auth().oauth2(outsiderToken).queryParam("before", before).get(historyPath).getStatusCode())
+                .isIn(403, 404);
+        reportP95("GET /conversations cursor", () ->
+                given().auth().oauth2(buyerToken).queryParam("cursor", "start").get("/api/v1/conversations"));
+        reportP95("GET /conversations/:id/messages", () ->
+                given().auth().oauth2(sellerToken).queryParam("before", before).get(historyPath));
     }
 
     @Test

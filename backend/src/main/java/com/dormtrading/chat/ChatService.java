@@ -28,6 +28,7 @@ import com.dormtrading.iam.auth.AccountRestrictedFailure.RestrictionPayload;
 import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.profile.AvatarUrlHelper;
 import com.dormtrading.order.ExpoPushSender;
+import com.dormtrading.common.CursorToken;
 import com.dormtrading.review.reputation.ReputationLedgerService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -234,6 +235,37 @@ public class ChatService {
     }
 
     public List<ConversationSummaryDto> listConversations(UUID userId, int offset, int limit) {
+        return listConversations(userId, offset, limit, null, false);
+    }
+
+    public ChatDtos.CursorPage<ConversationSummaryDto> listConversationPage(UUID userId, String cursor, int limit) {
+        ChatCursor anchor = "start".equals(cursor) ? null : ChatCursor.decode(cursor, userId);
+        var rows = listConversations(userId, 0, limit, anchor, true);
+        boolean hasNext = rows.size() > limit;
+        var items = List.copyOf(rows.subList(0, Math.min(rows.size(), limit)));
+        String next = hasNext ? new ChatCursor(items.getLast().updatedAt(), 0, items.getLast().id()).encode(userId) : null;
+        return new ChatDtos.CursorPage<>(items, hasNext, next);
+    }
+
+    private record ChatCursor(Instant time, long sequence, UUID id) {
+        String encode(UUID scope) {
+            return CursorToken.encode(scope.toString(), time.toString(), Long.toString(sequence), id.toString());
+        }
+
+        static ChatCursor decode(String token, UUID scope) {
+            try {
+                String[] fields = CursorToken.decode(token, 4);
+                if (!scope.toString().equals(fields[0])) throw CursorToken.invalid();
+                Instant time = Instant.parse(fields[1]);
+                if (time.getEpochSecond() < 0 || time.getEpochSecond() > 253402300799L) throw CursorToken.invalid();
+                return new ChatCursor(time, Long.parseLong(fields[2]), UUID.fromString(fields[3]));
+            } catch (IllegalArgumentException | java.time.DateTimeException ex) {
+                throw CursorToken.invalid();
+            }
+        }
+    }
+
+    private List<ConversationSummaryDto> listConversations(UUID userId, int offset, int limit, ChatCursor anchor, boolean lookAhead) {
         checkCallerActive(userId);
         if (offset < 0 || offset > 10000 || limit <= 0 || limit > MAX_CONVERSATION_LIMIT) {
             throw new AuthFailure(400, "INVALID_INPUT", "Tham số phân trang hộp thư không hợp lệ.");
@@ -326,11 +358,22 @@ public class ChatService {
                     ORDER BY CASE WHEN g.trang_thai = 'YEU_CAU' THEN 1 ELSE 0 END, g.thoi_diem_tao DESC
                     LIMIT 1
                 ) ao ON TRUE
-                WHERE h.nguoi_mua_id = ? OR h.nguoi_ban_id = ?
+                WHERE (h.nguoi_mua_id = ? OR h.nguoi_ban_id = ?)
+                """ + (anchor == null ? "" : """
+                  AND (h.updated_at < ? OR (h.updated_at = ? AND h.ma_hoi_thoai > ?))
+                """) + """
                 ORDER BY h.updated_at DESC, h.ma_hoi_thoai ASC
                 LIMIT ? OFFSET ?
                 """;
-        return db.query(sql, (rs, rowNum) -> mapSummaryDtoFromLateralRow(rs, userId), userId, userId, userId, userId, limit, offset);
+        List<Object> args = new ArrayList<>(List.of(userId, userId, userId, userId));
+        if (anchor != null) {
+            args.add(Timestamp.from(anchor.time()));
+            args.add(Timestamp.from(anchor.time()));
+            args.add(anchor.id());
+        }
+        args.add(lookAhead ? limit + 1 : limit);
+        args.add(offset);
+        return db.query(sql, (rs, rowNum) -> mapSummaryDtoFromLateralRow(rs, userId), args.toArray());
     }
 
     public OpenResult openOrCreateConversation(UUID userId, OpenConversationRequest req) {
@@ -1391,24 +1434,9 @@ public class ChatService {
         boolean counterpartyRestricted = !PUBLIC_STATUS_ACTIVE.equals(publicCounterpartyStatus);
         CapabilityState cap = computeCapabilities(row, currentUserId);
 
-        // Lấy tối đa MAX_MESSAGE_HISTORY_LIMIT (500) tin nhắn MỚI NHẤT, đồng thời luôn giữ đề nghị giá đang CHO_PHAN_HOI để đối phương có thể phản hồi trên Mobile
-        List<ChatMessageDto> messages = new ArrayList<>(db.query("""
-                SELECT * FROM (
-                    SELECT m.ma_tin_nhan, m.ma_hoi_thoai, m.sequence_no, m.nguoi_gui_id, u.ho_ten AS sender_name,
-                           m.loai_tin_nhan, m.noi_dung, m.gia_de_nghi, m.trang_thai_de_nghi,
-                           m.hanh_dong_phan_hoi, m.ghi_chu_phan_hoi, m.phan_hoi_boi_id, m.de_nghi_goc_id,
-                           m.client_message_id, m.thoi_diem_gui, m.updated_at, m.thoi_diem_phan_hoi
-                    FROM tin_nhans m
-                    JOIN thanh_viens u ON u.user_id = m.nguoi_gui_id
-                    WHERE m.ma_hoi_thoai = ?
-                    ORDER BY m.thoi_diem_gui DESC, m.sequence_no DESC, m.ma_tin_nhan DESC
-                    LIMIT ?
-                ) recent
-                ORDER BY recent.thoi_diem_gui ASC, recent.sequence_no ASC, recent.ma_tin_nhan ASC
-                """,
-                (rs, i) -> mapMessageDto(rs, currentUserId, cap.canMakeOffer(), row.version()),
-                row.id(),
-                MAX_MESSAGE_HISTORY_LIMIT));
+        var recent = messagePage(row, currentUserId, cap.canMakeOffer(), null, MAX_MESSAGE_HISTORY_LIMIT);
+        List<ChatMessageDto> messages = new ArrayList<>(recent.items());
+        String olderCursor = recent.nextCursor();
 
         if (row.pendingOfferId() != null
                 && messages.stream().noneMatch(m -> row.pendingOfferId().equals(m.id()))) {
@@ -1416,6 +1444,7 @@ public class ChatService {
                     row.pendingOfferId(), currentUserId, cap.canMakeOffer(), row.version());
             if (messages.size() >= MAX_MESSAGE_HISTORY_LIMIT) {
                 messages.removeFirst();
+                olderCursor = messageCursor(messages.getFirst());
             }
             messages.addFirst(pendingDto);
         }
@@ -1491,9 +1520,49 @@ public class ChatService {
                 activeOrderStatus,
                 activeOrderAgreedPrice,
                 messages,
+                olderCursor,
                 row.version(),
                 row.createdAt(),
                 row.updatedAt());
+    }
+
+    public ChatDtos.CursorPage<ChatMessageDto> olderMessages(UUID userId, UUID conversationId, String before, int limit) {
+        checkCallerActive(userId);
+        var row = loadConversationForParticipant(userId, conversationId, false);
+        if (limit < 1 || limit > 100) {
+            throw new AuthFailure(400, "INVALID_INPUT", "Kích thước trang tin nhắn phải từ 1 đến 100.");
+        }
+        return messagePage(row, userId, computeCapabilities(row, userId).canMakeOffer(),
+                ChatCursor.decode(before, conversationId), limit);
+    }
+
+    private ChatDtos.CursorPage<ChatMessageDto> messagePage(ConversationRow row, UUID currentUserId,
+            boolean canMakeOffer, ChatCursor anchor, int limit) {
+        String sql = """
+                SELECT m.ma_tin_nhan, m.ma_hoi_thoai, m.sequence_no, m.nguoi_gui_id, u.ho_ten AS sender_name,
+                       m.loai_tin_nhan, m.noi_dung, m.gia_de_nghi, m.trang_thai_de_nghi,
+                       m.hanh_dong_phan_hoi, m.ghi_chu_phan_hoi, m.phan_hoi_boi_id, m.de_nghi_goc_id,
+                       m.client_message_id, m.thoi_diem_gui, m.updated_at, m.thoi_diem_phan_hoi
+                FROM tin_nhans m
+                JOIN thanh_viens u ON u.user_id = m.nguoi_gui_id
+                WHERE m.ma_hoi_thoai = ?
+                """ + (anchor == null ? "" : """
+                  AND (m.thoi_diem_gui, m.sequence_no, m.ma_tin_nhan) < (?, ?, ?)
+                """) + """
+                ORDER BY m.thoi_diem_gui DESC, m.sequence_no DESC, m.ma_tin_nhan DESC
+                LIMIT ?
+                """;
+        Object[] args = anchor == null ? new Object[]{row.id(), limit + 1}
+                : new Object[]{row.id(), Timestamp.from(anchor.time()), anchor.sequence(), anchor.id(), limit + 1};
+        List<ChatMessageDto> rows = db.query(sql,
+                (rs, n) -> mapMessageDto(rs, currentUserId, canMakeOffer, row.version()), args);
+        boolean hasNext = rows.size() > limit;
+        List<ChatMessageDto> items = List.copyOf(rows.subList(0, Math.min(rows.size(), limit)).reversed());
+        return new ChatDtos.CursorPage<>(items, hasNext, hasNext ? messageCursor(items.getFirst()) : null);
+    }
+
+    private String messageCursor(ChatMessageDto message) {
+        return new ChatCursor(message.createdAt(), message.sequenceNumber(), message.id()).encode(message.conversationId());
     }
 
     private ChatMessageDto loadSingleMessageDto(UUID messageId, UUID currentUserId, boolean canMakeOffer, long conversationVersion) {

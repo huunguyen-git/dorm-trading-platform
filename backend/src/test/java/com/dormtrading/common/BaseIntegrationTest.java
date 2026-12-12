@@ -2,6 +2,9 @@ package com.dormtrading.common;
 
 import com.dormtrading.config.PostgresTestContainer;
 import io.restassured.RestAssured;
+import io.restassured.response.Response;
+import java.util.Arrays;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -36,5 +39,18 @@ public abstract class BaseIntegrationTest {
         RestAssured.baseURI = "http://localhost";
         RestAssured.port = serverPort;
         RestAssured.enableLoggingOfRequestAndResponseIfValidationFails();
+    }
+
+    protected void reportP95(String endpoint, Supplier<Response> request) {
+        request.get().then().statusCode(200);
+        long[] elapsed = new long[20];
+        for (int i = 0; i < elapsed.length; i++) {
+            long start = System.nanoTime();
+            request.get().then().statusCode(200);
+            elapsed[i] = (System.nanoTime() - start) / 1_000_000;
+        }
+        Arrays.sort(elapsed);
+        System.out.printf("DOT2_P95 %s n=%d p95=%dms%n", endpoint, elapsed.length,
+                elapsed[(int) Math.ceil(elapsed.length * 0.95) - 1]);
     }
 }
