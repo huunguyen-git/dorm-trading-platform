@@ -69,6 +69,45 @@ test('a denied permission does not trigger prompts or requests and can be rechec
   expect(hub().pushRegistration).toBe('registered');
 });
 
+test('foreground rechecks a registered device after OS permission changes without prompting or posting twice', async () => {
+  const permission = jest.mocked(Notifications.getPermissionsAsync);
+  pushApi.mockResolvedValue({ registered: true });
+  await hub().ensurePushRegistered();
+  expect(hub().pushRegistration).toBe('registered');
+  await hub().ensurePushRegistered(true);
+  expect(permission).toHaveBeenCalledTimes(2);
+  expect(pushApi).toHaveBeenCalledTimes(1);
+
+  permission.mockResolvedValueOnce({ status: 'denied', canAskAgain: true } as Awaited<ReturnType<typeof permission>>);
+  await hub().ensurePushRegistered(true);
+  expect(hub().pushRegistration).toBe('denied');
+  await hub().ensurePushRegistered();
+  expect(permission).toHaveBeenCalledTimes(3);
+  expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+  expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1);
+  expect(pushApi).toHaveBeenCalledTimes(1);
+
+  await hub().ensurePushRegistered(true);
+  expect(hub().pushRegistration).toBe('registered');
+  expect(permission).toHaveBeenCalledTimes(4);
+  expect(pushApi).toHaveBeenCalledTimes(2);
+});
+
+test('a foreground event during registration rechecks permissions after the server responds', async () => {
+  let finish!: (value: unknown) => void;
+  pushApi.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const initial = hub().ensurePushRegistered();
+  await waitFor(() => expect(pushApi).toHaveBeenCalledTimes(1));
+  const permission = jest.mocked(Notifications.getPermissionsAsync);
+  permission.mockResolvedValueOnce({ status: 'denied', canAskAgain: true } as Awaited<ReturnType<typeof permission>>);
+  await hub().ensurePushRegistered(true);
+  finish({ registered: true });
+  await initial;
+  expect(hub().pushRegistration).toBe('denied');
+  expect(pushApi).toHaveBeenCalledTimes(1);
+  expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+});
+
 test('Android can prompt on first install and remembers the answer across logins', async () => {
   const permission = jest.mocked(Notifications.getPermissionsAsync);
   const denied = { status: 'denied', canAskAgain: true } as Awaited<ReturnType<typeof permission>>;

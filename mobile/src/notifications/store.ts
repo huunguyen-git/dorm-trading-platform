@@ -46,6 +46,7 @@ interface NotificationsHubState {
 }
 
 let pushRegistrationRequest: AbortController | null = null;
+let pendingPermissionRecheck = false;
 let sessionGeneration = 0;
 
 export const useNotificationsHub = create<NotificationsHubState>((set, get) => ({
@@ -61,16 +62,25 @@ export const useNotificationsHub = create<NotificationsHubState>((set, get) => (
     const sessionId = notificationSessionId(token);
     if (sessionId === null || !user?.roles.includes('MEMBER')) return;
     const status = get().pushRegistration;
-    if (status === 'registering' || status === 'registered' || status === 'unavailable') return;
-    if (status === 'denied' && !recheckPermissions) return;
+    if (status === 'unavailable') return;
+    if (status === 'registering') {
+      // The app may return from settings while Expo or the server is still responding.
+      if (recheckPermissions) pendingPermissionRecheck = true;
+      return;
+    }
+    if (!recheckPermissions && (status === 'registered' || status === 'denied')) return;
 
     const request = new AbortController();
     pushRegistrationRequest = request;
     set({ pushRegistration: 'registering' });
-    const result = await registerDevicePushToken(sessionId, request.signal);
-    if (pushRegistrationRequest === request) {
-      pushRegistrationRequest = null;
-      set({ pushRegistration: result });
+    const result = await registerDevicePushToken(sessionId, request.signal, status);
+    if (pushRegistrationRequest !== request) return;
+    pushRegistrationRequest = null;
+    const recheck = pendingPermissionRecheck;
+    pendingPermissionRecheck = false;
+    set({ pushRegistration: result });
+    if (recheck && !request.signal.aborted && sessionId === notificationSessionId(useSession.getState().token)) {
+      await get().ensurePushRegistered(true);
     }
   },
 
@@ -193,6 +203,7 @@ export const useNotificationsHub = create<NotificationsHubState>((set, get) => (
 
   reset: () => {
     sessionGeneration += 1;
+    pendingPermissionRecheck = false;
     pushRegistrationRequest?.abort();
     pushRegistrationRequest = null;
     clearLocalPushDedup();

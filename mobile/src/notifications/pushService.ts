@@ -114,18 +114,22 @@ function requestPushPermissionOnce() {
 export async function registerDevicePushToken(
   sessionId: string,
   signal: AbortSignal,
+  previous: 'idle' | PushRegistrationResult = 'idle',
 ): Promise<PushRegistrationResult> {
   if (Platform.OS !== 'android' && (Platform.OS !== 'ios' || !Device.isDevice)) {
     return 'unavailable';
   }
-  configureForegroundPushHandler();
-  await ensureAndroidChannels();
-
   try {
+    if (previous !== 'registered') {
+      configureForegroundPushHandler();
+      await ensureAndroidChannels();
+    }
     let permission = await Notifications.getPermissionsAsync();
     if (signal.aborted) return 'retry';
     // Expo can report "denied" before the first prompt on Android 13+.
-    if (permission.status !== 'granted' && permission.canAskAgain &&
+    // Checking a change in system settings must never reopen the permission dialog.
+    if (previous === 'registered') return permission.status === 'granted' ? 'registered' : 'denied';
+    if (previous !== 'denied' && permission.status !== 'granted' && permission.canAskAgain &&
         (permission.status === 'undetermined' || Platform.OS === 'android')) {
       permission = await requestPushPermissionOnce() ?? permission;
     }
