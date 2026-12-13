@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/huunguyen-git/dorm-trading-platform/releases"><img src="https://img.shields.io/badge/Tải_xuống-Android_APK-C84B31?style=flat-square&logo=android&logoColor=white" alt="Tải xuống Android APK" /></a>
+  <a href="https://github.com/huunguyen-git/dorm-trading-platform/releases/latest"><img src="https://img.shields.io/badge/Tải_xuống-Android_APK-C84B31?style=flat-square&logo=android&logoColor=white" alt="Tải xuống Android APK" /></a>
   <img src="https://img.shields.io/badge/Nền_tảng-Android_7.0%2B-2E7D32?style=flat-square" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/Cộng_đồng-Sinh_viên_ĐHQG--HCM-1F2937?style=flat-square" alt="Sinh viên ĐHQG-HCM" />
 </p>
@@ -111,12 +111,12 @@ Mọi giao dịch được thiết kế xoay quanh sự an toàn và minh bạch
 
 ## Hướng dẫn tải về và cài đặt
 
-Ứng dụng **UniPass** dành cho điện thoại **Android (phiên bản 7.0 trở lên)** được phát hành trực tiếp dưới dạng tệp cài đặt APK và sẵn sàng kết nối ngay bằng Wi-Fi hoặc 4G/5G:
+**UniPass** được phát hành dưới dạng APK cho điện thoại chạy **Android 7.0 trở lên**.
 
-1. Truy cập mục [Releases](https://github.com/huunguyen-git/dorm-trading-platform/releases) của dự án và tải xuống tệp `.apk` tại phần **Assets** của phiên bản gần nhất.
-2. *(Khuyên dùng)* Đối chiếu mã băm SHA-256 với tệp `.apk.sha256` đính kèm để chắc chắn tệp tải về không bị lỗi hoặc chỉnh sửa.
-3. Mở tệp APK vừa tải trên điện thoại Android. Nếu hệ thống hỏi quyền cài đặt lần đầu, chọn **Cho phép cài đặt ứng dụng từ nguồn này** (đối với trình duyệt hoặc ứng dụng Tệp), sau đó nhấn **Cài đặt**.
-4. Mở ứng dụng **UniPass** từ màn hình chính và sử dụng ngay.
+1. Mở [bản phát hành mới nhất](https://github.com/huunguyen-git/dorm-trading-platform/releases/latest) và tải đúng tệp APK ghi trong mô tả bản phát hành. Mục **Assets** có thể chứa APK của các lần build trước.
+2. *(Khuyên dùng)* Tính SHA-256 của APK vừa tải và so sánh với mã trong tệp `.apk.sha256` có cùng tên.
+3. Mở tệp APK trên điện thoại Android. Nếu được hỏi, cho phép trình duyệt hoặc ứng dụng Tệp cài đặt từ nguồn này, rồi nhấn **Cài đặt**.
+4. Mở **UniPass** và kết nối qua Wi-Fi hoặc dữ liệu di động.
 
 ---
 
