@@ -209,6 +209,15 @@ class ChatIntegrationTest extends BaseIntegrationTest {
         var allMessages = new HashSet<>(detail.getList("messages.id", String.class));
         allMessages.addAll(older.getList("items.id", String.class));
         assertThat(allMessages).hasSize(502);
+        String offerPath = "/api/v1/conversations/" + conversation + "/offers/";
+        assertThat(given().auth().oauth2(outsiderToken).get(offerPath + offer).statusCode()).isIn(403, 404);
+        given().auth().oauth2(sellerToken).get(offerPath + detail.getString("messages[499].id"))
+                .then().statusCode(404);
+        for (String status : List.of("DA_DONG_Y", "DA_TU_CHOI")) {
+            db.update("UPDATE tin_nhans SET trang_thai_de_nghi = ? WHERE ma_tin_nhan = ?", status, offer);
+            given().auth().oauth2(buyerToken).get(offerPath + offer).then().statusCode(200)
+                    .body("offerStatus", equalTo(status)).body("canRespond", equalTo(false));
+        }
         assertThat(given().auth().oauth2(outsiderToken).queryParam("before", before).get(historyPath).getStatusCode())
                 .isIn(403, 404);
         reportP95("GET /conversations cursor", () ->

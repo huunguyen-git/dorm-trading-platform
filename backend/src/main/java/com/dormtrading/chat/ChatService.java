@@ -1565,7 +1565,19 @@ public class ChatService {
         return new ChatCursor(message.createdAt(), message.sequenceNumber(), message.id()).encode(message.conversationId());
     }
 
+    public ChatMessageDto getOffer(UUID userId, UUID conversationId, UUID offerId) {
+        checkCallerActive(userId);
+        var row = loadConversationForParticipant(userId, conversationId, false);
+        return loadSingleMessageDto(offerId, userId, computeCapabilities(row, userId).canMakeOffer(),
+                row.version(), conversationId);
+    }
+
     private ChatMessageDto loadSingleMessageDto(UUID messageId, UUID currentUserId, boolean canMakeOffer, long conversationVersion) {
+        return loadSingleMessageDto(messageId, currentUserId, canMakeOffer, conversationVersion, null);
+    }
+
+    private ChatMessageDto loadSingleMessageDto(UUID messageId, UUID currentUserId, boolean canMakeOffer,
+                                                 long conversationVersion, UUID offerConversationId) {
         List<ChatMessageDto> rows = db.query("""
                 SELECT m.ma_tin_nhan, m.ma_hoi_thoai, m.sequence_no, m.nguoi_gui_id, u.ho_ten AS sender_name,
                        m.loai_tin_nhan, m.noi_dung, m.gia_de_nghi, m.trang_thai_de_nghi,
@@ -1574,9 +1586,11 @@ public class ChatService {
                 FROM tin_nhans m
                 JOIN thanh_viens u ON u.user_id = m.nguoi_gui_id
                 WHERE m.ma_tin_nhan = ?
+                  AND (CAST(? AS uuid) IS NULL OR (m.ma_hoi_thoai = ? AND m.loai_tin_nhan = 'DE_NGHI_GIA'))
                 """,
                 (rs, i) -> mapMessageDto(rs, currentUserId, canMakeOffer, conversationVersion),
-                messageId);
+                messageId, offerConversationId, offerConversationId);
+        if (rows.isEmpty()) throw new AuthFailure(404, "MESSAGE_NOT_FOUND", "Không tìm thấy tin nhắn.");
         return rows.getFirst();
     }
 

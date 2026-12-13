@@ -552,6 +552,31 @@ describe('Phân trang hộp thư và lịch sử', () => {
     expect(chat().detailsById['conv-1'].messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4']);
   });
 
+  test.each([
+    ['DA_DONG_Y', 'Đã đồng ý giá'],
+    ['DA_TU_CHOI', 'Đã từ chối'],
+  ] as const)('refreshes an unpinned historical offer to %s', async (offerStatus, label) => {
+    mockRouteParams.conversationId = 'conv-1';
+    const offer = makeOfferMessage();
+    const recent = makeTextMessage({ sequenceNumber: 503 });
+    const original = makeSampleDetail({
+      version: 503, messages: [offer, recent], pendingOfferId: offer.id, olderCursor: 'history',
+    });
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(original);
+    mockedChatApi.fetchOlderMessages.mockResolvedValueOnce({ items: [offer], nextCursor: null, hasNext: false });
+    render(<ChatScreen />);
+    await waitFor(() => expect(screen.getByText('Đang chờ phản hồi')).toBeTruthy());
+    await act(async () => { await useChat.getState().loadOlderMessages('conv-1'); });
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(makeSampleDetail({
+      version: 504, messages: [recent], pendingOfferId: null, olderCursor: 'recent',
+    }));
+    mockedChatApi.fetchOffer.mockResolvedValueOnce({ ...offer, offerStatus, canRespond: false });
+    await act(async () => { await useChat.getState().loadConversationDetail('conv-1'); });
+    expect(mockedChatApi.fetchOffer).toHaveBeenCalledWith('conv-1', offer.id);
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText('Đang chờ phản hồi')).toBeNull();
+  });
+
   test('keeps older messages when a fresh detail page arrives', async () => {
     const first = makeTextMessage({ id: 'recent', clientMessageId: null, sequenceNumber: 4 });
     const newer = makeTextMessage({ id: 'newest', clientMessageId: null, sequenceNumber: 5 });

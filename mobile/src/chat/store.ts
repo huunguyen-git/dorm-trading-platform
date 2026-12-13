@@ -239,6 +239,29 @@ export const useChat = create<ChatState>((set, get) => {
     return true;
   };
 
+  // An old pending offer is pinned outside the latest window only until it is resolved.
+  // Its disappearance alone cannot distinguish rejection, acceptance and replacement.
+  const reconcileOffers = async (detail: ConversationDetail): Promise<ConversationDetail> => {
+    const guard = captureSessionGuard();
+    const stale = detail.messages.filter((m) => m.offerStatus === 'CHO_PHAN_HOI' && m.id !== detail.pendingOfferId);
+    for (const offer of stale) {
+      if (!isGuardActive(guard)) break;
+      try {
+        const resolved = await chatApi.fetchOffer(detail.id, offer.id);
+        const current = get().detailsById[detail.id];
+        if (!isGuardActive(guard) || !current || current.pendingOfferId === offer.id ||
+            resolved?.id !== offer.id || resolved.conversationId !== detail.id ||
+            !resolved.offerStatus || resolved.offerStatus === 'CHO_PHAN_HOI') continue;
+        const messages = current.messages.map((m) =>
+          m.id === offer.id && m.offerStatus === 'CHO_PHAN_HOI' ? resolved : m);
+        set((state) => ({ detailsById: { ...state.detailsById, [detail.id]: { ...current, messages } } }));
+      } catch {
+        // Leave it eligible for the next refresh, without retrying a successful mutation.
+      }
+    }
+    return isGuardActive(guard) ? get().detailsById[detail.id] ?? detail : detail;
+  };
+
   const applyDetailWithVersionGuard = (
     detail: ConversationDetail,
     fetchSeq: number,
@@ -601,13 +624,15 @@ export const useChat = create<ChatState>((set, get) => {
         // A disjoint refresh needs its own cursor to fill the gap first.
         if (detail?.olderCursor !== cursor) return;
         const knownIds = new Set(detail.messages.map((message) => message.id));
-        const older = page.items.filter((message) => !knownIds.has(message.id));
+        const older = page.items.filter((message) => !knownIds.has(message.id)).map((message) =>
+          message.canRespond && message.id !== detail.pendingOfferId ? { ...message, canRespond: false } : message);
         set((state) => ({
           detailsById: {
             ...state.detailsById,
             [conversationId]: { ...detail, messages: sortMessages([...older, ...detail.messages]), olderCursor: page.nextCursor },
           },
         }));
+        await reconcileOffers(get().detailsById[conversationId]);
       } catch (err) {
         if (isGuardActive(guard) && get().detailsById[conversationId]?.olderCursor === cursor) {
           set({ error: err instanceof Error ? err.message : 'Không thể tải tin nhắn cũ.' });
@@ -640,7 +665,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (prevUnread > 0) {
           useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
         }
-        return applied;
+        return reconcileOffers(applied);
       } catch (err: any) {
         if (isGuardActive(guard)) {
           const message = err?.message || 'Không thể mở cuộc hội thoại.';
@@ -677,7 +702,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (prevUnread > 0) {
           useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
         }
-        return applied;
+        return reconcileOffers(applied);
       } catch (err: any) {
         if (!options?.signal?.aborted && isGuardActive(guard)) {
           const message = err?.message || 'Không thể tải nội dung cuộc hội thoại.';
@@ -901,7 +926,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (prevUnread > 0) {
           useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
         }
-        return applied;
+        return reconcileOffers(applied);
       } catch (err: any) {
         if (isGuardActive(guard)) {
           if (isNonRetryableBusinessError(err)) {
@@ -959,7 +984,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (prevUnread > 0) {
           useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
         }
-        return applied;
+        return reconcileOffers(applied);
       } catch (err: any) {
         if (isGuardActive(guard)) {
           if (isNonRetryableBusinessError(err)) {

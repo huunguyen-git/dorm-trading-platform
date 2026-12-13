@@ -24,6 +24,10 @@ export async function fetchOlderMessages(conversationId: string, cursor: string)
   );
 }
 
+export async function fetchOffer(conversationId: string, offerId: string): Promise<ChatMessage> {
+  return api<ChatMessage>(`/conversations/${conversationId}/offers/${offerId}`);
+}
+
 export async function openOrCreateConversation(listingId: string): Promise<ConversationDetail> {
   return api<ConversationDetail>('/conversations', {
     method: 'POST',

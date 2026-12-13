@@ -82,6 +82,12 @@ public class ChatController {
         return ResponseEntity.status(status).body(result.message());
     }
 
+    @GetMapping("/{conversationId}/offers/{offerId}")
+    public ChatMessageDto offer(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID conversationId,
+                                @PathVariable UUID offerId) {
+        return chatService.getOffer(userId(jwt), conversationId, offerId);
+    }
+
     @GetMapping("/{conversationId}/messages")
     public ChatDtos.CursorPage<ChatMessageDto> olderMessages(
             @AuthenticationPrincipal Jwt jwt,
