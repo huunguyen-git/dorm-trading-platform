@@ -12,6 +12,8 @@ import type { RootStack } from '../navigation';
 import { useSession } from '../auth/session';
 import {
   configureForegroundPushHandler,
+  notificationMatchesSession,
+  notificationSessionId,
   resolveNotificationTarget,
 } from '../notifications/pushService';
 import { useNotificationsHub } from '../notifications/store';
@@ -62,6 +64,7 @@ export default function AppNavigator() {
   const navigationRef = useNavigationContainerRef<RootStack>();
   const token = useSession((s) => s.token);
   const user = useSession((s) => s.user);
+  const pushSession = notificationSessionId(token);
   const isActiveMember =
     Boolean(token) &&
     Boolean(user?.roles.includes('MEMBER')) &&
@@ -78,11 +81,14 @@ export default function AppNavigator() {
     void useNotificationsHub.getState().refreshSummary({ triggerPushForNew: false });
 
     const interval = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      void useNotificationsHub.getState().ensurePushRegistered();
       void useNotificationsHub.getState().refreshSummary({ triggerPushForNew: true });
     }, 25000);
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
+        void useNotificationsHub.getState().ensurePushRegistered(true);
         void useNotificationsHub.getState().refreshSummary({ triggerPushForNew: true });
       }
     });
@@ -91,11 +97,12 @@ export default function AppNavigator() {
       clearInterval(interval);
       appStateSub.remove();
     };
-  }, [isActiveMember, user?.id]);
+  }, [isActiveMember, pushSession]);
 
   useEffect(() => {
+    let active = true;
     const navigateFromData = (data: Record<string, unknown> | undefined) => {
-      if (!navigationRef.isReady()) return;
+      if (!active || !navigationRef.isReady() || !notificationMatchesSession(data)) return;
       const target = resolveNotificationTarget(data);
       if (target.screen === 'TransactionDetail' && typeof target.params?.orderId === 'string') {
         navigationRef.navigate('TransactionDetail', { id: target.params.orderId });
@@ -121,6 +128,7 @@ export default function AppNavigator() {
     });
 
     return () => {
+      active = false;
       sub.remove();
     };
   }, [navigationRef]);

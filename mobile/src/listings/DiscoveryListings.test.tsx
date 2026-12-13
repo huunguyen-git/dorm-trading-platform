@@ -1064,7 +1064,9 @@ describe('UC-20 ListingScreen (Rich Detail, Gallery, Trust Card, Role/State Alte
     mockedApi.mockResolvedValueOnce({ ...sampleDetail1, distanceKm: null });
 
     const loaded = await useDiscovery.getState().loadDetail('listing-1');
-    expect(mockedApi).toHaveBeenCalledWith('/listings/listing-1?lat=10.8782&lng=106.8063');
+    expect(mockedApi).toHaveBeenCalledWith(expect.stringMatching(
+      /^\/listings\/listing-1\?lat=10\.8782&lng=106\.8063&viewId=[\w-]+$/,
+    ));
     expect(loaded?.distanceKm).toBe(1.2);
     expect(useDiscovery.getState().selectedDetail?.distanceKm).toBe(1.2);
     expect(useDiscovery.getState().items[0].distanceKm).toBe(1.2);

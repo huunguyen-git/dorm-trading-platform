@@ -652,6 +652,10 @@ class TransactionHandoverApiTest extends BaseIntegrationTest {
                 .body("status", equalTo("HOAN_TAT"))
                 .body("items[0].status", equalTo("DA_CHUYEN_GIAO"))
                 .body("listing.status", equalTo("KET_THUC"));
+        assertThat(db.queryForObject("""
+                SELECT completion_method FROM marketplace_events
+                WHERE event_type = 'ORDER_COMPLETED' AND event_key = ?
+                """, String.class, deal.transactionId().toString())).isEqualTo("OTP");
     }
 
     @Test

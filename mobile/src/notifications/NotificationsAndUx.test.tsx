@@ -1,6 +1,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { WebView } from 'react-native-webview';
 import { api } from '../api/client';
 import { useSession, type User } from '../auth/session';
 import { useChat } from '../chat/store';
@@ -106,6 +107,43 @@ describe('UX Upgrade: Badges, Notifications, Chat Cleanup, Default Photos & Goog
     expect(screen.getByText('Mở Google Maps')).toBeTruthy();
     fireEvent.press(screen.getByTestId('map-card-locate-btn'));
     expect(onLocate).toHaveBeenCalledTimes(1);
+  });
+
+  test('map labels round-trip as plain text and the bridge accepts only valid picker events', () => {
+    const label = 'Điểm hẹn <sân A> & "Đợi nhé"';
+    const zone = { code: 'KTX_A', name: label, group: 'KTX' as const, latitude: 10.88, longitude: 106.8 };
+    const onSelectCoordinates = jest.fn();
+    const onSelectZone = jest.fn();
+    const map = () => <GoogleMapCard mode="picker" markerLabel={label} zones={[zone]}
+      latitude={zone.latitude} longitude={zone.longitude}
+      onSelectCoordinates={onSelectCoordinates} onSelectZone={onSelectZone} />;
+    const view = render(map());
+    const webView = () => view.UNSAFE_getByType(WebView).props;
+    const { html, baseUrl } = webView().source;
+    const match = /<script id="map-data" type="application\/json">([^<]+)<\/script>/.exec(html);
+    expect(match).not.toBeNull();
+    expect(JSON.parse(match![1])).toMatchObject({ markerLabel: label, zones: [{ name: label }] });
+    expect(html).not.toContain(label);
+    expect(html).toContain('popupLabel.textContent = data.markerLabel');
+    expect(html).toContain('label.textContent = z.name');
+    expect(webView().onShouldStartLoadWithRequest({ url: baseUrl })).toBe(true);
+    expect(webView().onShouldStartLoadWithRequest({ url: 'https://example.test/' })).toBe(false);
+
+    const fromMap = (value: unknown, url = baseUrl) =>
+      webView().onMessage({ nativeEvent: { url, data: JSON.stringify(value) } });
+    fromMap({ type: 'pick_location', latitude: 91, longitude: 106.8 });
+    fromMap({ type: 'pick_location', latitude: 10.88, longitude: 106.8 }, 'https://example.test/');
+    fromMap({ type: 'select_zone', code: 'OTHER' });
+    expect(onSelectCoordinates).not.toHaveBeenCalled();
+    expect(onSelectZone).not.toHaveBeenCalled();
+    fromMap({ type: 'pick_location', latitude: 10.88, longitude: 106.8 });
+    fromMap({ type: 'select_zone', code: zone.code });
+    expect(onSelectCoordinates).toHaveBeenCalledWith({ latitude: 10.88, longitude: 106.8 });
+    expect(onSelectZone).toHaveBeenCalledWith(zone);
+
+    view.rerender(<GoogleMapCard mode="detail" onSelectCoordinates={onSelectCoordinates} />);
+    fromMap({ type: 'pick_location', latitude: 10.88, longitude: 106.8 });
+    expect(onSelectCoordinates).toHaveBeenCalledTimes(1);
   });
 
   test('NotificationsScreen filters unread items, marks read on tap, and navigates to TransactionDetail', async () => {

@@ -57,6 +57,8 @@ public final class ChatDtos {
             Instant updatedAt,
             Instant respondedAt) {}
 
+    public record CursorPage<T>(List<T> items, boolean hasNext, String nextCursor) {}
+
     public record ConversationSummaryDto(
             UUID id,
             ListingSummaryDto listing,
@@ -204,6 +206,7 @@ public final class ChatDtos {
             String activeOrderStatus,
             Integer activeOrderAgreedPrice,
             List<ChatMessageDto> messages,
+            String olderCursor,
             long version,
             Instant createdAt,
             Instant updatedAt) {
@@ -245,7 +248,7 @@ public final class ChatDtos {
                     counterpartyId, counterpartyName, counterpartyStatus, counterpartyRestricted,
                     agreedPrice, agreedOfferId, pendingOfferId, pendingOfferPrice, pendingOfferSenderId,
                     reservationNotice, canSendMessage, canMakeOffer, false, restrictionReason,
-                    null, null, null, messages, version, createdAt, updatedAt);
+                    null, null, null, messages, null, version, createdAt, updatedAt);
         }
     }
 }

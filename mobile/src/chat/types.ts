@@ -17,6 +17,7 @@ export type OfferStatus = 'CHO_PHAN_HOI' | 'DA_DONG_Y' | 'DA_TU_CHOI' | 'DA_THAY
 export type OfferAction = 'ACCEPT' | 'REJECT' | 'COUNTER';
 
 export type ConversationLoadOptions = { silent?: boolean; signal?: AbortSignal };
+export type ChatPage<T> = { items: T[]; hasNext: boolean; nextCursor: string | null };
 
 export type RestrictionReason =
   | 'ACCOUNT_RESTRICTED'
@@ -134,6 +135,7 @@ export interface ConversationDetail {
   activeOrderStatus?: string | null;
   activeOrderAgreedPrice?: number | null;
   messages: ChatMessage[];
+  olderCursor?: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;

@@ -185,10 +185,15 @@ export interface ChatState {
   pendingMessagesByConversation: Record<string, PendingOutgoingMessage[]>;
   loadingList: boolean;
   loadingDetail: boolean;
+  loadingMoreConversations: boolean;
+  nextConversationCursor: string | null;
+  loadingOlderMessages: Record<string, boolean>;
   error: string | null;
   sessionGeneration: number;
 
   loadConversations: (options?: ConversationLoadOptions) => Promise<ConversationSummary[]>;
+  loadMoreConversations: () => Promise<void>;
+  loadOlderMessages: (conversationId: string) => Promise<void>;
   openOrCreateConversation: (listingId: string) => Promise<ConversationDetail>;
   loadConversationDetail: (
     conversationId: string,
@@ -212,6 +217,9 @@ export interface ChatState {
 }
 
 export const useChat = create<ChatState>((set, get) => {
+  const historyOpened = new Set<string>();
+  let inboxPagesLoaded = false;
+  let inboxHeadCursor: string | null = null;
   const captureSessionGuard = () => ({
     generation: get().sessionGeneration,
     userId: useSession.getState().user?.id ?? null,
@@ -231,6 +239,29 @@ export const useChat = create<ChatState>((set, get) => {
     return true;
   };
 
+  // An old pending offer is pinned outside the latest window only until it is resolved.
+  // Its disappearance alone cannot distinguish rejection, acceptance and replacement.
+  const reconcileOffers = async (detail: ConversationDetail): Promise<ConversationDetail> => {
+    const guard = captureSessionGuard();
+    const stale = detail.messages.filter((m) => m.offerStatus === 'CHO_PHAN_HOI' && m.id !== detail.pendingOfferId);
+    for (const offer of stale) {
+      if (!isGuardActive(guard)) break;
+      try {
+        const resolved = await chatApi.fetchOffer(detail.id, offer.id);
+        const current = get().detailsById[detail.id];
+        if (!isGuardActive(guard) || !current || current.pendingOfferId === offer.id ||
+            resolved?.id !== offer.id || resolved.conversationId !== detail.id ||
+            !resolved.offerStatus || resolved.offerStatus === 'CHO_PHAN_HOI') continue;
+        const messages = current.messages.map((m) =>
+          m.id === offer.id && m.offerStatus === 'CHO_PHAN_HOI' ? resolved : m);
+        set((state) => ({ detailsById: { ...state.detailsById, [detail.id]: { ...current, messages } } }));
+      } catch {
+        // Leave it eligible for the next refresh, without retrying a successful mutation.
+      }
+    }
+    return isGuardActive(guard) ? get().detailsById[detail.id] ?? detail : detail;
+  };
+
   const applyDetailWithVersionGuard = (
     detail: ConversationDetail,
     fetchSeq: number,
@@ -248,27 +279,29 @@ export const useChat = create<ChatState>((set, get) => {
     let effectiveDetail = detail;
     if (
       existing &&
-      typeof existing.version === 'number' &&
-      typeof detail.version === 'number' &&
-      detail.version === existing.version &&
-      existing.messages.length > detail.messages.length
+      (historyOpened.has(detail.id) || (
+        typeof existing.version === 'number' &&
+        detail.version === existing.version &&
+        existing.messages.length > detail.messages.length
+      ))
     ) {
       const mergedById = new Map<string, ChatMessage>();
       const seenClientIds = new Set<string>();
       for (const msg of detail.messages || []) {
         mergedById.set(msg.id, msg);
         if (msg.clientMessageId) {
-          seenClientIds.add(msg.clientMessageId);
+          seenClientIds.add(`${msg.senderId}:${msg.clientMessageId}`);
         }
       }
       for (const msg of existing.messages || []) {
         if (
           !mergedById.has(msg.id) &&
-          !(msg.clientMessageId && seenClientIds.has(msg.clientMessageId))
+          !(msg.clientMessageId && seenClientIds.has(`${msg.senderId}:${msg.clientMessageId}`))
         ) {
-          mergedById.set(msg.id, msg);
+          mergedById.set(msg.id, msg.canRespond && (msg.id !== detail.pendingOfferId || !detail.canMakeOffer)
+            ? { ...msg, canRespond: false } : msg);
           if (msg.clientMessageId) {
-            seenClientIds.add(msg.clientMessageId);
+            seenClientIds.add(`${msg.senderId}:${msg.clientMessageId}`);
           }
         }
       }
@@ -276,8 +309,15 @@ export const useChat = create<ChatState>((set, get) => {
       const latestMerged = mergedMessages[mergedMessages.length - 1];
       const latestTime = latestMerged ? new Date(latestMerged.createdAt).getTime() : NaN;
       const detailTime = new Date(detail.updatedAt).getTime();
+      const cachedNewest = existing.messages.at(-1);
+      // The server can prepend a pending offer from outside the latest window.
+      // That offer alone does not prove that the two windows overlap.
+      const hasGap = detail.olderCursor && detail.version > existing.version && cachedNewest &&
+        !detail.messages.some((message, index) => message.id === cachedNewest.id &&
+          (index !== 0 || message.id !== detail.pendingOfferId));
       effectiveDetail = {
         ...detail,
+        olderCursor: historyOpened.has(detail.id) && !hasGap ? existing.olderCursor : detail.olderCursor,
         messages: mergedMessages,
         updatedAt:
           latestMerged &&
@@ -398,6 +438,9 @@ export const useChat = create<ChatState>((set, get) => {
     pendingMessagesByConversation: {},
     loadingList: false,
     loadingDetail: false,
+    loadingMoreConversations: false,
+    nextConversationCursor: null,
+    loadingOlderMessages: {},
     error: null,
     sessionGeneration: 0,
 
@@ -406,12 +449,18 @@ export const useChat = create<ChatState>((set, get) => {
     reset: () => {
       draftClientIds.clear();
       lockAppliedAtSeq.clear();
+      historyOpened.clear();
+      inboxPagesLoaded = false;
+      inboxHeadCursor = null;
       set((state) => ({
         conversations: [],
         detailsById: {},
         pendingMessagesByConversation: {},
         loadingList: false,
         loadingDetail: false,
+        loadingMoreConversations: false,
+        nextConversationCursor: null,
+        loadingOlderMessages: {},
         error: null,
         sessionGeneration: state.sessionGeneration + 1,
       }));
@@ -424,7 +473,8 @@ export const useChat = create<ChatState>((set, get) => {
       }
       try {
         const fetchSeq = ++requestSeqCounter;
-        const fetched = await chatApi.fetchConversations(options?.signal);
+        const page = await chatApi.fetchConversations(options?.signal);
+        const fetched = Array.isArray(page) ? page : page.items;
         if (options?.signal?.aborted || !isGuardActive(guard)) {
           return get().conversations;
         }
@@ -510,11 +560,19 @@ export const useChat = create<ChatState>((set, get) => {
 
           return incoming;
         });
+        if (inboxPagesLoaded) {
+          const currentIds = new Set(merged.map((conversation) => conversation.id));
+          merged.push(...get().conversations.filter((conversation) => !currentIds.has(conversation.id)));
+        }
         const sorted = sortConversations(merged);
+        const headCursor = Array.isArray(page) ? null : page.nextCursor;
+        const nextConversationCursor = inboxPagesLoaded && headCursor === inboxHeadCursor
+          ? get().nextConversationCursor : headCursor;
+        inboxHeadCursor = headCursor;
         set(
           detailsChanged
-            ? { conversations: sorted, detailsById: nextDetailsById, error: null }
-            : { conversations: sorted, error: null },
+            ? { conversations: sorted, nextConversationCursor, detailsById: nextDetailsById, error: null }
+            : { conversations: sorted, nextConversationCursor, error: null },
         );
         return sorted;
       } catch (err: any) {
@@ -526,6 +584,62 @@ export const useChat = create<ChatState>((set, get) => {
       } finally {
         if (isGuardActive(guard) && !options?.silent) {
           set({ loadingList: false });
+        }
+      }
+    },
+
+    loadMoreConversations: async () => {
+      const cursor = get().nextConversationCursor;
+      if (!cursor || get().loadingMoreConversations) return;
+      const guard = captureSessionGuard();
+      set({ loadingMoreConversations: true, error: null });
+      try {
+        const page = await chatApi.fetchConversations(undefined, cursor);
+        if (!isGuardActive(guard) || get().nextConversationCursor !== cursor || Array.isArray(page)) return;
+        inboxPagesLoaded = true;
+        const items = new Map(get().conversations.map((item) => [item.id, item]));
+        for (const item of page.items) {
+          const current = items.get(item.id);
+          if (!current || item.version > current.version) items.set(item.id, item);
+        }
+        set({ conversations: sortConversations([...items.values()]), nextConversationCursor: page.nextCursor });
+      } catch (err) {
+        if (isGuardActive(guard)) set({ error: err instanceof Error ? err.message : 'Không thể tải thêm hội thoại.' });
+      } finally {
+        if (isGuardActive(guard)) set({ loadingMoreConversations: false });
+      }
+    },
+
+    loadOlderMessages: async (conversationId) => {
+      const cursor = get().detailsById[conversationId]?.olderCursor;
+      if (!cursor || get().loadingOlderMessages[conversationId]) return;
+      const guard = captureSessionGuard();
+      // Pin the current window before a refresh can displace its oldest messages.
+      historyOpened.add(conversationId);
+      set((state) => ({ loadingOlderMessages: { ...state.loadingOlderMessages, [conversationId]: true }, error: null }));
+      try {
+        const page = await chatApi.fetchOlderMessages(conversationId, cursor);
+        if (!isGuardActive(guard)) return;
+        const detail = get().detailsById[conversationId];
+        // A disjoint refresh needs its own cursor to fill the gap first.
+        if (detail?.olderCursor !== cursor) return;
+        const knownIds = new Set(detail.messages.map((message) => message.id));
+        const older = page.items.filter((message) => !knownIds.has(message.id)).map((message) =>
+          message.canRespond && message.id !== detail.pendingOfferId ? { ...message, canRespond: false } : message);
+        set((state) => ({
+          detailsById: {
+            ...state.detailsById,
+            [conversationId]: { ...detail, messages: sortMessages([...older, ...detail.messages]), olderCursor: page.nextCursor },
+          },
+        }));
+        await reconcileOffers(get().detailsById[conversationId]);
+      } catch (err) {
+        if (isGuardActive(guard) && get().detailsById[conversationId]?.olderCursor === cursor) {
+          set({ error: err instanceof Error ? err.message : 'Không thể tải tin nhắn cũ.' });
+        }
+      } finally {
+        if (isGuardActive(guard)) {
+          set((state) => ({ loadingOlderMessages: { ...state.loadingOlderMessages, [conversationId]: false } }));
         }
       }
     },
@@ -551,7 +665,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (prevUnread > 0) {
           useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
         }
-        return applied;
+        return reconcileOffers(applied);
       } catch (err: any) {
         if (isGuardActive(guard)) {
           const message = err?.message || 'Không thể mở cuộc hội thoại.';
@@ -588,7 +702,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (prevUnread > 0) {
           useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
         }
-        return applied;
+        return reconcileOffers(applied);
       } catch (err: any) {
         if (!options?.signal?.aborted && isGuardActive(guard)) {
           const message = err?.message || 'Không thể tải nội dung cuộc hội thoại.';
@@ -812,7 +926,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (prevUnread > 0) {
           useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
         }
-        return applied;
+        return reconcileOffers(applied);
       } catch (err: any) {
         if (isGuardActive(guard)) {
           if (isNonRetryableBusinessError(err)) {
@@ -870,7 +984,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (prevUnread > 0) {
           useNotificationsHub.getState().decrementUnreadMessages(prevUnread);
         }
-        return applied;
+        return reconcileOffers(applied);
       } catch (err: any) {
         if (isGuardActive(guard)) {
           if (isNonRetryableBusinessError(err)) {

@@ -53,6 +53,7 @@ public class NotificationController {
         UUID userId = ListingValidation.requireUserId(jwt);
         notificationService.registerPushToken(
                 userId,
+                UUID.fromString(jwt.getClaimAsString("sid")),
                 req != null ? req.token() : null,
                 req != null ? req.platform() : null
         );
@@ -65,7 +66,7 @@ public class NotificationController {
             @RequestParam String token
     ) {
         UUID userId = ListingValidation.requireUserId(jwt);
-        notificationService.unregisterPushToken(userId, token);
+        notificationService.unregisterPushToken(userId, UUID.fromString(jwt.getClaimAsString("sid")), token);
         return ResponseEntity.noContent().build();
     }
 

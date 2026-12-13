@@ -389,8 +389,10 @@ public final class ListingDtos {
             List<ListingSummaryDto> items,
             int page,
             int size,
-            long totalElements,
-            int totalPages
+            Long totalElements,
+            Integer totalPages,
+            boolean hasNext,
+            String nextCursor
     ) {
     }
 

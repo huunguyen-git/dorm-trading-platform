@@ -136,6 +136,7 @@ export interface ListingPage {
   size: number;
   totalElements: number;
   totalPages: number;
+  nextCursor?: string | null;
 }
 
 export interface MyListingsPage extends ListingPage {
@@ -580,7 +581,10 @@ export function normalizeListingPage(raw: unknown): ListingPage {
     0,
     asNumber(rec.totalPages ?? rec.total_pages, size > 0 ? Math.ceil(totalElements / size) : 0),
   );
-  return { items, page, size, totalElements, totalPages };
+  return {
+    items, page, size, totalElements, totalPages,
+    nextCursor: 'nextCursor' in rec ? asNullableString(rec.nextCursor) : undefined,
+  };
 }
 
 export function normalizeMyListingsPage(raw: unknown): MyListingsPage {
