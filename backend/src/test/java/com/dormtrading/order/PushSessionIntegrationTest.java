@@ -33,6 +33,7 @@ class PushSessionIntegrationTest extends BaseIntegrationTest {
     private static final String PASSWORD = "a quiet river beneath stars";
     private static final String PUSH_TOKEN_PATH = "/api/v1/notifications/push-token";
     @Autowired AuthService auth;
+    @Autowired com.dormtrading.iam.auth.AuthNotices notices;
     @Autowired JdbcTemplate db;
     @Autowired Clock clock;
     @Autowired PlatformTransactionManager transactions;
@@ -167,6 +168,35 @@ class PushSessionIntegrationTest extends BaseIntegrationTest {
         when(response.body()).thenReturn("{\"data\":{\"test-ticket\":{\"status\":\"ok\"}}}");
         restarted.processDue();
         assertThat(outboxState(event)).containsExactly("DELIVERED");
+    }
+
+    @Test
+    void sessionCleanupPreservesTicketsButCancelsUnsentJobs() throws Exception {
+        var session = member();
+        String token = deviceToken();
+        register(session, token);
+        UUID ticket = UUID.randomUUID();
+        UUID pending = UUID.randomUUID();
+        enqueue(session, ticket);
+        sender.processDue();
+        assertThat(outboxState(ticket)).containsExactly("RECEIPT");
+        enqueue(session, pending);
+        db.update("UPDATE auth_session SET expires_at = NOW() - INTERVAL '1 day' WHERE id = ?", sessionId(session));
+        notices.cleanup();
+        assertThat(boundSession(token)).isEmpty();
+        assertThat(db.queryForObject("SELECT ticket_id FROM push_outbox WHERE event_id = ?", String.class, ticket))
+                .isEqualTo("test-ticket");
+        db.update("UPDATE push_outbox SET next_attempt_at = NOW() WHERE event_id = ?", ticket);
+        when(response.body()).thenReturn("""
+                {"data":{"test-ticket":{"status":"ok"}}}
+                """);
+        sender.processDue();
+        assertThat(outboxState(ticket)).containsExactly("DELIVERED");
+        assertThat(outboxState(pending)).containsExactly("CANCELLED");
+        assertThat(sentPayloads).filteredOn(payload -> payload.has("to")).hasSize(1);
+        db.update("UPDATE push_outbox SET finished_at = NOW() - INTERVAL '15 days' WHERE event_id = ?", ticket);
+        sender.processDue();
+        assertThat(outboxState(ticket)).isEmpty();
     }
 
     private List<String> outboxState(UUID event) {

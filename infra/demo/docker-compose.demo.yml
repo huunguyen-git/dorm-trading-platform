@@ -83,6 +83,7 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: "8082"
+      EXPO_PUSH_ENABLED: "${EXPO_PUSH_ENABLED:-true}"
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (Base64 >= 32 bytes) in .env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080,http://localhost:5173}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-dorm_trading}
