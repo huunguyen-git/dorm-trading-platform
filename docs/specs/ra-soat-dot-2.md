@@ -33,6 +33,20 @@ P0-04 · [Job backend bị lỗi](https://github.com/huunguyen-git/dorm-trading-
 - [ListingApiTest](../../backend/src/test/java/com/dormtrading/catalog/listing/ListingApiTest.java) dùng hộp thư trong bộ nhớ, xóa mã cũ trước mỗi ca và kiểm tra OTP đã đến đúng địa chỉ trước khi xác minh. Ca truy cập kho sau ngày 30 vẫn kiểm tra mở khóa, phiên bản và dữ liệu bằng chứng.
 - Trên cấu hình cũ, phép kiểm tra cô lập lịch thất bại và log ghi nhận lỗi đọc đồng hồ. Sau sửa, **25/25** ca đạt trên JDK 21, UTC và Docker, gồm 10 ca tin đăng, 5 ca tác vụ tranh chấp, 1 ca SMTP qua MailDev, 7 ca báo cáo và 2 ca cô lập lịch. Log không còn lỗi tác vụ nền. Đối chiếu lần chạy toàn bộ trên [CI của PR #62](https://github.com/huunguyen-git/dorm-trading-platform/pull/62/checks).
 
+## Review vòng 2 · 13/12
+
+[Nhận xét trên PR #62](https://github.com/huunguyen-git/dorm-trading-platform/pull/62#pullrequestreview-6318916806) được kiểm tra theo các tình huống sau.
+
+| Phạm vi | Kiểm tra |
+|---|---|
+| P2-04 · NFR-01 · Rollback push | `PushMigrationIntegrationTest` tạo schema V24 có tài khoản, phiên và token, nâng lên V30, đăng ký lại qua service, chạy câu lệnh đăng ký V24 cho token cũ và mới, rồi gắn lại phiên. [Quy trình đổi image](../../infra/demo/README.md) |
+| P2-04 · NFR-03 · Lưu lịch sử push | `PushSessionIntegrationTest` dọn phiên khi đã có ticket. Việc chưa gửi bị hủy, receipt vẫn cập nhật và bản ghi hết hạn được dọn sau 14 ngày. |
+| P2-03 · UC-21 · FR-07, NFR-01 | `ChatIntegrationTest` kiểm quyền và đề nghị ngoài 500 tin mới nhất. `Chat.test.tsx` kiểm nhãn đồng ý và từ chối sau khi tải lịch sử và làm mới. |
+| P3-02, P3-03 · UC-27, UC-29 · FR-09 | `TransactionHandoverApiTest` và `DisputeApiTest` đối chiếu phương thức hoàn tất khi người mua dùng OTP hoặc kiểm duyệt viên quyết định từ cùng trạng thái chờ xử lý. |
+| P2-02 · UC-19 · FR-06 | `DiscoveryApiTest` đối chiếu `page` và `offset` trên 12.000 tin, kể cả khi trang tiếp theo vượt 10.000 dù vị trí hiện tại còn hợp lệ. |
+
+Kết quả chạy riêng đạt **42/42** test backend và **41/41** test chat mobile. TypeScript đạt. Compose nhận giá trị tắt push khi rollback. Phép thử V24 dùng câu lệnh đăng ký của image cũ trên PostgreSQL 16, chưa khởi động lại image cũ.
+
 ## Đầu ra
 
 - Backend V27 bổ sung mốc phân trang cho tin, hộp thư, tin nhắn và hàng đợi push theo phiên. V28 bổ sung sự kiện khám phá, tìm, xem tin, mở chat và các mốc giao dịch để thống kê. [Hợp đồng API và định nghĩa số liệu](../decisions/ra-soat-dot-2-phan-trang-push-va-so-lieu.md)
