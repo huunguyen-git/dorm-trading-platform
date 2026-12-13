@@ -449,8 +449,11 @@ public class DiscoveryService {
         Long totalElements = anchor == null ? db.queryForObject(countSql.toString(), Long.class, countParams.toArray()) : null;
         Integer totalPages = totalElements == null ? null
                 : ListingValidation.calculateTotalPages(totalElements, resolvedSize);
+        boolean offsetMode = input.page() == null && input.offset() != null;
         if (!cursorMode) {
-            totalPages = Math.min(totalPages, Math.min(ListingValidation.MAX_PAGE, MAX_LEGACY_OFFSET / resolvedSize) + 1);
+            int lastPage = MAX_LEGACY_OFFSET / resolvedSize;
+            if (!offsetMode) lastPage = Math.min(lastPage, ListingValidation.MAX_PAGE);
+            totalPages = Math.min(totalPages, lastPage + 1);
         }
         if (Long.valueOf(0).equals(totalElements)) {
             return new ListingDtos.ListingPageDto(List.of(), resolvedPage, resolvedSize, 0L, 0, false, null);
@@ -524,7 +527,10 @@ public class DiscoveryService {
                 dataParams.toArray()
         );
 
-        boolean hasNext = cursorMode ? rows.size() > resolvedSize : resolvedPage + 1 < totalPages;
+        long nextOffset = resolvedOffset + resolvedSize;
+        boolean hasNext = cursorMode ? rows.size() > resolvedSize
+                : nextOffset <= MAX_LEGACY_OFFSET && nextOffset < totalElements
+                    && (offsetMode || resolvedPage < ListingValidation.MAX_PAGE);
         String nextCursor = cursorMode && hasNext ? rows.get(resolvedSize - 1).cursor().encode(cursorScope) : null;
         return new ListingDtos.ListingPageDto(rows.stream().limit(resolvedSize).map(ListingRow::item).toList(),
                 resolvedPage, resolvedSize, totalElements, totalPages, hasNext, nextCursor);

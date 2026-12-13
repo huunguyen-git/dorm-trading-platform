@@ -435,6 +435,15 @@ class DiscoveryApiTest extends BaseIntegrationTest {
                     .get("/api/v1/listings").then().statusCode(200)
                     .body("totalElements", equalTo(12000)).body("totalPages", equalTo(501))
                     .body("hasNext", equalTo(false));
+            for (int offset : List.of(500, 501, 9999, 10000)) {
+                given().queryParam("q", query).queryParam("offset", offset).queryParam("size", 1)
+                        .get("/api/v1/listings").then().statusCode(200)
+                        .body("totalPages", equalTo(10001)).body("hasNext", equalTo(offset < 10000));
+            }
+            given().queryParam("q", query).queryParam("offset", 9999).queryParam("size", 2)
+                    .get("/api/v1/listings").then().statusCode(200).body("hasNext", equalTo(false));
+            given().queryParam("offset", 10001).queryParam("size", 1)
+                    .get("/api/v1/listings").then().statusCode(400);
             List<Long> elapsed = new ArrayList<>();
             var ids = new HashSet<String>();
             String cursor = "start";
