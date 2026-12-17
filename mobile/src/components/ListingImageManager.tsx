@@ -29,6 +29,9 @@ export interface ListingImageManagerProps {
   error?: string;
   maxImages?: number;
   onUploadingChange?: (uploading: boolean) => void;
+  inventoryDefaultImages?: string[];
+  usingInventoryDefaults?: boolean;
+  onRestoreInventoryImages?: () => void;
 }
 
 /**
@@ -92,6 +95,9 @@ export default function ListingImageManager({
   error,
   maxImages = MAX_LISTING_IMAGES,
   onUploadingChange,
+  inventoryDefaultImages = [],
+  usingInventoryDefaults = false,
+  onRestoreInventoryImages,
 }: ListingImageManagerProps) {
   const token = useSession((s) => s.token);
   const [uploading, setUploading] = useState(false);
@@ -293,8 +299,17 @@ export default function ListingImageManager({
       </View>
 
       <Text style={styles.caption}>
-        Cần 1–{maxImages} ảnh thực tế khi công khai (JPEG, PNG, WebP, tối đa 5MB/ảnh). Ảnh đầu tiên là ảnh bìa.
+        {usingInventoryDefaults
+          ? `Đang dùng sẵn ${images.length} ảnh từ đồ vật bạn đã chọn — không cần chụp lại. Bạn vẫn có thể chụp thêm hoặc đổi ảnh bìa.`
+          : `Cần 1–${maxImages} ảnh thực tế khi công khai (JPEG, PNG, WebP, tối đa 5MB/ảnh). Ảnh đầu tiên là ảnh bìa.`}
       </Text>
+
+      {usingInventoryDefaults ? (
+        <View style={styles.inventoryDefaultBanner} testID="using-inventory-images-pill">
+          <Icon name="check-circle" size={14} color={semantic.color.freeFg} />
+          <Text style={styles.inventoryDefaultText}>Đã lấy tự động ảnh từ đồ vật</Text>
+        </View>
+      ) : null}
 
       {uploading ? (
         <View style={styles.uploadingRow} testID="listing-image-uploading">
@@ -487,6 +502,27 @@ export default function ListingImageManager({
             Liên kết
           </Text>
         </Pressable>
+
+        {inventoryDefaultImages.length > 0 && !usingInventoryDefaults && onRestoreInventoryImages ? (
+          <Pressable
+            testID="restore-inventory-images-btn"
+            accessibilityRole="button"
+            accessibilityLabel="Dùng ảnh đồ vật"
+            disabled={disabled}
+            onPress={onRestoreInventoryImages}
+            style={({ pressed }) => [
+              styles.quickActionBtn,
+              styles.quickActionBtnActive,
+              disabled && styles.disabledState,
+              pressed && !disabled && styles.pressedState,
+            ]}
+          >
+            <Icon name="package" size={15} color={semantic.color.accent} />
+            <Text style={[styles.quickActionText, styles.quickActionTextActive]}>
+              Dùng ảnh đồ vật
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {showLinkInput ? (
@@ -575,6 +611,21 @@ const styles = StyleSheet.create({
   },
   caption: {
     ...semantic.type.caption,
+  },
+  inventoryDefaultBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1.5],
+    borderRadius: primitive.radius.md,
+    backgroundColor: semantic.color.freeBg,
+    alignSelf: 'flex-start',
+  },
+  inventoryDefaultText: {
+    ...semantic.type.micro,
+    color: semantic.color.freeFg,
+    fontWeight: primitive.fontWeight.semibold,
   },
   uploadingRow: {
     flexDirection: 'row',

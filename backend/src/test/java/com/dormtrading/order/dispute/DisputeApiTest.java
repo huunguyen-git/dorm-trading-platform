@@ -439,6 +439,10 @@ class DisputeApiTest extends BaseIntegrationTest {
                 .body("decision.listingStatusAfter", equalTo("KET_THUC"))
                 .body("decision.listingHiddenReason", nullValue());
 
+        assertThat(db.queryForObject("""
+                SELECT completion_method FROM marketplace_events
+                WHERE event_type = 'ORDER_COMPLETED' AND event_key = ?
+                """, String.class, dispute.orderId().toString())).isEqualTo("MODERATOR");
         // Verify DB side-effects
         assertThat(db.queryForObject("SELECT trang_thai FROM do_vats WHERE ma_vat = ?", String.class, dispute.itemIds().getFirst()))
                 .isEqualTo("DA_CHUYEN_GIAO");

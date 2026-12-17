@@ -67,7 +67,7 @@ export default function UserRestrictionPanel({
     (targetRoles.includes('MODERATOR') || targetRoles.includes('SENIOR_ADMIN'));
 
   const guardMessage = isSelf
-    ? 'Không thể tự khóa/mở khóa/xóa tài khoản của chính mình. Thành viên tự xóa tài khoản trên ứng dụng di động (UC-15).'
+    ? 'Không thể tự khóa/mở khóa/xóa tài khoản của chính mình. Thành viên tự xóa tài khoản trên ứng dụng di động.'
     : isModeratorTargetingPeerOrAdmin
       ? 'Kiểm duyệt viên không được khóa/mở khóa/xóa Kiểm duyệt viên khác hoặc Quản trị viên cấp cao.'
       : isDeactivated
@@ -298,7 +298,7 @@ export default function UserRestrictionPanel({
       <div className="restriction-banner-header">
         <div>
           <p className="eyebrow" style={{ marginBottom: 6 }}>
-            QUẢN LÝ TRẠNG THÁI HẠN CHẾ (UC-13, UC-14)
+            QUẢN LÝ TRẠNG THÁI HẠN CHẾ
           </p>
           <h3 style={{ margin: 0 }}>Khóa & mở khóa tài khoản</h3>
         </div>
@@ -393,7 +393,7 @@ export default function UserRestrictionPanel({
 
       {(flowState === 'lock-input' || flowState === 'lock-confirm') && (
         <section className="account-card" aria-label="Biểu mẫu khóa tài khoản">
-          <p className="eyebrow">ÁP DỤNG HẠN CHẾ (UC-13)</p>
+          <p className="eyebrow">ÁP DỤNG HẠN CHẾ</p>
           <h3>Khóa tài khoản</h3>
           <p className="form-help" style={{ marginBottom: 16 }}>
             Chọn hình thức khóa và nhập lý do cụ thể trước khi xác nhận áp dụng chế tài.
@@ -441,7 +441,7 @@ export default function UserRestrictionPanel({
                 </label>
               ) : (
                 <p className="notice">
-                  Theo quy định FR-12, khóa vĩnh viễn không có mốc tự mở khóa và bảo lưu quyền gửi khiếu nại kèm bằng
+                  Theo quy định, khóa vĩnh viễn không có mốc tự mở khóa và bảo lưu quyền gửi khiếu nại kèm bằng
                   chứng của thành viên.
                 </p>
               )}
@@ -531,11 +531,11 @@ export default function UserRestrictionPanel({
 
       {(flowState === 'unlock-input' || flowState === 'unlock-confirm') && (
         <section className="account-card" aria-label="Biểu mẫu mở khóa tài khoản">
-          <p className="eyebrow">KHÔI PHỤC TRUY CẬP (UC-14)</p>
+          <p className="eyebrow">KHÔI PHỤC TRUY CẬP</p>
           <h3>Mở khóa tài khoản</h3>
           <p className="form-help" style={{ marginBottom: 16 }}>
             Kết thúc hiệu lực quyết định khóa hiện hành; điểm uy tín hiện tại ({detail.reputationScore}) được giữ
-            nguyên theo FR-12.
+            nguyên theo quy định.
           </p>
 
           {flowState === 'unlock-input' ? (
@@ -612,7 +612,7 @@ export default function UserRestrictionPanel({
 
       {(flowState === 'delete-input' || flowState === 'delete-confirm') && (
         <section className="account-card" aria-label="Biểu mẫu xóa tài khoản">
-          <p className="eyebrow">XÓA TÀI KHOẢN (UC-16)</p>
+          <p className="eyebrow">XÓA TÀI KHOẢN</p>
           <h3>Xóa tài khoản người dùng</h3>
           <p className="form-help" style={{ marginBottom: 16 }}>
             Xóa là vô hiệu hóa vĩnh viễn: tài khoản không thể đăng nhập, mọi phiên bị kết thúc và các tin đang hiển

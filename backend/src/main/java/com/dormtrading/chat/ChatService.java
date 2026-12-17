@@ -27,6 +27,8 @@ import com.dormtrading.iam.auth.AccountRestrictedFailure;
 import com.dormtrading.iam.auth.AccountRestrictedFailure.RestrictionPayload;
 import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.profile.AvatarUrlHelper;
+import com.dormtrading.order.ExpoPushSender;
+import com.dormtrading.common.CursorToken;
 import com.dormtrading.review.reputation.ReputationLedgerService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -70,6 +72,7 @@ public class ChatService {
     private final JdbcTemplate db;
     private final Clock clock;
     private final ReputationLedgerService reputationLedger;
+    private final ExpoPushSender expoPushSender;
     private final TransactionTemplate requiresNewTx;
 
     @Autowired
@@ -77,10 +80,12 @@ public class ChatService {
             JdbcTemplate db,
             Clock clock,
             ReputationLedgerService reputationLedger,
+            ExpoPushSender expoPushSender,
             PlatformTransactionManager txManager) {
         this.db = db;
         this.clock = clock != null ? clock : Clock.systemUTC();
         this.reputationLedger = reputationLedger;
+        this.expoPushSender = expoPushSender;
         if (txManager != null) {
             TransactionTemplate tpl = new TransactionTemplate(txManager);
             tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -90,12 +95,20 @@ public class ChatService {
         }
     }
 
+    public ChatService(
+            JdbcTemplate db,
+            Clock clock,
+            ReputationLedgerService reputationLedger,
+            PlatformTransactionManager txManager) {
+        this(db, clock, reputationLedger, null, txManager);
+    }
+
     public ChatService(JdbcTemplate db, Clock clock, ReputationLedgerService reputationLedger) {
-        this(db, clock, reputationLedger, null);
+        this(db, clock, reputationLedger, null, null);
     }
 
     public ChatService(JdbcTemplate db, Clock clock) {
-        this(db, clock, null, null);
+        this(db, clock, null, null, null);
     }
 
     private Instant now() {
@@ -134,6 +147,7 @@ public class ChatService {
             Integer listingPrice,
             String listingType,
             String listingStatus,
+            String listingThumbnailUrl,
             UUID buyerId,
             String buyerName,
             String buyerStatus,
@@ -221,6 +235,37 @@ public class ChatService {
     }
 
     public List<ConversationSummaryDto> listConversations(UUID userId, int offset, int limit) {
+        return listConversations(userId, offset, limit, null, false);
+    }
+
+    public ChatDtos.CursorPage<ConversationSummaryDto> listConversationPage(UUID userId, String cursor, int limit) {
+        ChatCursor anchor = "start".equals(cursor) ? null : ChatCursor.decode(cursor, userId);
+        var rows = listConversations(userId, 0, limit, anchor, true);
+        boolean hasNext = rows.size() > limit;
+        var items = List.copyOf(rows.subList(0, Math.min(rows.size(), limit)));
+        String next = hasNext ? new ChatCursor(items.getLast().updatedAt(), 0, items.getLast().id()).encode(userId) : null;
+        return new ChatDtos.CursorPage<>(items, hasNext, next);
+    }
+
+    private record ChatCursor(Instant time, long sequence, UUID id) {
+        String encode(UUID scope) {
+            return CursorToken.encode(scope.toString(), time.toString(), Long.toString(sequence), id.toString());
+        }
+
+        static ChatCursor decode(String token, UUID scope) {
+            try {
+                String[] fields = CursorToken.decode(token, 4);
+                if (!scope.toString().equals(fields[0])) throw CursorToken.invalid();
+                Instant time = Instant.parse(fields[1]);
+                if (time.getEpochSecond() < 0 || time.getEpochSecond() > 253402300799L) throw CursorToken.invalid();
+                return new ChatCursor(time, Long.parseLong(fields[2]), UUID.fromString(fields[3]));
+            } catch (IllegalArgumentException | java.time.DateTimeException ex) {
+                throw CursorToken.invalid();
+            }
+        }
+    }
+
+    private List<ConversationSummaryDto> listConversations(UUID userId, int offset, int limit, ChatCursor anchor, boolean lookAhead) {
         checkCallerActive(userId);
         if (offset < 0 || offset > 10000 || limit <= 0 || limit > MAX_CONVERSATION_LIMIT) {
             throw new AuthFailure(400, "INVALID_INPUT", "Tham số phân trang hộp thư không hợp lệ.");
@@ -256,6 +301,7 @@ public class ChatService {
                        t.hinh_thuc AS listing_type,
                        t.trang_thai AS listing_status,
                        t.expires_at AS listing_expires_at,
+                       t.hinh_anh[1] AS listing_thumbnail_url,
                        h.nguoi_mua_id, bm.ho_ten AS buyer_name, bm.trang_thai_tai_khoan AS buyer_status, bm.avatar_updated_at AS buyer_avatar_updated_at,
                        h.nguoi_ban_id, sm.ho_ten AS seller_name, sm.trang_thai_tai_khoan AS seller_status, sm.avatar_updated_at AS seller_avatar_updated_at,
                        h.gia_thoa_thuan, h.de_nghi_da_dong_y_id, h.version, h.thoi_diem_tao, h.updated_at,
@@ -266,7 +312,18 @@ public class ChatService {
                        lm.phan_hoi_boi_id AS lm_resp_by, lm.de_nghi_goc_id AS lm_parent_id,
                        lm.client_message_id AS lm_client_id, lm.thoi_diem_gui AS lm_created_at,
                        lm.updated_at AS lm_updated_at, lm.thoi_diem_phan_hoi AS lm_responded_at,
-                       po.ma_tin_nhan AS po_id, po.gia_de_nghi AS po_price, po.nguoi_gui_id AS po_sender_id
+                       po.ma_tin_nhan AS po_id, po.gia_de_nghi AS po_price, po.nguoi_gui_id AS po_sender_id,
+                       ao.ma_giao_dich AS ao_id, ao.trang_thai AS ao_status,
+                       (
+                           SELECT COUNT(*)::int
+                           FROM tin_nhans tm
+                           WHERE tm.ma_hoi_thoai = h.ma_hoi_thoai
+                             AND tm.nguoi_gui_id <> ?
+                             AND tm.thoi_diem_gui > CASE
+                                 WHEN h.nguoi_mua_id = ? THEN h.buyer_last_read_at
+                                 ELSE h.seller_last_read_at
+                             END
+                       ) AS unread_count
                 FROM hoi_thoais h
                 JOIN thanh_viens bm ON bm.user_id = h.nguoi_mua_id
                 JOIN thanh_viens sm ON sm.user_id = h.nguoi_ban_id
@@ -290,11 +347,33 @@ public class ChatService {
                       AND p.trang_thai_de_nghi = 'CHO_PHAN_HOI'
                     LIMIT 1
                 ) po ON TRUE
-                WHERE h.nguoi_mua_id = ? OR h.nguoi_ban_id = ?
+                LEFT JOIN LATERAL (
+                    SELECT g.ma_giao_dich, g.trang_thai
+                    FROM giao_dichs g
+                    WHERE h.ma_tin IS NOT NULL
+                      AND g.ma_tin = h.ma_tin
+                      AND g.nguoi_mua_id = h.nguoi_mua_id
+                      AND g.nguoi_ban_id = h.nguoi_ban_id
+                      AND g.trang_thai IN ('YEU_CAU', 'GIU_CHO', 'DANG_GIAO', 'CHO_XAC_NHAN', 'CHO_XU_LY')
+                    ORDER BY CASE WHEN g.trang_thai = 'YEU_CAU' THEN 1 ELSE 0 END, g.thoi_diem_tao DESC
+                    LIMIT 1
+                ) ao ON TRUE
+                WHERE (h.nguoi_mua_id = ? OR h.nguoi_ban_id = ?)
+                """ + (anchor == null ? "" : """
+                  AND (h.updated_at < ? OR (h.updated_at = ? AND h.ma_hoi_thoai > ?))
+                """) + """
                 ORDER BY h.updated_at DESC, h.ma_hoi_thoai ASC
                 LIMIT ? OFFSET ?
                 """;
-        return db.query(sql, (rs, rowNum) -> mapSummaryDtoFromLateralRow(rs, userId), userId, userId, limit, offset);
+        List<Object> args = new ArrayList<>(List.of(userId, userId, userId, userId));
+        if (anchor != null) {
+            args.add(Timestamp.from(anchor.time()));
+            args.add(Timestamp.from(anchor.time()));
+            args.add(anchor.id());
+        }
+        args.add(lookAhead ? limit + 1 : limit);
+        args.add(offset);
+        return db.query(sql, (rs, rowNum) -> mapSummaryDtoFromLateralRow(rs, userId), args.toArray());
     }
 
     public OpenResult openOrCreateConversation(UUID userId, OpenConversationRequest req) {
@@ -436,7 +515,45 @@ public class ChatService {
     public ConversationDetailDto getConversationDetail(UUID userId, UUID conversationId) {
         checkCallerActive(userId);
         ConversationRow row = loadConversationForParticipant(userId, conversationId, false);
+        touchParticipantLastRead(row, userId, now());
         return buildDetailDto(row, userId);
+    }
+
+    public void markConversationRead(UUID userId, UUID conversationId) {
+        checkCallerActive(userId);
+        ConversationRow row = loadConversationForParticipant(userId, conversationId, false);
+        touchParticipantLastRead(row, userId, now());
+    }
+
+    private void touchParticipantLastRead(ConversationRow row, UUID userId, Instant readAt) {
+        Timestamp ts = Timestamp.from(readAt);
+        if (row.buyerId().equals(userId)) {
+            db.update(
+                    "UPDATE hoi_thoais SET buyer_last_read_at = GREATEST(buyer_last_read_at, ?) WHERE ma_hoi_thoai = ?",
+                    ts,
+                    row.id()
+            );
+        } else if (row.sellerId().equals(userId)) {
+            db.update(
+                    "UPDATE hoi_thoais SET seller_last_read_at = GREATEST(seller_last_read_at, ?) WHERE ma_hoi_thoai = ?",
+                    ts,
+                    row.id()
+            );
+        }
+    }
+
+    private void notifyCounterpartyPush(ConversationRow conv, UUID senderId, UUID eventId) {
+        if (expoPushSender == null) {
+            return;
+        }
+        boolean senderIsBuyer = conv.buyerId().equals(senderId);
+        UUID recipientId = senderIsBuyer ? conv.sellerId() : conv.buyerId();
+        expoPushSender.enqueue(
+                eventId,
+                recipientId,
+                "messages",
+                Map.of("type", "CHAT_MESSAGE", "conversationId", conv.id().toString())
+        );
     }
 
     public MessageSendResult sendMessage(UUID userId, UUID conversationId, SendMessageRequest req) {
@@ -508,6 +625,8 @@ public class ChatService {
                 nowTs,
                 nextVersion,
                 conversationId);
+        touchParticipantLastRead(conv, userId, nowTs.toInstant());
+        notifyCounterpartyPush(conv, userId, msgId);
 
         return new MessageSendResult(loadSingleMessageDto(msgId, userId, cap.canMakeOffer(), nextVersion), true);
     }
@@ -607,6 +726,8 @@ public class ChatService {
                 nowTs,
                 nextVersion,
                 conversationId);
+        touchParticipantLastRead(conv, userId, nowTs.toInstant());
+        notifyCounterpartyPush(conv, userId, offerId);
 
         ConversationRow updated = withUpdatedConversation(
                 conv,
@@ -867,6 +988,11 @@ public class ChatService {
                     conversationId);
         }
 
+        touchParticipantLastRead(conv, userId, nowTs.toInstant());
+        // The same offer can generate one notification when opened and one when answered.
+        UUID responseId = UUID.nameUUIDFromBytes(("offer-response:" + offerMessageId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        notifyCounterpartyPush(conv, userId, responseId);
+
         ConversationRow updated = withUpdatedConversation(
                 conv,
                 nextAgreedPrice,
@@ -896,6 +1022,7 @@ public class ChatService {
                 base.listingPrice(),
                 base.listingType(),
                 base.listingStatus(),
+                base.listingThumbnailUrl(),
                 base.buyerId(),
                 base.buyerName(),
                 base.buyerStatus(),
@@ -1100,6 +1227,7 @@ public class ChatService {
                        t.hinh_thuc AS listing_type,
                        t.trang_thai AS listing_status,
                        t.expires_at AS listing_expires_at,
+                       t.hinh_anh[1] AS listing_thumbnail_url,
                        h.nguoi_mua_id, bm.ho_ten AS buyer_name, bm.trang_thai_tai_khoan AS buyer_status, bm.avatar_updated_at AS buyer_avatar_updated_at,
                        h.nguoi_ban_id, sm.ho_ten AS seller_name, sm.trang_thai_tai_khoan AS seller_status, sm.avatar_updated_at AS seller_avatar_updated_at,
                        h.gia_thoa_thuan, h.de_nghi_da_dong_y_id,
@@ -1141,6 +1269,7 @@ public class ChatService {
                 listingPrice,
                 rs.getString("listing_type"),
                 effectiveListingStatus,
+                listingId != null ? rs.getString("listing_thumbnail_url") : null,
                 buyerId,
                 rs.getString("buyer_name"),
                 rs.getString("buyer_status"),
@@ -1223,6 +1352,11 @@ public class ChatService {
                     respondedTs != null ? respondedTs.toInstant() : null);
         }
 
+        UUID activeOrderId = rs.getObject("ao_id", UUID.class);
+        String activeOrderStatus = activeOrderId != null ? rs.getString("ao_status") : null;
+        Integer effectiveAgreedPrice = resolveEffectiveAgreedPrice(row);
+        int unreadCount = Math.max(0, rs.getInt("unread_count"));
+
         return new ConversationSummaryDto(
                 row.id(),
                 toListingSummary(row),
@@ -1231,6 +1365,7 @@ public class ChatService {
                 row.listingPrice(),
                 row.listingType(),
                 row.listingStatus(),
+                row.listingThumbnailUrl(),
                 new ParticipantDto(row.buyerId(), row.buyerName(), row.buyerAvatarUrl()),
                 row.buyerId(),
                 row.buyerName(),
@@ -1241,17 +1376,53 @@ public class ChatService {
                 counterpartyName,
                 publicCounterpartyStatus,
                 counterpartyRestricted,
-                row.agreedPrice(),
+                effectiveAgreedPrice,
                 row.pendingOfferId(),
                 row.pendingOfferPrice(),
                 row.pendingOfferSenderId(),
                 lastMsg,
+                unreadCount,
                 cap.canSendMessage(),
                 cap.canMakeOffer(),
                 cap.restrictionReason(),
+                activeOrderId,
+                activeOrderStatus,
                 row.version(),
                 row.createdAt(),
                 row.updatedAt());
+    }
+
+    private Integer resolveEffectiveAgreedPrice(ConversationRow row) {
+        Integer agreedPrice = row.agreedPrice();
+        if (agreedPrice == null) {
+            return null;
+        }
+        if (row.listingId() != null
+                && row.listingPrice() != null
+                && (row.listingPrice() <= 0 || agreedPrice > row.listingPrice())) {
+            return null;
+        }
+        return agreedPrice;
+    }
+
+    private boolean areAllListingItemsAvailableReadOnly(UUID listingId) {
+        Integer totalItems = db.queryForObject(
+                "SELECT COUNT(*) FROM tin_dang_do_vat WHERE ma_tin = ?",
+                Integer.class,
+                listingId);
+        if (totalItems == null || totalItems == 0) {
+            return false;
+        }
+        Integer unavailable = db.queryForObject("""
+                SELECT COUNT(*)
+                FROM tin_dang_do_vat tdv
+                JOIN do_vats d ON d.ma_vat = tdv.ma_vat
+                WHERE tdv.ma_tin = ?
+                  AND d.trang_thai <> 'KHA_DUNG'
+                """,
+                Integer.class,
+                listingId);
+        return unavailable == null || unavailable == 0;
     }
 
     private ConversationDetailDto buildDetailDto(ConversationRow row, UUID currentUserId) {
@@ -1263,24 +1434,9 @@ public class ChatService {
         boolean counterpartyRestricted = !PUBLIC_STATUS_ACTIVE.equals(publicCounterpartyStatus);
         CapabilityState cap = computeCapabilities(row, currentUserId);
 
-        // Lấy tối đa MAX_MESSAGE_HISTORY_LIMIT (500) tin nhắn MỚI NHẤT, đồng thời luôn giữ đề nghị giá đang CHO_PHAN_HOI để đối phương có thể phản hồi trên Mobile
-        List<ChatMessageDto> messages = new ArrayList<>(db.query("""
-                SELECT * FROM (
-                    SELECT m.ma_tin_nhan, m.ma_hoi_thoai, m.sequence_no, m.nguoi_gui_id, u.ho_ten AS sender_name,
-                           m.loai_tin_nhan, m.noi_dung, m.gia_de_nghi, m.trang_thai_de_nghi,
-                           m.hanh_dong_phan_hoi, m.ghi_chu_phan_hoi, m.phan_hoi_boi_id, m.de_nghi_goc_id,
-                           m.client_message_id, m.thoi_diem_gui, m.updated_at, m.thoi_diem_phan_hoi
-                    FROM tin_nhans m
-                    JOIN thanh_viens u ON u.user_id = m.nguoi_gui_id
-                    WHERE m.ma_hoi_thoai = ?
-                    ORDER BY m.thoi_diem_gui DESC, m.sequence_no DESC, m.ma_tin_nhan DESC
-                    LIMIT ?
-                ) recent
-                ORDER BY recent.thoi_diem_gui ASC, recent.sequence_no ASC, recent.ma_tin_nhan ASC
-                """,
-                (rs, i) -> mapMessageDto(rs, currentUserId, cap.canMakeOffer(), row.version()),
-                row.id(),
-                MAX_MESSAGE_HISTORY_LIMIT));
+        var recent = messagePage(row, currentUserId, cap.canMakeOffer(), null, MAX_MESSAGE_HISTORY_LIMIT);
+        List<ChatMessageDto> messages = new ArrayList<>(recent.items());
+        String olderCursor = recent.nextCursor();
 
         if (row.pendingOfferId() != null
                 && messages.stream().noneMatch(m -> row.pendingOfferId().equals(m.id()))) {
@@ -1288,11 +1444,47 @@ public class ChatService {
                     row.pendingOfferId(), currentUserId, cap.canMakeOffer(), row.version());
             if (messages.size() >= MAX_MESSAGE_HISTORY_LIMIT) {
                 messages.removeFirst();
+                olderCursor = messageCursor(messages.getFirst());
             }
             messages.addFirst(pendingDto);
         }
 
-        String reservationNotice = row.agreedPrice() != null ? ChatDtos.RESERVATION_NOTICE : null;
+        Integer effectiveAgreedPrice = resolveEffectiveAgreedPrice(row);
+        String reservationNotice = effectiveAgreedPrice != null ? ChatDtos.RESERVATION_NOTICE : null;
+
+        UUID activeOrderId = null;
+        String activeOrderStatus = null;
+        Integer activeOrderAgreedPrice = null;
+        if (row.listingId() != null) {
+            List<Map<String, Object>> orderRows = db.queryForList("""
+                    SELECT ma_giao_dich, trang_thai, gia_thoa_thuan
+                    FROM giao_dichs
+                    WHERE ma_tin = ?
+                      AND nguoi_mua_id = ?
+                      AND nguoi_ban_id = ?
+                      AND trang_thai IN ('YEU_CAU', 'GIU_CHO', 'DANG_GIAO', 'CHO_XAC_NHAN', 'CHO_XU_LY')
+                    ORDER BY CASE WHEN trang_thai = 'YEU_CAU' THEN 1 ELSE 0 END, thoi_diem_tao DESC
+                    LIMIT 1
+                    """,
+                    row.listingId(),
+                    row.buyerId(),
+                    row.sellerId());
+            if (!orderRows.isEmpty()) {
+                Map<String, Object> o = orderRows.getFirst();
+                activeOrderId = (UUID) o.get("ma_giao_dich");
+                activeOrderStatus = (String) o.get("trang_thai");
+                if (o.get("gia_thoa_thuan") instanceof Number n) {
+                    activeOrderAgreedPrice = n.intValue();
+                }
+            }
+        }
+
+        boolean canReserve = isBuyer
+                && !counterpartyRestricted
+                && row.listingId() != null
+                && "CONG_KHAI".equals(row.listingStatus())
+                && activeOrderId == null
+                && areAllListingItemsAvailableReadOnly(row.listingId());
 
         return new ConversationDetailDto(
                 row.id(),
@@ -1303,6 +1495,7 @@ public class ChatService {
                 row.listingPrice(),
                 row.listingType(),
                 row.listingStatus(),
+                row.listingThumbnailUrl(),
                 new ParticipantDto(row.buyerId(), row.buyerName(), row.buyerAvatarUrl()),
                 row.buyerId(),
                 row.buyerName(),
@@ -1313,7 +1506,7 @@ public class ChatService {
                 counterpartyName,
                 publicCounterpartyStatus,
                 counterpartyRestricted,
-                row.agreedPrice(),
+                effectiveAgreedPrice,
                 row.agreedOfferId(),
                 row.pendingOfferId(),
                 row.pendingOfferPrice(),
@@ -1321,14 +1514,70 @@ public class ChatService {
                 reservationNotice,
                 cap.canSendMessage(),
                 cap.canMakeOffer(),
+                canReserve,
                 cap.restrictionReason(),
+                activeOrderId,
+                activeOrderStatus,
+                activeOrderAgreedPrice,
                 messages,
+                olderCursor,
                 row.version(),
                 row.createdAt(),
                 row.updatedAt());
     }
 
+    public ChatDtos.CursorPage<ChatMessageDto> olderMessages(UUID userId, UUID conversationId, String before, int limit) {
+        checkCallerActive(userId);
+        var row = loadConversationForParticipant(userId, conversationId, false);
+        if (limit < 1 || limit > 100) {
+            throw new AuthFailure(400, "INVALID_INPUT", "Kích thước trang tin nhắn phải từ 1 đến 100.");
+        }
+        return messagePage(row, userId, computeCapabilities(row, userId).canMakeOffer(),
+                ChatCursor.decode(before, conversationId), limit);
+    }
+
+    private ChatDtos.CursorPage<ChatMessageDto> messagePage(ConversationRow row, UUID currentUserId,
+            boolean canMakeOffer, ChatCursor anchor, int limit) {
+        String sql = """
+                SELECT m.ma_tin_nhan, m.ma_hoi_thoai, m.sequence_no, m.nguoi_gui_id, u.ho_ten AS sender_name,
+                       m.loai_tin_nhan, m.noi_dung, m.gia_de_nghi, m.trang_thai_de_nghi,
+                       m.hanh_dong_phan_hoi, m.ghi_chu_phan_hoi, m.phan_hoi_boi_id, m.de_nghi_goc_id,
+                       m.client_message_id, m.thoi_diem_gui, m.updated_at, m.thoi_diem_phan_hoi
+                FROM tin_nhans m
+                JOIN thanh_viens u ON u.user_id = m.nguoi_gui_id
+                WHERE m.ma_hoi_thoai = ?
+                """ + (anchor == null ? "" : """
+                  AND (m.thoi_diem_gui, m.sequence_no, m.ma_tin_nhan) < (?, ?, ?)
+                """) + """
+                ORDER BY m.thoi_diem_gui DESC, m.sequence_no DESC, m.ma_tin_nhan DESC
+                LIMIT ?
+                """;
+        Object[] args = anchor == null ? new Object[]{row.id(), limit + 1}
+                : new Object[]{row.id(), Timestamp.from(anchor.time()), anchor.sequence(), anchor.id(), limit + 1};
+        List<ChatMessageDto> rows = db.query(sql,
+                (rs, n) -> mapMessageDto(rs, currentUserId, canMakeOffer, row.version()), args);
+        boolean hasNext = rows.size() > limit;
+        List<ChatMessageDto> items = List.copyOf(rows.subList(0, Math.min(rows.size(), limit)).reversed());
+        return new ChatDtos.CursorPage<>(items, hasNext, hasNext ? messageCursor(items.getFirst()) : null);
+    }
+
+    private String messageCursor(ChatMessageDto message) {
+        return new ChatCursor(message.createdAt(), message.sequenceNumber(), message.id()).encode(message.conversationId());
+    }
+
+    public ChatMessageDto getOffer(UUID userId, UUID conversationId, UUID offerId) {
+        checkCallerActive(userId);
+        var row = loadConversationForParticipant(userId, conversationId, false);
+        return loadSingleMessageDto(offerId, userId, computeCapabilities(row, userId).canMakeOffer(),
+                row.version(), conversationId);
+    }
+
     private ChatMessageDto loadSingleMessageDto(UUID messageId, UUID currentUserId, boolean canMakeOffer, long conversationVersion) {
+        return loadSingleMessageDto(messageId, currentUserId, canMakeOffer, conversationVersion, null);
+    }
+
+    private ChatMessageDto loadSingleMessageDto(UUID messageId, UUID currentUserId, boolean canMakeOffer,
+                                                 long conversationVersion, UUID offerConversationId) {
         List<ChatMessageDto> rows = db.query("""
                 SELECT m.ma_tin_nhan, m.ma_hoi_thoai, m.sequence_no, m.nguoi_gui_id, u.ho_ten AS sender_name,
                        m.loai_tin_nhan, m.noi_dung, m.gia_de_nghi, m.trang_thai_de_nghi,
@@ -1337,9 +1586,11 @@ public class ChatService {
                 FROM tin_nhans m
                 JOIN thanh_viens u ON u.user_id = m.nguoi_gui_id
                 WHERE m.ma_tin_nhan = ?
+                  AND (CAST(? AS uuid) IS NULL OR (m.ma_hoi_thoai = ? AND m.loai_tin_nhan = 'DE_NGHI_GIA'))
                 """,
                 (rs, i) -> mapMessageDto(rs, currentUserId, canMakeOffer, conversationVersion),
-                messageId);
+                messageId, offerConversationId, offerConversationId);
+        if (rows.isEmpty()) throw new AuthFailure(404, "MESSAGE_NOT_FOUND", "Không tìm thấy tin nhắn.");
         return rows.getFirst();
     }
 

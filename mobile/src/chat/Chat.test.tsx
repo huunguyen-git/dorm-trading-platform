@@ -9,7 +9,7 @@ import { useDiscovery } from '../listings/discoveryStore';
 import type { ListingDetail } from '../listings/types';
 import { useChat } from './store';
 import * as chatApi from './api';
-import type { ChatMessage, ConversationDetail, ConversationSummary } from './types';
+import type { ChatMessage, ChatPage, ConversationDetail, ConversationSummary } from './types';
 import ConversationsScreen from '../screens/ConversationsScreen';
 import ChatScreen from '../screens/ChatScreen';
 import ListingScreen from '../screens/ListingScreen';
@@ -278,6 +278,7 @@ function makeSampleListingDetail(overrides: Partial<ListingDetail> = {}): Listin
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockedChatApi.fetchOlderMessages.mockReset();
   jest.useRealTimers();
   focusCleanup = undefined;
   for (const key of Object.keys(mockRouteParams)) {
@@ -485,6 +486,111 @@ describe('TC-01: ListingScreen & ConversationsScreen (Mở hội thoại, chặn
 
     fireEvent.press(screen.getByTestId('conversation-item-conv-1'));
     expect(mockNavigate).toHaveBeenCalledWith('Chat', { conversationId: 'conv-1' });
+  });
+});
+
+describe('Phân trang hộp thư và lịch sử', () => {
+  test('loads another inbox page without dropping it on refresh', async () => {
+    const first = makeSampleSummary({ id: 'conv-1' });
+    const older = makeSampleSummary({ id: 'conv-older' });
+    mockedChatApi.fetchConversations
+      .mockResolvedValueOnce({ items: [first], hasNext: true, nextCursor: 'inbox-anchor' })
+      .mockResolvedValueOnce({ items: [older], hasNext: false, nextCursor: null })
+      .mockResolvedValueOnce({ items: [first], hasNext: true, nextCursor: 'inbox-anchor' });
+    await useChat.getState().loadConversations();
+    await useChat.getState().loadMoreConversations();
+    await useChat.getState().loadConversations();
+    expect(mockedChatApi.fetchConversations).toHaveBeenCalledWith(undefined, 'inbox-anchor');
+    expect(useChat.getState().conversations.map((row) => row.id)).toEqual(['conv-1', 'conv-older']);
+    expect(useChat.getState().nextConversationCursor).toBeNull();
+  });
+
+  test('keeps the displaced message when a refresh wins the race against the first history page', async () => {
+    const messages = Array.from({ length: 502 }, (_, i) =>
+      makeTextMessage({ id: `m${i + 1}`, sequenceNumber: i + 1, clientMessageId: null }));
+    mockedChatApi.fetchConversationDetail
+      .mockResolvedValueOnce(makeSampleDetail({ messages: messages.slice(1, 501), version: 501, olderCursor: 'before-2' }))
+      .mockResolvedValueOnce(makeSampleDetail({ messages: messages.slice(2), version: 502, olderCursor: 'before-3' }));
+    let finish!: (page: ChatPage<ChatMessage>) => void;
+    mockedChatApi.fetchOlderMessages.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const chat = useChat.getState;
+    await chat().loadConversationDetail('conv-1');
+    const history = chat().loadOlderMessages('conv-1');
+    await chat().loadConversationDetail('conv-1');
+    finish({ items: [messages[0]], hasNext: false, nextCursor: null });
+    await history;
+    const detail = chat().detailsById['conv-1'];
+    expect(detail.messages.map((m) => m.id)).toEqual(messages.map((m) => m.id));
+    expect(detail.olderCursor).toBeNull();
+  });
+
+  test.each([false, true])('a disjoint refresh keeps its cursor with pinned offer = %s', async (pinned) => {
+    const messages = [1, 2, 3, 4].map((n) =>
+      makeTextMessage({ id: `m${n}`, sequenceNumber: n, clientMessageId: null }));
+    if (pinned) messages[1] = makeOfferMessage({ id: 'm2', sequenceNumber: 2, clientMessageId: null });
+    const pendingOfferId = pinned ? 'm2' : null;
+    mockedChatApi.fetchConversationDetail
+      .mockResolvedValueOnce(makeSampleDetail({
+        messages: [messages[1]], pendingOfferId, version: 2, olderCursor: 'before-2',
+      }))
+      .mockResolvedValueOnce(makeSampleDetail({
+        messages: pinned ? [messages[1], messages[3]] : [messages[3]], pendingOfferId, version: 4, olderCursor: 'before-4',
+      }));
+    let finish!: (page: ChatPage<ChatMessage>) => void;
+    mockedChatApi.fetchOlderMessages
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ items: messages.slice(0, 3), hasNext: false, nextCursor: null });
+    const chat = useChat.getState;
+    await chat().loadConversationDetail('conv-1');
+    const history = chat().loadOlderMessages('conv-1');
+    await chat().loadConversationDetail('conv-1');
+    finish({ items: [messages[0]], hasNext: false, nextCursor: null });
+    await history;
+    expect(chat().detailsById['conv-1'].olderCursor).toBe('before-4');
+    await chat().loadOlderMessages('conv-1');
+    expect(mockedChatApi.fetchOlderMessages).toHaveBeenLastCalledWith('conv-1', 'before-4');
+    expect(chat().detailsById['conv-1'].messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4']);
+  });
+
+  test.each([
+    ['DA_DONG_Y', 'Đã đồng ý giá'],
+    ['DA_TU_CHOI', 'Đã từ chối'],
+  ] as const)('refreshes an unpinned historical offer to %s', async (offerStatus, label) => {
+    mockRouteParams.conversationId = 'conv-1';
+    const offer = makeOfferMessage();
+    const recent = makeTextMessage({ sequenceNumber: 503 });
+    const original = makeSampleDetail({
+      version: 503, messages: [offer, recent], pendingOfferId: offer.id, olderCursor: 'history',
+    });
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(original);
+    mockedChatApi.fetchOlderMessages.mockResolvedValueOnce({ items: [offer], nextCursor: null, hasNext: false });
+    render(<ChatScreen />);
+    await waitFor(() => expect(screen.getByText('Đang chờ phản hồi')).toBeTruthy());
+    await act(async () => { await useChat.getState().loadOlderMessages('conv-1'); });
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(makeSampleDetail({
+      version: 504, messages: [recent], pendingOfferId: null, olderCursor: 'recent',
+    }));
+    mockedChatApi.fetchOffer.mockResolvedValueOnce({ ...offer, offerStatus, canRespond: false });
+    await act(async () => { await useChat.getState().loadConversationDetail('conv-1'); });
+    expect(mockedChatApi.fetchOffer).toHaveBeenCalledWith('conv-1', offer.id);
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText('Đang chờ phản hồi')).toBeNull();
+  });
+
+  test('keeps older messages when a fresh detail page arrives', async () => {
+    const first = makeTextMessage({ id: 'recent', clientMessageId: null, sequenceNumber: 4 });
+    const newer = makeTextMessage({ id: 'newest', clientMessageId: null, sequenceNumber: 5 });
+    const oldest = makeTextMessage({ id: 'older', clientMessageId: null, sequenceNumber: 2 });
+    mockedChatApi.fetchConversationDetail
+      .mockResolvedValueOnce(makeSampleDetail({ messages: [first], version: 10, olderCursor: 'older-anchor' }))
+      .mockResolvedValueOnce(makeSampleDetail({ messages: [first, newer], version: 11, olderCursor: 'other-anchor' }));
+    mockedChatApi.fetchOlderMessages.mockResolvedValueOnce({ items: [oldest], hasNext: false, nextCursor: null });
+    await useChat.getState().loadConversationDetail('conv-1');
+    await useChat.getState().loadOlderMessages('conv-1');
+    await useChat.getState().loadConversationDetail('conv-1');
+    const detail = useChat.getState().detailsById['conv-1'];
+    expect(detail.messages.map((message) => message.id)).toEqual(['older', 'recent', 'newest']);
+    expect(detail.olderCursor).toBeNull();
   });
 });
 
@@ -2073,5 +2179,180 @@ describe('P2-03 V12 Review Fixes: draft clientMessageId retry, double-tap refs, 
     expect(screen.queryByText(/Giá niêm yết|cho tặng miễn phí/i)).toBeNull();
     expect(screen.getByTestId('chat-send-button').props.accessibilityState.disabled).toBe(true);
     expect(screen.queryByTestId('offer-composer-section')).toBeNull();
+  });
+
+  test('UC-21 -> UC-22: buyer sees reserve CTAs after agreedPrice and navigates to ReservationRequest with agreedPriceVnd', async () => {
+    mockRouteParams.conversationId = 'conv-1';
+    const acceptedOffer = makeOfferMessage({
+      id: 'offer-accepted-1',
+      offeredPrice: 120000,
+      offerStatus: 'DA_DONG_Y',
+      responseAction: 'ACCEPT',
+    });
+
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        agreedPrice: 120000,
+        agreedOfferId: 'offer-accepted-1',
+        canReserve: true,
+        activeOrderId: null,
+        reservationNotice:
+          'Đã ghi nhận mức giá thỏa thuận. Lưu ý: Đồng ý giá chưa phải là giữ chỗ hàng, bạn cần gửi yêu cầu giữ chỗ để chính thức giữ đồ.',
+        messages: [acceptedOffer],
+      }),
+    );
+
+    render(<ChatScreen />);
+
+    const bannerReserveBtn = await screen.findByTestId('chat-reserve-agreed-button');
+    expect(screen.getByTestId('offer-card-reserve-button')).toBeTruthy();
+
+    fireEvent.press(bannerReserveBtn);
+    expect(mockNavigate).toHaveBeenCalledWith('ReservationRequest', {
+      listingId: 'listing-1',
+      agreedPriceVnd: 120000,
+    });
+
+    mockNavigate.mockClear();
+    fireEvent.press(screen.getByTestId('offer-card-reserve-button'));
+    expect(mockNavigate).toHaveBeenCalledWith('ReservationRequest', {
+      listingId: 'listing-1',
+      agreedPriceVnd: 120000,
+    });
+
+    mockNavigate.mockClear();
+    fireEvent.press(screen.getByTestId('chat-listing-context'));
+    expect(mockNavigate).toHaveBeenCalledWith('Listing', { id: 'listing-1' });
+  });
+
+  test('UC-21 -> UC-22: shows activeOrderId banner and OrderDetail CTA for buyer and seller, hiding reserve button for seller', async () => {
+    mockRouteParams.conversationId = 'conv-1';
+    mockedChatApi.fetchConversationDetail.mockResolvedValueOnce(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        agreedPrice: 120000,
+        canReserve: false,
+        activeOrderId: 'order-pending-1',
+        activeOrderStatus: 'YEU_CAU',
+        activeOrderAgreedPrice: 120000,
+      }),
+    );
+
+    const { unmount } = render(<ChatScreen />);
+    const viewOrderBtn = await screen.findByTestId('chat-view-order-button');
+    expect(screen.queryByTestId('chat-reserve-agreed-button')).toBeNull();
+    expect(screen.getByText(/Đã gửi yêu cầu giữ chỗ/)).toBeTruthy();
+
+    fireEvent.press(viewOrderBtn);
+    expect(mockNavigate).toHaveBeenCalledWith('OrderDetail', { id: 'order-pending-1' });
+    unmount();
+
+    mockNavigate.mockClear();
+    useSession.setState({ token: 'seller-token', user: sellerUser });
+    mockedChatApi.fetchConversationDetail.mockResolvedValueOnce(
+      makeSampleDetail({
+        currentUserId: sellerUser.id,
+        agreedPrice: 120000,
+        canReserve: false,
+        activeOrderId: 'order-pending-1',
+        activeOrderStatus: 'YEU_CAU',
+        activeOrderAgreedPrice: 120000,
+      }),
+    );
+
+    render(<ChatScreen />);
+    const sellerViewOrderBtn = await screen.findByTestId('chat-view-order-button');
+    expect(screen.queryByTestId('chat-reserve-agreed-button')).toBeNull();
+    expect(screen.getByText(/Người mua đã gửi yêu cầu giữ chỗ/)).toBeTruthy();
+    fireEvent.press(sellerViewOrderBtn);
+    expect(mockNavigate).toHaveBeenCalledWith('OrderDetail', { id: 'order-pending-1' });
+  });
+
+  test('UC-21 UX polish: quick-offer chips, live discount preview & missing-zero warning, and floating Toast feedback', async () => {
+    mockRouteParams.conversationId = 'conv-1';
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        listingPrice: 150000,
+        messages: [],
+      }),
+    );
+
+    const createdOfferMsg = makeOfferMessage({
+      id: 'offer-quick-1',
+      offeredPrice: 135000,
+      offerStatus: 'CHO_PHAN_HOI',
+    });
+    mockedChatApi.createPriceOffer.mockResolvedValueOnce(
+      makeSampleDetail({
+        currentUserId: buyerUser.id,
+        listingPrice: 150000,
+        pendingOfferId: createdOfferMsg.id,
+        pendingOfferPrice: 135000,
+        pendingOfferSenderId: buyerUser.id,
+        messages: [createdOfferMsg],
+        version: 2,
+      }),
+    );
+
+    render(<ChatScreen />);
+    fireEvent.press(await screen.findByTestId('open-offer-form-button'));
+
+    // Quick chip -10% on 150000 => 135000
+    fireEvent.press(screen.getByText(/-10% · 135[.,]000 ₫/));
+    expect(screen.getByTestId('offer-price-input').props.value).toBe('135000');
+    expect(screen.getByTestId('offer-price-preview').props.children).toMatch(
+      /Thấp hơn giá niêm yết 15[.,]000 ₫ \(-10%\)/,
+    );
+
+    // Missing-zero warning when discount >= 50%
+    fireEvent.changeText(screen.getByTestId('offer-price-input'), '15000');
+    expect(screen.getByTestId('offer-price-preview').props.children).toMatch(
+      /Kiểm tra lại số 0 nếu nhập nhầm/,
+    );
+
+    // Select quick chip -10% again and submit -> shows Toast
+    fireEvent.press(screen.getByText(/-10% · 135[.,]000 ₫/));
+    fireEvent.press(screen.getByTestId('submit-offer-button'));
+
+    expect(await screen.findByTestId('chat-action-toast')).toBeTruthy();
+    expect(screen.getByText(/Đã gửi đề nghị giá 135[.,]000 ₫/)).toBeTruthy();
+  });
+
+  test('UC-21 UX polish: counter-offer midpoint quick-chips and live delta preview for seller', async () => {
+    useSession.setState({ token: 'seller-token', user: sellerUser });
+    mockRouteParams.conversationId = 'conv-1';
+
+    const incomingOffer = makeOfferMessage({
+      id: 'offer-counter-src',
+      senderId: buyerUser.id,
+      senderName: buyerUser.name,
+      offeredPrice: 110000,
+      offerStatus: 'CHO_PHAN_HOI',
+      canRespond: true,
+    });
+    mockedChatApi.fetchConversationDetail.mockResolvedValue(
+      makeSampleDetail({
+        currentUserId: sellerUser.id,
+        listingPrice: 150000,
+        pendingOfferId: incomingOffer.id,
+        pendingOfferPrice: 110000,
+        pendingOfferSenderId: buyerUser.id,
+        messages: [incomingOffer],
+      }),
+    );
+
+    render(<ChatScreen />);
+    fireEvent.press(await screen.findByTestId('toggle-counter-offer-offer-counter-src'));
+
+    // Midpoint between 110000 and 150000 = 130000
+    const midpointChip = await screen.findByTestId('counter-quick-chip-offer-counter-src-130000');
+    fireEvent.press(midpointChip);
+
+    expect(screen.getByTestId('counter-price-input-offer-counter-src').props.value).toBe('130000');
+    expect(screen.getByTestId('counter-price-preview-offer-counter-src').props.children).toMatch(
+      /Thấp hơn giá niêm yết 20[.,]000 ₫ \(-13%\)/,
+    );
   });
 });

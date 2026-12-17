@@ -5,10 +5,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 
 import com.dormtrading.common.BaseIntegrationTest;
+import com.dormtrading.gov.OperationsReportingService;
 import com.dormtrading.iam.auth.AuthService;
+import com.dormtrading.order.dispute.DisputeService;
 import io.restassured.http.ContentType;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -241,7 +246,7 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
                 .when().get("/api/v1/admin/senior/statistics/category-location")
                 .then().statusCode(200)
                 .body("byCategory", not(empty()))
-                .body("byLocation", hasSize(9));
+                .body("byLocation", hasSize(23));
 
         // Same reason: score ASC + size 20 hides our seller behind rows left by other ITs.
         // Walk the pages the endpoint actually reports instead of assuming a rank.
@@ -797,6 +802,176 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
         db.update("INSERT INTO giao_dichs(ma_giao_dich, ma_tin, nguoi_ban_id, nguoi_mua_id, gia_thoa_thuan, trang_thai, thoi_diem_tao, thoi_diem_hoan_tat) " +
                         "VALUES (?, ?, ?, ?, ?, 'HOAN_TAT', ?, ?)",
                 id, listingId, seller, buyer, price, Timestamp.from(at), Timestamp.from(at));
+    }
+
+    @Test
+    void dashboardAndSearchEventsRespectRolesAndCountEachRequestOnce() {
+        String course = "PILOT" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
+        createListing(sellerId, "Tìm môn " + course, course, "Môn thử", 12000, "BAN_LE");
+        String request = UUID.randomUUID().toString();
+        try {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                given().queryParam("q", course).queryParam("cursor", "start").queryParam("searchId", request)
+                        .get("/api/v1/listings").then().statusCode(200);
+            }
+            assertThat(db.queryForObject("SELECT result_count FROM marketplace_events WHERE event_type = 'SEARCH' AND event_key = ?",
+                    Long.class, request)).isEqualTo(1L);
+            given().auth().oauth2(modToken).get("/api/v1/admin/dashboard").then().statusCode(200)
+                    .body("queues.code", hasItem("profiles")).body("funnel.type", hasItem("SEARCH"));
+            given().auth().oauth2(seniorToken).get("/api/v1/admin/dashboard").then().statusCode(200);
+            reportP95("GET /admin/dashboard", () -> given().auth().oauth2(modToken).get("/api/v1/admin/dashboard"));
+            given().auth().oauth2(seniorToken).queryParam("limit", 50)
+                    .get("/api/v1/admin/senior/statistics/top-subjects").then().statusCode(200)
+                    .body("searchTrackingActive", equalTo(true))
+                    .body("items.find { it.subjectCode == '%s' }.searchCount".formatted(course), equalTo(1));
+            given().get("/api/v1/admin/dashboard").then().statusCode(401);
+        } finally {
+            db.update("DELETE FROM marketplace_events WHERE event_type = 'SEARCH' AND event_key = ?", request);
+        }
+    }
+
+    @Test
+    void monthlyDisputesExcludesEitherDemoPartyBeforeAggregatingAndPaging() {
+        db.update("UPDATE thanh_viens SET marketplace_demo = TRUE WHERE user_id = ?", modId);
+        UUID actual = cancelledDispute(sellerId, buyerId, "2024-10-08T04:00:00Z");
+        cancelledDispute(sellerId, modId, "2024-10-08T09:00:00Z");
+        cancelledDispute(modId, buyerId, "2024-10-08T09:00:00Z");
+        given().auth().oauth2(seniorToken).queryParam("month", "2024-10").queryParam("size", 1)
+                .get("/api/v1/admin/senior/statistics/monthly-disputes").then().statusCode(200)
+                .body("totals.opened", equalTo(1)).body("totals.closed", equalTo(1))
+                .body("totals.cancelled", equalTo(1)).body("totals.meanHours", equalTo(1.0f))
+                .body("cases.orderId", contains(actual.toString())).body("hasNext", is(false));
+    }
+
+    private UUID cancelledDispute(UUID seller, UUID buyer, String closedAt) {
+        UUID listing = createListing(seller, "Báo cáo tháng", "SE100", "Thiết kế", 20000, "BAN_LE");
+        UUID order = UUID.randomUUID();
+        transactions.add(order);
+        db.update("""
+                INSERT INTO giao_dichs(ma_giao_dich, ma_tin, nguoi_ban_id, nguoi_mua_id,
+                    gia_thoa_thuan, trang_thai, thoi_diem_chuyen_xu_ly, thoi_diem_huy)
+                VALUES (?, ?, ?, ?, 20000, 'HUY', '2024-10-08 10:00+07', ?)
+                """, order, listing, seller, buyer, Timestamp.from(Instant.parse(closedAt)));
+        return order;
+    }
+
+    @Test
+    void dashboardMatchesEachModeratorsVisibleQueues() {
+        UUID ownListing = createListing(modId, "Tin của KĐV", "SE100", "Thiết kế", 20000, "BAN_LE");
+        createReport(buyerId, "TIN_DANG", ownListing, "SPAM", "Chủ tin có xung đột");
+        createReport(buyerId, "NGUOI_DUNG", modId, "SPAM", "Người bị báo cáo");
+        createReport(modId, "NGUOI_DUNG", sellerId, "SPAM", "Người báo cáo");
+        createReport(buyerId, "NGUOI_DUNG", sellerId, "SPAM", "Cùng nhóm");
+        createReport(sellerId, "NGUOI_DUNG", buyerId, "SPAM", "Nhóm chung");
+        createTx(ownListing, modId, buyerId, 20000, "CHO_XU_LY");
+        UUID listing = createListing(sellerId, "Đánh giá", "SE100", "Thiết kế", 20000, "BAN_LE");
+        createCompletedTx(listing, sellerId, modId, 20000, Instant.now());
+        db.update("""
+                INSERT INTO danh_gias(ma_giao_dich, nguoi_danh_gia_id, nguoi_bi_danh_gia_id, so_sao)
+                VALUES (?, ?, ?, 2)
+                """, transactions.getLast(), modId, sellerId);
+        UUID disputedListing = createListing(modId, "Khiếu nại", "SE100", "Thiết kế", 20000, "BAN_LE");
+        createCompletedTx(disputedListing, modId, buyerId, 20000, Instant.now());
+        db.update("""
+                WITH review AS (
+                    INSERT INTO danh_gias(ma_giao_dich, nguoi_danh_gia_id, nguoi_bi_danh_gia_id, so_sao, trang_thai)
+                    VALUES (?, ?, ?, 2, 'CHAP_NHAN') RETURNING ma_danh_gia
+                )
+                INSERT INTO khieu_nais(ma_danh_gia, nguoi_khieu_nai_id, ly_do)
+                SELECT ma_danh_gia, ?, 'Kiểm tra lại nội dung đánh giá' FROM review
+                """, transactions.getLast(), buyerId, modId, modId);
+
+        for (String token : List.of(modToken, seniorToken)) {
+            int groups = given().auth().oauth2(token).get("/api/v1/admin/reports/groups")
+                    .then().statusCode(200).extract().path("total");
+            int reviews = given().auth().oauth2(token).get("/api/v1/admin/review-moderation/queue")
+                    .then().statusCode(200).extract().path("total");
+            var counts = given().auth().oauth2(token).get("/api/v1/admin/disputes")
+                    .then().statusCode(200).extract().jsonPath();
+            int pending = counts.getInt("counts.ready") + counts.getInt("counts.waitingEvidence");
+            given().auth().oauth2(token).get("/api/v1/admin/dashboard").then().statusCode(200)
+                    .body("queues.find { it.code == 'reports' }.pending", equalTo(groups))
+                    .body("queues.find { it.code == 'disputes' }.pending", equalTo(pending))
+                    .body("queues.find { it.code == 'reviews' }.pending", equalTo(reviews));
+        }
+    }
+
+    @Test
+    void dashboardUsesQueueBusinessDaysAndHonorsTheStoredDeadlineAtTheBoundary() {
+        // Friday 00:30 in Vietnam. A calendar-day fallback would incorrectly flag it on Monday.
+        Instant friday = Instant.parse("2024-10-03T17:30:00Z");
+        Instant tuesday = Instant.parse("2024-10-07T17:30:00Z");
+        Instant wednesday = Instant.parse("2024-10-08T17:30:00Z");
+        UUID legacy = pendingDispute(friday, null);
+        UUID stored = pendingDispute(friday.plusSeconds(3600), tuesday);
+        given().auth().oauth2(modToken).queryParam("queueState", "READY")
+                .get("/api/v1/admin/disputes").then().statusCode(200)
+                .body("items.orderId", containsInRelativeOrder(stored.toString(), legacy.toString()))
+                .body("items.find { it.orderId == '%s' }.responseDeadlineAt".formatted(legacy), equalTo(wednesday.toString()));
+        long before = overdueAt(tuesday.minusMillis(1));
+        assertThat(overdueAt(tuesday)).isEqualTo(before + 1);
+        assertThat(overdueAt(wednesday.minusMillis(1))).isEqualTo(before + 1);
+        assertThat(overdueAt(wednesday)).isEqualTo(before + 2);
+    }
+
+    private UUID pendingDispute(Instant opened, Instant deadline) {
+        UUID listing = createListing(sellerId, "Hạn phản hồi", "SE100", "Thiết kế", 20000, "BAN_LE");
+        createTx(listing, sellerId, buyerId, 20000, "CHO_XU_LY");
+        UUID id = transactions.getLast();
+        db.update("UPDATE giao_dichs SET thoi_diem_chuyen_xu_ly = ?, han_phan_hoi_kdv = ? WHERE ma_giao_dich = ?",
+                Timestamp.from(opened), deadline == null ? null : Timestamp.from(deadline), id);
+        return id;
+    }
+
+    private long overdueAt(Instant instant) {
+        return new OperationsReportingService(db, Clock.fixed(instant, ZoneOffset.UTC))
+                .dashboard(modId, null).queues().stream().filter(queue -> queue.code().equals("disputes"))
+                .findFirst().orElseThrow().overdue();
+    }
+
+    @Test
+    void sqlAndQueueAgreeForEveryVietnameseWeekdayIncludingWeekendEscalations() {
+        Instant monday = Instant.parse("2024-10-06T17:30:00.123456Z");
+        for (int day = 0; day < 7; day++) {
+            Instant start = monday.plus(day, ChronoUnit.DAYS);
+            Timestamp deadline = db.queryForObject("""
+                    SELECT %s FROM (SELECT CAST(? AS timestamptz) AS thoi_diem_chuyen_xu_ly,
+                        NULL::timestamptz AS han_phan_hoi_kdv) g
+                    """.formatted(DisputeService.RESPONSE_DEADLINE_SQL), Timestamp.class, Timestamp.from(start));
+            assertThat(deadline.toInstant()).isEqualTo(
+                    DisputeService.addBusinessDays(start, DisputeService.SLA_RESPONSE_BUSINESS_DAYS));
+        }
+    }
+
+    @Test
+    void monthlyDisputesCountsCrossMonthClosuresInVietnamTime() {
+        UUID listing = createListing(sellerId, "Tranh chấp bàn giao", "SE100", "Thiết kế", 20000, "BAN_LE");
+        UUID closed = UUID.randomUUID();
+        UUID opened = UUID.randomUUID();
+        transactions.add(closed);
+        transactions.add(opened);
+        var priorMonth = Instant.parse("2024-11-30T16:30:00Z");
+        var currentMonth = Instant.parse("2024-11-30T18:00:00Z");
+        db.update("""
+                INSERT INTO giao_dichs(ma_giao_dich, ma_tin, nguoi_ban_id, nguoi_mua_id,
+                    gia_thoa_thuan, trang_thai, thoi_diem_chuyen_xu_ly, thoi_diem_huy)
+                VALUES (?, ?, ?, ?, 20000, 'HUY', ?, ?), (?, ?, ?, ?, 20000, 'CHO_XU_LY', ?, NULL)
+                """, closed, listing, sellerId, buyerId, Timestamp.from(priorMonth), Timestamp.from(currentMonth),
+                opened, listing, sellerId, buyerId, Timestamp.from(currentMonth));
+        db.update("""
+                INSERT INTO quyet_dinh_giao_dichs(ma_giao_dich, nguoi_quyet_dinh_id, ket_luan, can_cu, thoi_diem)
+                VALUES (?, ?, 'HUY', 'Căn cứ thử nghiệm báo cáo tháng', ?)
+                """, closed, modId, Timestamp.from(currentMonth));
+        String path = "/api/v1/admin/senior/statistics/monthly-disputes";
+        given().auth().oauth2(modToken).queryParam("month", "2024-12").get(path).then().statusCode(403);
+        given().auth().oauth2(seniorToken).queryParam("month", "2024-12").get(path).then().statusCode(200)
+                .body("totals.opened", equalTo(1)).body("totals.closed", equalTo(1))
+                .body("totals.cancelled", equalTo(1)).body("totals.meanHours", equalTo(1.5f))
+                .body("cases.orderId", hasItem(closed.toString())).body("cases.orderId", hasItem(opened.toString()));
+        given().auth().oauth2(seniorToken).queryParam("month", "2024-11").get(path).then().statusCode(200)
+                .body("totals.opened", equalTo(1)).body("totals.closed", equalTo(0));
+        reportP95("GET /admin/senior/statistics/monthly-disputes", () ->
+                given().auth().oauth2(seniorToken).queryParam("month", "2024-12").get(path));
     }
 
     /** UC-29: giao dich tranh chap luu o trang thai CHO_XU_LY (schema khong co gia tri 'TRANH_CHAP'). */

@@ -795,8 +795,8 @@ export default function DisputeDetailPage() {
       </header>
 
       <p className="dispute-no-rep-note">
-        <strong>Nguyên tắc UC-29:</strong> Quyết định trong UC-29 không làm thay đổi điểm uy tín của hai bên. Hành vi
-        vi phạm phát hiện trong quá trình xem xét được xử lý riêng qua quy trình báo cáo vi phạm (UC-35/UC-36/UC-37).
+        <strong>Nguyên tắc xử lý:</strong> Quyết định giải quyết tranh chấp không làm thay đổi điểm uy tín của hai bên. Hành vi
+        vi phạm phát hiện trong quá trình xem xét được xử lý riêng qua quy trình báo cáo vi phạm.
       </p>
 
       {stale && (
@@ -831,7 +831,7 @@ export default function DisputeDetailPage() {
           <p style={{ margin: 0 }}>
             <strong>Không tải được ảnh bằng chứng ({failedMediaCount}/{mediaDescriptors.length} ảnh).</strong>{' '}
             {detail.decidable
-              ? 'Theo ngoại lệ UC-29 §3.3, hệ thống chưa cho phép ra quyết định hoàn tất hoặc hủy giao dịch cho đến khi toàn bộ ảnh bàn giao và ảnh bằng chứng được tải đầy đủ.'
+              ? 'Hệ thống chưa cho phép ra quyết định hoàn tất hoặc hủy giao dịch cho đến khi toàn bộ ảnh bàn giao và ảnh bằng chứng được tải đầy đủ.'
               : 'Vui lòng thử tải lại để xem đầy đủ ảnh bàn giao và ảnh bằng chứng trong hồ sơ lưu trữ.'}
           </p>
           <div className="dispute-media-alert-actions">
@@ -1260,7 +1260,7 @@ export default function DisputeDetailPage() {
                 {!allMediaLoaded && (
                   <p className="notice notice-error" data-testid="decision-disabled-hint">
                     {failedMediaCount > 0
-                      ? 'Nút "Xác nhận hoàn tất" và "Hủy giao dịch" đang bị vô hiệu hóa vì chưa tải được đầy đủ ảnh bàn giao/bằng chứng (UC-29 §3.3). Hãy tải lại ảnh bằng chứng trước khi quyết định.'
+                      ? 'Nút "Xác nhận hoàn tất" và "Hủy giao dịch" đang bị vô hiệu hóa vì chưa tải được đầy đủ ảnh bàn giao/bằng chứng. Hãy tải lại ảnh bằng chứng trước khi quyết định.'
                       : 'Đang tải đầy đủ ảnh bàn giao và bằng chứng trước khi mở khóa thao tác quyết định…'}
                   </p>
                 )}
@@ -1395,7 +1395,7 @@ export default function DisputeDetailPage() {
             <section className="disputes-card" aria-label="Tạo yêu cầu bổ sung bằng chứng">
               <div>
                 <p className="eyebrow" style={{ marginBottom: 6 }}>
-                  LUỒNG THAY THẾ · UC-29 ALT 2
+                  LUỒNG THAY THẾ · BỔ SUNG BẰNG CHỨNG
                 </p>
                 <h2>Yêu cầu bổ sung bằng chứng</h2>
               </div>

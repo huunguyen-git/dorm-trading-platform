@@ -106,6 +106,7 @@ export type TopSubjectsResponse = {
   period: SemesterOption;
   items: TopSubjectStat[];
   searchTrackingActive: boolean;
+  searchTrackingSince?: string | null;
 };
 
 export type LowReputationUser = {

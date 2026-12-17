@@ -1,5 +1,5 @@
 # ==============================================================================
-# Multi-stage Dockerfile for Dorm Trading Platform Backend (Spring Boot 3.5 / JDK 21)
+# Multi-stage Dockerfile for UniPass Backend (Spring Boot 3.5 / JDK 21)
 # ==============================================================================
 FROM eclipse-temurin:21-jdk-alpine AS build
 

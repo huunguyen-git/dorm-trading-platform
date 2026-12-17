@@ -135,7 +135,7 @@ export function DeleteReviewSheet({
         if (!isBusy) onClose();
       }}
       title="Xác nhận xóa đánh giá"
-      subtitle="Hành động này sẽ gỡ đánh giá hiện tại khỏi giao dịch."
+      subtitle="Đánh giá hiện tại sẽ bị gỡ khỏi giao dịch."
       testID="delete-review-sheet"
       footerSlot={
         <View style={styles.footerRow}>
@@ -202,7 +202,7 @@ export function DeleteReviewSheet({
         </View>
 
         <View style={styles.consequencesBox} testID="delete-review-consequences">
-          <Text style={styles.consequencesHeading}>Hệ quả khi xóa đánh giá (UC-32)</Text>
+          <Text style={styles.consequencesHeading}>Lưu ý khi xóa đánh giá</Text>
 
           <View style={styles.bulletRow}>
             <Icon name="eye-off" size={15} color={semantic.color.danger} />

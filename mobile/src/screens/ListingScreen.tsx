@@ -26,7 +26,8 @@ import {
 import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource } from '../api/client';
+import { MediaImage } from '../components/MediaImage';
+import { GoogleMapCard } from '../components/GoogleMapCard';
 import { resolveUserRestriction, useSession } from '../auth/session';
 import { useChat } from '../chat/store';
 import type { InventoryItemStatus } from '../inventory/types';
@@ -61,7 +62,7 @@ const PHOTO_HEIGHT = 344;
 const HIGH_TRUST_THRESHOLD = 120;
 
 function formatListingExpiryChip(status: string, expiresAt?: string | null): string {
-  if (status === 'NHAP') return 'Chưa công khai';
+  if (status === 'NHAP') return 'Chưa đăng';
   if (status === 'DA_RUT') return 'Đã rút tin';
   if (status === 'HET_HAN') return 'Đã hết hạn';
   if (status === 'KET_THUC') return 'Đã kết thúc';
@@ -114,9 +115,12 @@ export default function ListingScreen() {
     detailError,
     detailNotFound,
     categories,
+    locations,
     loadDetail,
     clearDetail,
   } = useDiscovery();
+
+  const safeLocations = useMemo(() => (Array.isArray(locations) ? locations : []), [locations]);
 
   const previewSummary = useMemo<ListingSummary | null>(() => {
     if (!params?.listing) return null;
@@ -322,6 +326,10 @@ export default function ListingScreen() {
   const hasTextbookInfo = Boolean(display.courseCode || display.courseName || display.author);
   const postedDate = formatShortDate(display.publishedAt ?? display.createdAt);
   const locationZoneName = display.locationName ?? display.locationCode ?? 'ĐHQG-HCM';
+  const matchedLocationZone =
+    safeLocations.find((z) => z.code === display.locationCode) ?? null;
+  const resolvedLatitude = display.latitude ?? matchedLocationZone?.latitude ?? null;
+  const resolvedLongitude = display.longitude ?? matchedLocationZone?.longitude ?? null;
   const actualItemCount = detail ? detail.items.length : display.itemCount;
   const comboItemCount = actualItemCount > 0 ? actualItemCount : 2;
   const showUrgentStatusBadge = display.status !== 'CONG_KHAI';
@@ -339,13 +347,32 @@ export default function ListingScreen() {
       ((display.status === 'CONG_KHAI' && display.renewalReminderDue) ||
         display.status === 'HET_HAN'),
   );
+  const viewerAgreedPriceVnd =
+    !isOwner &&
+    !isFree &&
+    typeof detail?.viewer.agreedPriceVnd === 'number' &&
+    detail.viewer.agreedPriceVnd > 0 &&
+    detail.viewer.agreedPriceVnd <= display.priceVnd
+      ? detail.viewer.agreedPriceVnd
+      : null;
+  const viewerConversationId = !isOwner ? (detail?.viewer.conversationId ?? null) : null;
+  const viewerPendingOrderId = !isOwner ? (detail?.viewer.pendingOrderId ?? null) : null;
+  const negotiatedSavings =
+    viewerAgreedPriceVnd !== null && viewerAgreedPriceVnd < display.priceVnd
+      ? display.priceVnd - viewerAgreedPriceVnd
+      : 0;
+
   const reserveBlockedByListing = isReserved || display.hasUnavailableItems;
   const reserveDisabledForMember =
     isAuthenticated &&
     (!isActiveMember ||
       reserveBlockedByListing ||
       (detail ? !detail.viewer.canReserve : display.status !== 'CONG_KHAI'));
-  const reserveDisabled = isAuthenticated ? reserveDisabledForMember : reserveBlockedByListing;
+  const reserveDisabled = viewerPendingOrderId
+    ? !isActiveMember
+    : isAuthenticated
+      ? reserveDisabledForMember
+      : reserveBlockedByListing;
 
   const offerDisabledForMember =
     isAuthenticated &&
@@ -524,9 +551,14 @@ export default function ListingScreen() {
       navigation.navigate('Login');
       return;
     }
+    if (viewerPendingOrderId) {
+      navigation.navigate('OrderDetail', { id: viewerPendingOrderId });
+      return;
+    }
     navigation.navigate('ReservationRequest', {
       listingId: display.id,
       listing: display,
+      ...(viewerAgreedPriceVnd !== null ? { agreedPriceVnd: viewerAgreedPriceVnd } : {}),
     });
   };
 
@@ -798,9 +830,10 @@ export default function ListingScreen() {
                         accessibilityLabel={`Xem ảnh lớn ${index + 1}/${images.length}`}
                         onPress={openLightbox}
                       >
-                        <Image
+                        <MediaImage
                           testID={index === activePhotoIndex ? 'gallery-main-image' : undefined}
-                          source={buildMediaImageSource(uri, mediaAuthToken)}
+                          uri={uri}
+                          authToken={mediaAuthToken}
                           style={{ width: stageWidth, height: PHOTO_HEIGHT }}
                           resizeMode="cover"
                           accessibilityLabel={`${display.title} - ảnh ${index + 1}`}
@@ -815,9 +848,10 @@ export default function ListingScreen() {
                     accessibilityLabel="Xem ảnh phóng to"
                     onPress={openLightbox}
                   >
-                    <Image
+                    <MediaImage
                       testID="gallery-main-image"
-                      source={buildMediaImageSource(images[0], mediaAuthToken)}
+                      uri={images[0]}
+                      authToken={mediaAuthToken}
                       style={styles.singlePhoto}
                       resizeMode="cover"
                       accessibilityLabel={`${display.title} - ảnh 1`}
@@ -910,7 +944,7 @@ export default function ListingScreen() {
                           active ? styles.thumbWrapActive : styles.thumbWrapInactive,
                         ]}
                       >
-                        <Image source={buildMediaImageSource(uri, mediaAuthToken)} style={styles.thumbImage} resizeMode="cover" />
+                        <MediaImage uri={uri} authToken={mediaAuthToken} style={styles.thumbImage} resizeMode="cover" />
                       </Pressable>
                     );
                   })}
@@ -1030,6 +1064,68 @@ export default function ListingScreen() {
               </Text>
             </View>
           </View>
+
+          {viewerAgreedPriceVnd !== null && !isReserved ? (
+            <View style={styles.agreedDealCard} testID="listing-agreed-price-banner">
+              <View style={styles.agreedDealHeader}>
+                <View style={styles.agreedDealTitleRow}>
+                  <Icon name="check-circle" size={16} color={semantic.color.success} />
+                  <Text style={styles.agreedDealTitle}>Giá bạn đã chốt qua chat</Text>
+                </View>
+                {negotiatedSavings > 0 ? (
+                  <View style={styles.agreedDealSavingsPill}>
+                    <Text style={styles.agreedDealSavingsText}>
+                      Tiết kiệm {formatVnd(negotiatedSavings)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              <View style={styles.agreedDealPriceRow}>
+                <Text style={styles.agreedDealPrice} testID="listing-agreed-price-value">
+                  {formatVnd(viewerAgreedPriceVnd)}
+                </Text>
+                {negotiatedSavings > 0 ? (
+                  <Text style={styles.agreedDealListedPrice}>{formatVnd(display.priceVnd)}</Text>
+                ) : null}
+              </View>
+              <View style={styles.agreedDealFooter}>
+                <Text style={styles.agreedDealCaption}>
+                  Giá thỏa thuận này sẽ tự động áp dụng khi bạn gửi yêu cầu giữ chỗ.
+                </Text>
+                {viewerConversationId ? (
+                  <Pressable
+                    testID="listing-agreed-open-chat"
+                    accessibilityRole="button"
+                    accessibilityLabel="Mở hội thoại"
+                    onPress={() =>
+                      navigation.navigate('Chat', { conversationId: viewerConversationId })
+                    }
+                    style={({ pressed }) => [
+                      styles.agreedDealChatLink,
+                      pressed && styles.pressedControl,
+                    ]}
+                  >
+                    <Text style={styles.agreedDealChatLinkText}>Mở hội thoại</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+
+          {viewerPendingOrderId && !isReserved ? (
+            <InlineBanner
+              testID="listing-pending-order-banner"
+              tone="warning"
+              title="Bạn đã gửi yêu cầu giữ chỗ cho tin này"
+              message="Yêu cầu đang chờ người bán phản hồi. Bạn có thể mở để theo dõi hoặc hủy yêu cầu."
+              actionLabel="Xem yêu cầu"
+              actionTestID="listing-view-pending-order-btn"
+              onActionPress={() =>
+                navigation.navigate('OrderDetail', { id: viewerPendingOrderId })
+              }
+              style={styles.statusBannerSpacing}
+            />
+          ) : null}
 
           {isReserved && !isOwner ? (
             <InlineBanner
@@ -1262,8 +1358,9 @@ export default function ListingScreen() {
                     {index > 0 ? <HairlineDivider insetLeft={64} /> : null}
                     <View style={styles.componentItemRow} testID={`component-item-${item.id}`}>
                       {item.images[0] ? (
-                        <Image
-                          source={buildMediaImageSource(item.images[0], mediaAuthToken)}
+                        <MediaImage
+                          uri={item.images[0]}
+                          authToken={mediaAuthToken}
                           style={styles.componentThumb}
                           resizeMode="cover"
                         />
@@ -1315,6 +1412,17 @@ export default function ListingScreen() {
               ) : null}
             </View>
           </View>
+
+          {resolvedLatitude !== null && resolvedLongitude !== null ? (
+            <GoogleMapCard
+              mode="detail"
+              testID="listing-detail-google-map"
+              latitude={resolvedLatitude}
+              longitude={resolvedLongitude}
+              markerLabel={display.locationText ? `${locationZoneName} · ${display.locationText}` : locationZoneName}
+              height={176}
+            />
+          ) : null}
 
           <View style={styles.handoffTipRow}>
             <Icon name="shield" size={15} color={semantic.color.freeFg} />
@@ -1490,7 +1598,13 @@ export default function ListingScreen() {
               disabled={reserveDisabled}
               onPress={handleReservePress}
               accessibilityRole="button"
-              accessibilityLabel="Yêu cầu giữ chỗ"
+              accessibilityLabel={
+                viewerPendingOrderId
+                  ? 'Xem yêu cầu giữ chỗ'
+                  : viewerAgreedPriceVnd !== null
+                    ? `Giữ chỗ với giá ${formatVnd(viewerAgreedPriceVnd)}`
+                    : 'Yêu cầu giữ chỗ'
+              }
               accessibilityState={{ disabled: reserveDisabled }}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -1500,7 +1614,11 @@ export default function ListingScreen() {
               ]}
             >
               <Text style={styles.primaryBtnText} numberOfLines={1}>
-                Yêu cầu giữ chỗ
+                {viewerPendingOrderId
+                  ? 'Xem yêu cầu giữ chỗ'
+                  : viewerAgreedPriceVnd !== null
+                    ? `Giữ chỗ · ${formatVnd(viewerAgreedPriceVnd)}`
+                    : 'Yêu cầu giữ chỗ'}
               </Text>
             </Pressable>
           </View>
@@ -1551,8 +1669,9 @@ export default function ListingScreen() {
               >
                 {images.map((uri, index) => (
                   <View key={`lb-${uri}-${index}`} style={[styles.lightboxSlide, { width: stageWidth }]}>
-                    <Image
-                      source={buildMediaImageSource(uri, mediaAuthToken)}
+                    <MediaImage
+                      uri={uri}
+                      authToken={mediaAuthToken}
                       style={{ width: stageWidth, height: stageWidth * 1.05 }}
                       resizeMode="contain"
                       accessibilityLabel={`${display.title} - ảnh phóng to ${index + 1}`}
@@ -1616,7 +1735,7 @@ export default function ListingScreen() {
                           active && styles.lightboxThumbWrapActive,
                         ]}
                       >
-                        <Image source={buildMediaImageSource(uri, mediaAuthToken)} style={styles.lightboxThumbImg} resizeMode="cover" />
+                        <MediaImage uri={uri} authToken={mediaAuthToken} style={styles.lightboxThumbImg} resizeMode="cover" />
                       </Pressable>
                     );
                   })}
@@ -2057,6 +2176,85 @@ const styles = StyleSheet.create({
   },
   statusBannerSpacing: {
     marginTop: primitive.space[1],
+  },
+  agreedDealCard: {
+    marginTop: primitive.space[1],
+    padding: primitive.space[3],
+    borderRadius: primitive.radius.lg,
+    backgroundColor: semantic.color.successSoft,
+    borderWidth: 1,
+    borderColor: semantic.color.success,
+    gap: primitive.space[1.5],
+  },
+  agreedDealHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: primitive.space[1.5],
+  },
+  agreedDealTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[1.5],
+  },
+  agreedDealTitle: {
+    ...semantic.type.label,
+    color: semantic.color.success,
+  },
+  agreedDealSavingsPill: {
+    paddingHorizontal: primitive.space[2],
+    paddingVertical: 2,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  agreedDealSavingsText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.bold,
+    color: semantic.color.success,
+    fontVariant: ['tabular-nums'],
+  },
+  agreedDealPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: primitive.space[2],
+  },
+  agreedDealPrice: {
+    fontSize: primitive.fontSize.xl,
+    lineHeight: primitive.lineHeight.xl,
+    fontWeight: primitive.fontWeight.bold,
+    color: semantic.color.success,
+    fontVariant: ['tabular-nums'],
+  },
+  agreedDealListedPrice: {
+    ...semantic.type.caption,
+    textDecorationLine: 'line-through',
+    fontVariant: ['tabular-nums'],
+  },
+  agreedDealFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
+  },
+  agreedDealCaption: {
+    ...semantic.type.micro,
+    color: semantic.color.textPrimary,
+    flex: 1,
+    lineHeight: 17,
+  },
+  agreedDealChatLink: {
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: primitive.space[1],
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+    borderWidth: 1,
+    borderColor: semantic.color.success,
+  },
+  agreedDealChatLinkText: {
+    ...semantic.type.micro,
+    color: semantic.color.success,
+    fontWeight: primitive.fontWeight.semibold,
   },
   detailBlock: {
     gap: primitive.space[1],

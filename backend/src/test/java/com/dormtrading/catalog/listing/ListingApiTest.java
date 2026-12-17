@@ -27,7 +27,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Component;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -37,11 +37,9 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
-@Import(ListingApiTest.PendingRequestEventCapture.class)
+@Import({ListingApiTest.PendingRequestEventCapture.class, ListingApiTest.OtpMailbox.class})
 class ListingApiTest extends BaseIntegrationTest {
 
     @Component
@@ -76,14 +74,28 @@ class ListingApiTest extends BaseIntegrationTest {
     @Autowired
     private PendingRequestEventCapture eventCapture;
 
-    @MockitoBean
-    private JavaMailSender mail;
+    static class OtpMailbox extends JavaMailSenderImpl {
+        private static final Pattern OTP = Pattern.compile("[0-9]{6}");
+        private final ConcurrentMap<String, String> codes = new ConcurrentHashMap<>();
+
+        @Override
+        public void send(SimpleMailMessage... messages) {
+            for (var message : messages) {
+                var matcher = OTP.matcher(Objects.requireNonNull(message.getText()));
+                if (matcher.find()) {
+                    codes.put(Objects.requireNonNull(message.getTo())[0], matcher.group());
+                }
+            }
+        }
+    }
+
+    @Autowired
+    private OtpMailbox mail;
 
     @MockitoBean
     private Clock clock;
 
     private final AtomicReference<Instant> currentTime = new AtomicReference<>();
-    private final ConcurrentMap<String, String> otpCodes = new ConcurrentHashMap<>();
 
     private record TestUser(UUID id, String email, String studentId, String token) {
     }
@@ -93,14 +105,7 @@ class ListingApiTest extends BaseIntegrationTest {
         eventCapture.clear();
         currentTime.set(Instant.now().truncatedTo(ChronoUnit.MILLIS));
         when(clock.instant()).thenAnswer(inv -> currentTime.get());
-        doAnswer(invocation -> {
-            SimpleMailMessage msg = invocation.getArgument(0);
-            var matcher = Pattern.compile("[0-9]{6}").matcher(Objects.requireNonNull(msg.getText()));
-            if (matcher.find()) {
-                otpCodes.put(Objects.requireNonNull(msg.getTo())[0], matcher.group());
-            }
-            return null;
-        }).when(mail).send(any(SimpleMailMessage.class));
+        mail.codes.clear();
     }
 
     private TestUser createUser(String displayName, boolean activate, int score) {
@@ -112,7 +117,8 @@ class ListingApiTest extends BaseIntegrationTest {
         auth.register(displayName, studentId, email, PASSWORD, ip);
         if (activate) {
             delivery.deliver();
-            String code = otpCodes.get(email);
+            String code = mail.codes.remove(email);
+            assertThat(code).as("Registration OTP delivered to the test mailbox").isNotNull();
             var challenge = db.queryForMap(
                     "SELECT id FROM auth_challenge WHERE email = ? AND purpose = 'REGISTER' AND NOT used ORDER BY created_at DESC LIMIT 1",
                     email

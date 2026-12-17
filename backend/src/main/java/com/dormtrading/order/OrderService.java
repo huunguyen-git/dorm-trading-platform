@@ -204,15 +204,44 @@ public class OrderService {
             throw new AuthFailure(409, "LISTING_ALREADY_RESERVED", "Tin đăng này hiện đang có giữ chỗ hiệu lực.");
         }
 
-        int agreedPrice = req.agreedPriceVnd() != null ? req.agreedPriceVnd() : listing.priceVnd();
-        if (agreedPrice < 0) {
-            throw new AuthFailure(400, "INVALID_INPUT", "Giá thỏa thuận không được âm.");
-        }
-        if (listing.priceVnd() == 0 && agreedPrice != 0) {
-            throw new AuthFailure(400, "INVALID_INPUT", "Tin cho tặng miễn phí chỉ áp dụng mức giá 0đ.");
-        }
-        if (listing.priceVnd() > 0 && agreedPrice == 0) {
-            throw new AuthFailure(400, "INVALID_INPUT", "Tin đăng có phí không thể đặt giá thỏa thuận bằng 0đ.");
+        int agreedPrice;
+        if (listing.priceVnd() == 0) {
+            int requestedPrice = req.agreedPriceVnd() != null ? req.agreedPriceVnd() : 0;
+            if (requestedPrice < 0) {
+                throw new AuthFailure(400, "INVALID_INPUT", "Giá thỏa thuận không được âm.");
+            }
+            if (requestedPrice != 0) {
+                throw new AuthFailure(400, "INVALID_INPUT", "Tin cho tặng miễn phí chỉ áp dụng mức giá 0đ.");
+            }
+            agreedPrice = 0;
+        } else {
+            if (req.agreedPriceVnd() != null) {
+                if (req.agreedPriceVnd() < 0) {
+                    throw new AuthFailure(400, "INVALID_INPUT", "Giá thỏa thuận không được âm.");
+                }
+                if (req.agreedPriceVnd() == 0) {
+                    throw new AuthFailure(400, "INVALID_INPUT", "Tin đăng có phí không thể đặt giá thỏa thuận bằng 0đ.");
+                }
+            }
+            Integer convAgreedPrice = findEffectiveConversationAgreedPrice(
+                    listing.id(), buyerId, listing.sellerId(), listing.priceVnd());
+            if (convAgreedPrice != null) {
+                if (req.agreedPriceVnd() == null
+                        || req.agreedPriceVnd().equals(listing.priceVnd())
+                        || req.agreedPriceVnd().equals(convAgreedPrice)) {
+                    agreedPrice = convAgreedPrice;
+                } else {
+                    throw new AuthFailure(
+                            409,
+                            "AGREED_PRICE_MISMATCH",
+                            "Mức giá gửi lên không khớp với giá đã thỏa thuận trong hội thoại ("
+                                    + formatVndForMessage(convAgreedPrice)
+                                    + "). Vui lòng tải lại trang và thử lại."
+                    );
+                }
+            } else {
+                agreedPrice = req.agreedPriceVnd() != null ? req.agreedPriceVnd() : listing.priceVnd();
+            }
         }
 
         List<UUID> itemIds = findListingItemIdsSorted(listing.id());
@@ -270,11 +299,14 @@ public class OrderService {
         replaceOrderItems(orderId, itemIds, false);
 
         String buyerName = loadDisplayName(buyerId);
+        String notificationBody = (listing.priceVnd() > 0 && agreedPrice != listing.priceVnd())
+                ? buyerName + " muốn giữ chỗ \"" + listing.title() + "\" với giá " + formatVndForMessage(agreedPrice) + ". Vào xem và duyệt nhé!"
+                : buyerName + " muốn giữ chỗ \"" + listing.title() + "\". Vào xem và duyệt nhé!";
         notificationService.notifyUser(
                 listing.sellerId(),
                 OrderDtos.NotificationType.RESERVATION_REQUESTED,
-                "Có yêu cầu giữ chỗ mới",
-                buyerName + " vừa gửi yêu cầu giữ chỗ cho tin \"" + listing.title() + "\".",
+                "Bạn có yêu cầu giữ chỗ mới",
+                notificationBody,
                 listing.id(),
                 orderId
         );
@@ -440,11 +472,33 @@ public class OrderService {
         notificationService.notifyUser(
                 order.buyerId(),
                 OrderDtos.NotificationType.RESERVATION_ACCEPTED,
-                "Yêu cầu giữ chỗ đã được chấp nhận",
-                "Người bán đã chấp nhận giữ chỗ cho tin \"" + listing.title() + "\". Hai bên có thể thống nhất thời gian và địa điểm giao nhận.",
+                "Đã chốt giữ chỗ cho bạn!",
+                "Người bán đã đồng ý giữ chỗ \"" + listing.title() + "\". Hãy hẹn thời gian và địa điểm nhận đồ nhé.",
                 listing.id(),
                 orderId
         );
+
+        List<Map<String, Object>> competingBuyers = db.queryForList(
+                """
+                SELECT ma_giao_dich, nguoi_mua_id
+                FROM giao_dichs
+                WHERE ma_tin = ? AND ma_giao_dich <> ? AND trang_thai = 'YEU_CAU'
+                """,
+                listing.id(),
+                orderId
+        );
+        for (Map<String, Object> competing : competingBuyers) {
+            UUID competingOrderId = (UUID) competing.get("ma_giao_dich");
+            UUID competingBuyerId = (UUID) competing.get("nguoi_mua_id");
+            notificationService.notifyUser(
+                    competingBuyerId,
+                    OrderDtos.NotificationType.RESERVATION_COMPETING_TAKEN,
+                    "Món đồ đã có người giữ chỗ",
+                    "\"" + listing.title() + "\" vừa được người bán giữ chỗ cho người khác. Bạn có thể xem thêm các món tương tự nhé.",
+                    listing.id(),
+                    competingOrderId
+            );
+        }
 
         return loadOrderDetail(sellerId, orderId);
     }
@@ -497,8 +551,8 @@ public class OrderService {
         notificationService.notifyUser(
                 order.buyerId(),
                 OrderDtos.NotificationType.RESERVATION_REJECTED,
-                "Yêu cầu giữ chỗ không được chấp nhận",
-                "Người bán đã từ chối yêu cầu giữ chỗ cho tin \"" + listing.title() + "\"."
+                "Yêu cầu giữ chỗ bị từ chối",
+                "Người bán chưa thể giữ chỗ \"" + listing.title() + "\" cho bạn."
                         + (reason != null ? " Lý do: " + reason : ""),
                 listing.id(),
                 orderId
@@ -547,12 +601,12 @@ public class OrderService {
             throw new AuthFailure(409, "ORDER_ALREADY_COMPLETED", "Giao dịch đã hoàn tất, không thể hủy giữ chỗ.");
         }
 
-        // UC-24 A2 / E4: Post-delivery reported in UC-27 -> must use UC-28 flow!
+        // Post-delivery reported -> must use post-delivery cancellation flow
         if (POST_DELIVERY_PENDING_STATUSES.contains(order.status()) || order.reportedDeliveredAt() != null) {
             throw new AuthFailure(
                     409,
                     "POST_DELIVERY_CANCELLATION_REQUIRED",
-                    "Người bán đã báo đã giao kèm bằng chứng (UC-27). Không thể tự hủy giữ chỗ; vui lòng dùng luồng yêu cầu hủy sau báo giao (UC-28)."
+                    "Người bán đã báo đã giao hàng. Vui lòng dùng tính năng gửi yêu cầu hủy giao dịch."
             );
         }
 
@@ -587,8 +641,8 @@ public class OrderService {
                     recipientId,
                     OrderDtos.NotificationType.RESERVATION_CANCELLED,
                     isBuyer ? "Người mua đã rút yêu cầu giữ chỗ" : "Yêu cầu giữ chỗ đã bị hủy",
-                    (isBuyer ? "Người mua đã rút yêu cầu" : "Người bán đã hủy yêu cầu")
-                            + " đối với tin \"" + listing.title() + "\".",
+                    (isBuyer ? "Người mua đã rút yêu cầu giữ chỗ " : "Người bán đã hủy yêu cầu giữ chỗ ")
+                            + "\"" + listing.title() + "\".",
                     listing.id(),
                     orderId
             );
@@ -683,7 +737,7 @@ public class OrderService {
                 counterpartyId,
                 OrderDtos.NotificationType.RESERVATION_CANCELLED,
                 "Giữ chỗ đã bị hủy",
-                actorLabel + " đã hủy giữ chỗ cho tin \"" + listing.title() + "\"."
+                actorLabel + " đã hủy giữ chỗ \"" + listing.title() + "\"."
                         + (reason != null ? " Lý do: " + reason : ""),
                 listing.id(),
                 orderId
@@ -772,8 +826,8 @@ public class OrderService {
         notificationService.notifyUser(
                 counterpartyId,
                 OrderDtos.NotificationType.SCHEDULE_PROPOSED,
-                order.scheduleConfirmed() ? "Có đề xuất đổi lịch giao nhận" : "Có đề xuất lịch giao nhận mới",
-                proposerRole + " đề xuất giao nhận tại " + location + ". Vui lòng xem và xác nhận.",
+                order.scheduleConfirmed() ? "Đề xuất đổi lịch hẹn mới" : "Có lịch hẹn giao hàng mới",
+                proposerRole + " hẹn gặp tại " + location + ". Mở đơn để xác nhận nhé!",
                 order.listingId(),
                 orderId
         );
@@ -868,8 +922,8 @@ public class OrderService {
         notificationService.notifyUser(
                 proposal.proposedById(),
                 OrderDtos.NotificationType.SCHEDULE_CONFIRMED,
-                "Lịch hẹn giao nhận đã được thống nhất",
-                "Đối tác đã xác nhận lịch giao nhận tại " + proposal.proposedLocation() + ".",
+                "Đã chốt lịch hẹn giao hàng",
+                "Hai bên đã thống nhất gặp nhau tại " + proposal.proposedLocation() + ".",
                 order.listingId(),
                 orderId
         );
@@ -934,8 +988,8 @@ public class OrderService {
         notificationService.notifyUser(
                 proposal.proposedById(),
                 OrderDtos.NotificationType.SCHEDULE_REJECTED,
-                "Đề xuất lịch hẹn chưa được đồng ý",
-                "Đối tác chưa đồng ý với đề xuất lịch hẹn tại " + proposal.proposedLocation() + ". Hai bên có thể đề xuất thời gian/địa điểm khác.",
+                "Cần chọn lại lịch hẹn",
+                "Bên còn lại chưa phù hợp với lịch hẹn tại " + proposal.proposedLocation() + ". Hãy đề xuất giờ hoặc địa điểm khác nhé.",
                 order.listingId(),
                 orderId
         );
@@ -1006,8 +1060,8 @@ public class OrderService {
         notificationService.notifyUser(
                 order.buyerId(),
                 OrderDtos.NotificationType.DELIVERY_STARTED,
-                "Người bán đã bắt đầu giao hàng",
-                "Người bán vừa thông báo bắt đầu giao hàng cho tin \"" + listing.title() + "\" theo lịch hẹn tại " + order.meetingLocation() + ".",
+                "Người bán đang giao hàng",
+                "Người bán đang mang \"" + listing.title() + "\" đến điểm hẹn tại " + order.meetingLocation() + ".",
                 listing.id(),
                 orderId
         );
@@ -2026,6 +2080,36 @@ public class OrderService {
                 listingId
         );
         return unavailable == null || unavailable == 0;
+    }
+
+    private Integer findEffectiveConversationAgreedPrice(UUID listingId, UUID buyerId, UUID sellerId, int listingPriceVnd) {
+        if (listingPriceVnd <= 0) {
+            return null;
+        }
+        List<Integer> prices = db.query(
+                """
+                SELECT gia_thoa_thuan
+                FROM hoi_thoais
+                WHERE ma_tin = ? AND nguoi_mua_id = ? AND nguoi_ban_id = ?
+                LIMIT 1
+                """,
+                (rs, rowNum) -> (Integer) rs.getObject("gia_thoa_thuan"),
+                listingId,
+                buyerId,
+                sellerId
+        );
+        if (prices.isEmpty()) {
+            return null;
+        }
+        Integer raw = prices.getFirst();
+        if (raw == null || raw <= 0 || raw > listingPriceVnd) {
+            return null;
+        }
+        return raw;
+    }
+
+    private static String formatVndForMessage(int amount) {
+        return String.format(Locale.ROOT, "%,d", amount).replace(',', '.') + "đ";
     }
 
     private String loadDisplayName(UUID userId) {

@@ -46,11 +46,18 @@ public final class OrderDtos {
         RESERVATION_ACCEPTED,
         RESERVATION_REJECTED,
         RESERVATION_CANCELLED,
+        RESERVATION_COMPETING_TAKEN,
         LISTING_UPDATED_WITH_PENDING_REQUEST,
         SCHEDULE_PROPOSED,
         SCHEDULE_CONFIRMED,
         SCHEDULE_REJECTED,
         DELIVERY_STARTED,
+        DELIVERY_REPORTED,
+        ORDER_COMPLETED,
+        OTP_REISSUED,
+        CANCEL_REQUESTED,
+        CANCEL_AGREED,
+        CANCEL_REJECTED,
         ORDER_ESCALATED_OVERDUE_24H,
         DISPUTE_EVIDENCE_REQUESTED,
         DISPUTE_EVIDENCE_SUBMITTED,
@@ -274,6 +281,21 @@ public final class OrderDtos {
             int size,
             long totalElements,
             int totalPages
+    ) {
+    }
+
+    public record RegisterPushTokenRequest(
+            String token,
+            String platform
+    ) {
+    }
+
+    public record BadgeSummaryDto(
+            long unreadNotifications,
+            long unreadMessages,
+            long pendingOrdersCount,
+            long pendingTransactionsCount,
+            long pendingSellerRequestsCount
     ) {
     }
 }

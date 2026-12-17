@@ -383,7 +383,7 @@ describe('UC-27 Seller Handover Flow (photo validation, camera/library upload, 0
         attemptsUsed: 0,
         maxAttempts: 5,
         remainingAttempts: 5,
-        inAppCode: null,
+        inAppCode: '482915',
       },
       actions: {
         canReportDelivered: false,
@@ -427,7 +427,9 @@ describe('UC-27 Seller Handover Flow (photo validation, camera/library upload, 0
 
     expect(await screen.findByTestId('seller-waiting-telemetry')).toBeTruthy();
     expect(screen.getByTestId('seller-24h-escalation-notice')).toBeTruthy();
-    // Seller MUST NEVER see Buyer's private OTP box or verify input
+    // Seller sees the 6-digit handover code to share with the buyer, never buyer OTP input
+    expect(screen.getByTestId('seller-inapp-otp-card')).toBeTruthy();
+    expect(screen.getByTestId('seller-inapp-otp-code').props.children).toBe('482 · 915');
     expect(screen.queryByTestId('buyer-inapp-otp-card')).toBeNull();
     expect(screen.queryByTestId('handover-otp-input')).toBeNull();
     expect(mockedApi).toHaveBeenCalledWith(
@@ -476,7 +478,7 @@ describe('UC-27 Buyer Proof Inspection & 6-Digit OTP Completion (E3, E4, E5, NFR
         attemptsUsed: 0,
         maxAttempts: 5,
         remainingAttempts: 5,
-        inAppCode: null,
+        inAppCode: '482915',
       },
       actions: {
         canReportDelivered: false,
@@ -532,13 +534,11 @@ describe('UC-27 Buyer Proof Inspection & 6-Digit OTP Completion (E3, E4, E5, NFR
     expect(screen.getByText('2x')).toBeTruthy();
     fireEvent.press(screen.getByTestId('proof-lightbox-close'));
 
-    // Compact 1-row inline code strip: visible, selectable, eye toggle, no bloated copy button
-    const codeNode = screen.getByTestId('buyer-inapp-otp-code');
-    expect(codeNode.props.children).toBe('482 · 915');
-    expect(codeNode.props.selectable).toBe(true);
+    // Buyer MUST NEVER see the OTP code card or quick autofill button — buyer enters code shared by seller
+    expect(screen.queryByTestId('buyer-inapp-otp-card')).toBeNull();
+    expect(screen.queryByTestId('buyer-inapp-otp-code')).toBeNull();
+    expect(screen.queryByTestId('autofill-inapp-otp-btn')).toBeNull();
     expect(screen.queryByTestId('copy-inapp-otp-btn')).toBeNull();
-    fireEvent.press(screen.getByTestId('toggle-inapp-otp-visibility'));
-    expect(screen.getByTestId('buyer-inapp-otp-code').props.children).toBe('••• · •••');
 
     // E3: Paste wrong 6-digit code -> updates remaining attempts to 4/5
     fireEvent.changeText(screen.getByTestId('handover-otp-input'), '111111');
@@ -552,11 +552,12 @@ describe('UC-27 Buyer Proof Inspection & 6-Digit OTP Completion (E3, E4, E5, NFR
     expect(await screen.findByTestId('otp-exhausted-banner')).toBeTruthy();
     expect(screen.getByTestId('handover-otp-input').props.editable).toBe(false);
 
-    // Reissue fresh OTP (654321)
+    // Reissue fresh OTP (seller will read 654321 to buyer)
     fireEvent.press(screen.getByTestId('otp-reissue-btn'));
     await waitFor(() =>
-      expect(screen.getByTestId('buyer-inapp-otp-code').props.children).toBe('654 · 321'),
+      expect(screen.getByTestId('handover-otp-input').props.editable).toBe(true),
     );
+    expect(screen.queryByTestId('buyer-inapp-otp-card')).toBeNull();
 
     // Enter valid 6-digit OTP -> completes transaction -> renders Sage settlement receipt
     fireEvent.changeText(screen.getByTestId('handover-otp-input'), '654321');
@@ -707,7 +708,7 @@ describe('UC-28 Post-Delivery Cancellation & Mutual Consent Workflow', () => {
         attemptsUsed: 0,
         maxAttempts: 5,
         remainingAttempts: 5,
-        inAppCode: null,
+        inAppCode: '482915',
       },
       cancellationRequest: {
         id: 'cr-9',
@@ -1518,7 +1519,7 @@ describe('Wave-2 Editorial Craft, Usability & Edge-Case Upgrades', () => {
     renderDetail('tx-100');
 
     expect(await screen.findByTestId('buyer-otp-workbench')).toBeTruthy();
-    expect(screen.getByTestId('otp-reissue-count-badge')).toBeTruthy();
+    expect(screen.queryByTestId('buyer-inapp-otp-card')).toBeNull();
     expect(screen.getByTestId('otp-attempt-dots', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByTestId('otp-countdown-bar')).toBeTruthy();
 
@@ -1529,10 +1530,11 @@ describe('Wave-2 Editorial Craft, Usability & Edge-Case Upgrades', () => {
     fireEvent.press(screen.getByTestId('item-checklist-check-all'));
     expect(screen.getByText('Đã kiểm tra 2/2 món')).toBeTruthy();
 
-    // One-tap Điền mã populates input and shows toast WITHOUT auto-submitting POST /complete
-    fireEvent.press(screen.getByTestId('autofill-inapp-otp-btn'));
+    // Buyer does NOT get autofill button or in-app OTP code — enters digits manually
+    expect(screen.queryByTestId('buyer-inapp-otp-card')).toBeNull();
+    expect(screen.queryByTestId('autofill-inapp-otp-btn')).toBeNull();
+    fireEvent.changeText(screen.getByTestId('handover-otp-input'), '739104');
     expect(screen.getByTestId('handover-otp-input').props.value).toBe('739104');
-    expect(screen.getByTestId('transaction-action-success')).toBeTruthy();
     expect(mockedApi).toHaveBeenCalledTimes(1);
 
     // Multi-photo Lightbox Prev/Next navigation + metadata footer
@@ -1583,7 +1585,7 @@ describe('Wave-2 Editorial Craft, Usability & Edge-Case Upgrades', () => {
         attemptsUsed: 0,
         maxAttempts: 5,
         remainingAttempts: 5,
-        inAppCode: null,
+        inAppCode: '482915',
       },
       actions: {
         canReportDelivered: false,
@@ -1789,23 +1791,44 @@ describe('Wave-2 Editorial Craft, Usability & Edge-Case Upgrades', () => {
     alreadyExpiredTree.unmount();
   });
 
-  test('compact inline code strip exposes selectable code, eye toggle, and 1-tap Điền nhanh without bloated Copy button', async () => {
-    mockedApi.mockResolvedValueOnce(makeRawDetail());
+  test('seller sees selectable inline handover code strip with eye toggle while buyer never sees in-app code or Điền nhanh', async () => {
+    const sellerWaiting = makeRawDetail({
+      status: 'CHO_XAC_NHAN',
+      viewerRole: 'SELLER',
+      otp: {
+        id: 'otp-1',
+        status: 'ACTIVE',
+        issuedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        remainingSeconds: 600,
+        attemptsUsed: 0,
+        maxAttempts: 5,
+        remainingAttempts: 5,
+        inAppCode: '482915',
+      },
+      actions: {
+        canReportDelivered: false,
+        canVerifyOtp: false,
+        canReissueOtp: false,
+        canRequestCancel: true,
+        canRespondCancel: false,
+        canViewHandoverPhoto: true,
+      },
+    });
+    mockedApi.mockResolvedValueOnce(sellerWaiting);
     const tree = renderDetail('tx-100');
 
-    expect(await tree.findByTestId('buyer-inapp-otp-card')).toBeTruthy();
+    expect(await tree.findByTestId('seller-inapp-otp-card')).toBeTruthy();
+    expect(tree.queryByTestId('buyer-inapp-otp-card')).toBeNull();
+    expect(tree.queryByTestId('autofill-inapp-otp-btn')).toBeNull();
     expect(tree.queryByTestId('copy-inapp-otp-btn')).toBeNull();
-    expect(tree.queryByText('Sao chép')).toBeNull();
 
-    const codeText = tree.getByTestId('buyer-inapp-otp-code');
+    const codeText = tree.getByTestId('seller-inapp-otp-code');
     expect(codeText.props.selectable).toBe(true);
     expect(codeText.props.children).toBe('482 · 915');
 
     fireEvent.press(tree.getByTestId('toggle-inapp-otp-visibility'));
-    expect(tree.getByTestId('buyer-inapp-otp-code').props.children).toBe('••• · •••');
-
-    fireEvent.press(tree.getByTestId('autofill-inapp-otp-btn'));
-    expect(tree.getByTestId('handover-otp-input').props.value).toBe('482915');
+    expect(tree.getByTestId('seller-inapp-otp-code').props.children).toBe('••• · •••');
     expect(mockedApi).toHaveBeenCalledTimes(1);
     tree.unmount();
   });
@@ -2212,7 +2235,7 @@ describe('Wave-4 Copy Purification & Zero-Jargon UI Regressions', () => {
     expect(await buyerTree.findByTestId('buyer-otp-workbench')).toBeTruthy();
     expect(buyerTree.getByText('Đơn mua')).toBeTruthy();
     expect(buyerTree.getByText('Xác nhận nhận hàng')).toBeTruthy();
-    expect(buyerTree.getByText('Điền nhanh')).toBeTruthy();
+    expect(buyerTree.queryByText('Điền nhanh')).toBeNull();
     expect(buyerTree.getByText('Gửi lại mã')).toBeTruthy();
     expect(buyerTree.getByText('Riêng tư')).toBeTruthy();
     assertZeroUiJargon(buyerTree.toJSON(), 'Buyer CHO_XAC_NHAN');

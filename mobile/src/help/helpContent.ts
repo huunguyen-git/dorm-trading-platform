@@ -57,7 +57,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     id: 'acc-activation',
     category: 'account',
-    question: 'Điều kiện đăng ký và kích hoạt tài khoản Chợ KTX là gì?',
+    question: 'Điều kiện đăng ký và kích hoạt tài khoản UniPass là gì?',
     answer:
       'Bạn cần đăng ký bằng họ tên thật, MSSV, email sinh viên thuộc miền .edu.vn và tải ảnh thẻ sinh viên để đối chiếu. Việc xác minh OTP email và duyệt hồ sơ là hai bước độc lập: tài khoản chỉ được giao dịch sau khi hoàn tất cả hai bước.',
     keywords: ['dang ky', 'kich hoat', 'edu.vn', 'mssv', 'the sinh vien', 'otp'],
@@ -159,7 +159,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     id: 'chat-dual-role',
     category: 'chat',
-    question: 'Một tài khoản có thể vừa mua vừa bán trên Chợ KTX không?',
+    question: 'Một tài khoản có thể vừa mua vừa bán trên UniPass không?',
     answer:
       'Có. Mọi thành viên đã kích hoạt đều có thể đăng bán đồ của mình và đồng thời mua/nhận đồ từ sinh viên khác; vai trò người mua hoặc người bán được xác định linh hoạt theo từng giao dịch.',
     keywords: ['nguoi mua', 'nguoi ban', 'phan quyen', 'vua mua vua ban'],

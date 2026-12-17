@@ -78,7 +78,7 @@ export default function ModeratorsPage() {
     finally { setBusy(false); }
   }
   return <section className="page-content gov-page">
-    <header className="page-heading gov-page-heading"><div><p className="eyebrow">QUẢN TRỊ CỘNG ĐỒNG · UC-39</p><h1>Quản lý kiểm duyệt viên</h1><p>Bổ nhiệm đúng người, quản lý vai trò và theo dõi mọi thay đổi.</p></div><button type="button" className="button button-primary" onClick={() => { setSuccess(''); setAdding(true); }}>Thêm kiểm duyệt viên</button></header>
+    <header className="page-heading gov-page-heading"><div><p className="eyebrow">QUẢN TRỊ CỘNG ĐỒNG</p><h1>Quản lý kiểm duyệt viên</h1><p>Bổ nhiệm đúng người, quản lý vai trò và theo dõi mọi thay đổi.</p></div><button type="button" className="button button-primary" onClick={() => { setSuccess(''); setAdding(true); }}>Thêm kiểm duyệt viên</button></header>
     {success && <p className="notice notice-success" role="status">{success}</p>}
     <section className="gov-card" aria-label="Danh sách kiểm duyệt viên">
       <form className="gov-toolbar" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); setPage(0); moderators.reload(); }}><label className="gov-search" htmlFor="moderator-search">Tìm kiểm duyệt viên<input id="moderator-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Họ tên, MSSV hoặc email" /></label><button className="button" type="submit">Tìm kiếm</button><button className="button" type="button" disabled={moderators.loading} onClick={moderators.reload}>Tải lại</button></form>

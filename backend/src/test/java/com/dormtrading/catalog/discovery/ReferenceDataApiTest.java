@@ -76,13 +76,13 @@ class ReferenceDataApiTest extends BaseIntegrationTest {
     }
 
     @Test
-    void locationsEndpointReturnsAllNineDhqgHcmZonesWithCoordinatesAnonymously() {
+    void locationsEndpointReturnsAllDhqgAndNearbyZonesWithCoordinatesAnonymously() {
         var response = given()
                 .when()
                 .get("/api/v1/locations")
                 .then()
                 .statusCode(200)
-                .body("items.size()", greaterThanOrEqualTo(9))
+                .body("items.size()", greaterThanOrEqualTo(23))
                 .extract();
 
         List<Map<String, Object>> zones = response.jsonPath().getList("items");
@@ -99,7 +99,21 @@ class ReferenceDataApiTest extends BaseIntegrationTest {
                 "KHXH_NV",
                 "UEL",
                 "IU",
-                "NVH_SV"
+                "NVH_SV",
+                "CHO_DEM_LANG_DH",
+                "HO_DA_LANG_DH",
+                "BCONS_SUOI_TIEN",
+                "BCONS_MIEN_DONG",
+                "BCONS_PLAZA",
+                "BCONS_CITY",
+                "BCONS_GREEN_VIEW",
+                "NEW_GALAXY",
+                "HONAS_RESIDENCE",
+                "GA_METRO_DHQG",
+                "BX_MIEN_DONG_MOI",
+                "GO_DI_AN",
+                "KHU_TRO_DONG_HOA",
+                "KHU_TRO_LINH_TRUNG"
         );
 
         for (Map<String, Object> zone : zones) {

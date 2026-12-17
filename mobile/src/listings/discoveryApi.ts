@@ -19,7 +19,13 @@ export type DiscoveryListingTypeFilter = 'SINGLE' | 'COMBO' | 'FREE';
 
 export type DiscoverySearchFilters = Omit<ListingSearchFilters, 'type'> & {
   type?: DiscoveryListingTypeFilter | ListingType;
+  cursor?: string;
+  searchId?: string;
 };
+
+export function discoveryRequestId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
 
 export function normalizeSearchTypeParam(type?: string | null): DiscoveryListingTypeFilter | undefined {
   if (!type) return undefined;
@@ -89,16 +95,19 @@ export function buildListingSearchQuery(filters: DiscoverySearchFilters = {}): s
   if (filters.sort) {
     pairs.push(['sort', filters.sort]);
   }
-  if (isFiniteNonNegative(filters.page)) {
+  if (filters.cursor) {
+    pairs.push(['cursor', filters.cursor]);
+  } else if (isFiniteNonNegative(filters.page)) {
     pairs.push(['page', String(Math.floor(filters.page))]);
   }
   if (isFiniteNumber(filters.size) && filters.size > 0) {
     pairs.push(['size', String(Math.floor(filters.size))]);
   }
-  if (isFiniteNonNegative(filters.offset)) {
+  if (!filters.cursor && isFiniteNonNegative(filters.offset)) {
     pairs.push(['offset', String(Math.floor(filters.offset))]);
   }
 
+  if (filters.searchId) pairs.push(['searchId', filters.searchId]);
   if (pairs.length === 0) return '';
   return `?${pairs.map(([key, val]) => `${encodeURIComponent(key)}=${encodeURIComponent(val)}`).join('&')}`;
 }
@@ -129,6 +138,7 @@ export async function searchListings(filters: DiscoverySearchFilters = {}): Prom
 export interface ListingDetailCoords {
   lat?: number | null;
   lng?: number | null;
+  viewId?: string;
 }
 
 export async function fetchListingDetail(
@@ -140,6 +150,7 @@ export async function fetchListingDetail(
     pairs.push(['lat', String(coords.lat)]);
     pairs.push(['lng', String(coords.lng)]);
   }
+  if (coords?.viewId) pairs.push(['viewId', coords.viewId]);
   const query =
     pairs.length > 0
       ? `?${pairs.map(([key, val]) => `${encodeURIComponent(key)}=${encodeURIComponent(val)}`).join('&')}`

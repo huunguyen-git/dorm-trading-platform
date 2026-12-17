@@ -25,6 +25,7 @@ P0-02 tạo `mobile/` và `admin-web/`. P0-03 tạo `infra/` cho cấu hình d�
 ## Kiểm tra theo phần thay đổi
 
 - **Backend** · Chạy trong `backend/` lệnh `.\mvnw.cmd clean verify` trên Windows hoặc `./mvnw clean verify` trên Ubuntu. Đối chiếu test với tiêu chí của task. Khi đã cấu hình profile integration test, ghi rõ lệnh kích hoạt và yêu cầu Docker.
+- **Lịch chạy tác vụ backend** · [SchedulingConfiguration](../backend/src/main/java/com/dormtrading/SchedulingConfiguration.java) bật lịch tự động khi không có profile `test`. Trong test tích hợp, chuẩn bị dữ liệu, đồng hồ và hộp thư trước rồi gọi trực tiếp tác vụ cần kiểm tra. Cách này tránh lượt chạy đầu tiên của `@Scheduled` ngay khi Spring khởi động.
 - **Mobile và web** · Từ đúng thư mục app có lockfile, chạy `npm ci`, sau đó `npm run` để xem script thật. Chạy lint, test và build tương ứng với nền tảng. Với thay đổi quyền camera hoặc URL kết nối, thử trên giả lập hoặc thiết bị theo tiêu chí task.
 - **Hạ tầng và liên ứng dụng** · Tại P0-03, kiểm tra cấu hình Compose, chạy migration và thử cả hai client gọi cùng API. Tại P0-06, dùng [checklist](conventions/P0-06-checklist.md), lưu kết quả PR mẫu và xác nhận local của 5 thành viên. P4-02 nghiệm thu xuyên ứng dụng bằng Maestro và Playwright.
 - **Tài liệu** · Kiểm tra mã task/UC, liên kết tương đối và `git diff --cached --check`. Nếu dự án chưa có manifest hoặc job tương ứng, ghi chính xác phép kiểm tra còn chờ.

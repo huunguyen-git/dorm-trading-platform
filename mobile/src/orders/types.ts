@@ -201,13 +201,13 @@ export const ORDER_STATUS_META: Record<
     label: 'Chờ xác nhận nhận hàng',
     tone: 'warning',
     tier: 'urgent',
-    shortDesc: 'Người bán đã báo đã giao kèm ảnh bàn giao (UC-27).',
+    shortDesc: 'Người bán đã báo giao kèm ảnh bàn giao, chờ bạn nhập mã xác nhận.',
   },
   CHO_XU_LY: {
     label: 'Chờ kiểm duyệt xử lý',
     tone: 'danger',
     tier: 'urgent',
-    shortDesc: 'Giao dịch đang chờ Kiểm duyệt viên xem xét (UC-29).',
+    shortDesc: 'Giao dịch đang chờ Kiểm duyệt viên xem xét.',
   },
   HOAN_TAT: {
     label: 'Đã hoàn tất',
@@ -236,7 +236,10 @@ export const PROPOSAL_STATUS_META: Record<
 export const QUICK_MEETING_LOCATIONS = [
   'Cổng KTX Khu A ĐHQG-HCM',
   'Cổng KTX Khu B ĐHQG-HCM',
-  'Nhà Văn hóa Sinh viên ĐHQG',
+  'Nhà Văn hóa Sinh viên',
+  'Chợ đêm Làng Đại học',
+  'Chung cư Bcons Suối Tiên',
+  'Chung cư Bcons City',
   'Cổng Trường ĐH CNTT (UIT)',
 ];
 
@@ -295,14 +298,14 @@ export function getOrderStepperState(order: OrderDetail): OrderStepperState {
         currentStep: 2,
         cancelled: false,
         tone: 'accent',
-        statusNote: 'Đã báo đã giao (UC-27) · Chờ xác nhận nhận hàng.',
+        statusNote: 'Đã báo đã giao · Chờ người mua nhập mã xác nhận nhận hàng.',
       };
     case 'CHO_XU_LY':
       return {
         currentStep: 2,
         cancelled: false,
         tone: 'accent',
-        statusNote: 'Giao dịch đang chờ Kiểm duyệt viên xử lý (UC-29).',
+        statusNote: 'Giao dịch đang chờ Kiểm duyệt viên xử lý.',
       };
     case 'HOAN_TAT':
       return {
@@ -325,15 +328,22 @@ export function getOrderStepperState(order: OrderDetail): OrderStepperState {
 
 export function getNotificationTone(type: string): CollapsibleAlertTone {
   const normalized = (type || '').toUpperCase();
-  if (normalized === 'DISPUTE_RESOLVED_COMPLETED') return 'success';
-  if (normalized === 'DISPUTE_RESOLVED_CANCELLED') return 'danger';
-  if (normalized === 'DISPUTE_EVIDENCE_REQUESTED') return 'warning';
+  if (normalized === 'DISPUTE_RESOLVED_COMPLETED' || normalized === 'ORDER_COMPLETED') {
+    return 'success';
+  }
+  if (normalized === 'DISPUTE_RESOLVED_CANCELLED' || normalized === 'CANCEL_AGREED') {
+    return 'danger';
+  }
+  if (normalized === 'DISPUTE_EVIDENCE_REQUESTED' || normalized === 'CANCEL_REQUESTED') {
+    return 'warning';
+  }
   if (normalized === 'DISPUTE_EVIDENCE_SUBMITTED') return 'accent';
   if (normalized.startsWith('ORDER_ESCALATED_')) return 'warning';
   if (
     normalized.includes('CANCEL') ||
     normalized.includes('REJECT') ||
-    normalized.includes('REVIEW_DELETED')
+    normalized.includes('REVIEW_DELETED') ||
+    normalized === 'RESERVATION_COMPETING_TAKEN'
   ) {
     return 'danger';
   }
@@ -341,6 +351,7 @@ export function getNotificationTone(type: string): CollapsibleAlertTone {
     normalized.includes('ACCEPTED') ||
     normalized.includes('CONFIRMED') ||
     normalized.includes('DELIVERY_STARTED') ||
+    normalized.includes('DELIVERY_REPORTED') ||
     normalized.includes('REVIEW_RECEIVED') ||
     normalized.includes('NO_REVIEW_BONUS')
   ) {

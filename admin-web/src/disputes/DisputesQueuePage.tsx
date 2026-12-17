@@ -135,7 +135,7 @@ export default function DisputesQueuePage() {
     <section className="page-content disputes-page">
       <header className="page-heading disputes-page-header">
         <div>
-          <p className="eyebrow">KIỂM DUYỆT GIAO DỊCH · UC-29</p>
+          <p className="eyebrow">KIỂM DUYỆT GIAO DỊCH</p>
           <h1>Tranh chấp giao dịch</h1>
           <p>
             Xem xét các giao dịch đã báo giao nhưng quá 24 giờ chưa xác nhận hoặc có tranh chấp hủy. Giao dịch có

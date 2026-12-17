@@ -521,7 +521,7 @@ describe('P3-04 Mobile Reviews (UC-30, UC-31, UC-32, FR-10, NFR-01, NFR-03)', ()
     });
 
     expect(await screen.findByTestId('order-review-card')).toBeTruthy();
-    expect(screen.getByTestId('order-review-score-delta').props.children).toBe('+2 điểm uy tín');
+    expect(screen.queryByTestId('order-review-score-delta')).toBeNull();
     // Verify no duplicated "để đánh giá để chỉnh sửa" phrase
     expect(screen.getByTestId('order-review-edit-window-hint').props.children).toBe(
       'Còn 12 ngày để chỉnh sửa (tính từ ngày hoàn tất giao dịch).',
@@ -612,7 +612,8 @@ describe('P3-04 Mobile Reviews (UC-30, UC-31, UC-32, FR-10, NFR-01, NFR-03)', ()
     // Reopen and choose 2 stars without comment/evidence -> blocked client-side (UC-30 E3)
     fireEvent.press(screen.getByTestId('open-create-review-button'));
     fireEvent.press(screen.getByTestId('review-star-2'));
-    expect(screen.getByTestId('review-rating-policy-hint')).toBeTruthy();
+    expect(screen.queryByTestId('review-rating-policy-hint')).toBeNull();
+    expect(screen.getByTestId('review-quick-tags')).toBeTruthy();
     fireEvent.press(screen.getByTestId('review-form-submit-button'));
     expect(
       screen.getByText(
@@ -652,9 +653,7 @@ describe('P3-04 Mobile Reviews (UC-30, UC-31, UC-32, FR-10, NFR-01, NFR-03)', ()
     });
 
     expect(await screen.findByTestId('order-review-pending-moderation-banner')).toBeTruthy();
-    expect(screen.getByTestId('order-review-score-delta').props.children).toBe(
-      'Chưa trừ điểm · Chờ xét duyệt',
-    );
+    expect(screen.queryByTestId('order-review-score-delta')).toBeNull();
   });
 
   test('UC-31 Edit Review: prefills existing review, blocks no-op, handles 409 VERSION_CONFLICT, and edits 5★ -> 3★ into CHO_XET', async () => {
@@ -720,9 +719,9 @@ describe('P3-04 Mobile Reviews (UC-30, UC-31, UC-32, FR-10, NFR-01, NFR-03)', ()
     expect(screen.getByTestId('review-form-error')).toBeTruthy();
     expect(putCalls).toBe(0);
 
-    // Edit down to 3★ with updated comment -> shows transition note
+    // Edit down to 3★ with updated comment -> transition note removed for clean UI
     fireEvent.press(screen.getByTestId('review-star-3'));
-    expect(screen.getByTestId('review-edit-transition-note')).toBeTruthy();
+    expect(screen.queryByTestId('review-edit-transition-note')).toBeNull();
     fireEvent.changeText(
       screen.getByTestId('review-comment-input'),
       'Phát hiện trang sách bị rách ở giữa',
@@ -1294,9 +1293,9 @@ describe('P3-04 Mobile Reviews (UC-30, UC-31, UC-32, FR-10, NFR-01, NFR-03)', ()
     const { unmount } = render(<OrderDetailScreen />);
     await screen.findByTestId('open-edit-review-button');
 
-    // Open CHO_XET edit: verifies queue-preserved note, removes persisted old evidence (NO draft delete!), adds new draft evidence
+    // Open CHO_XET edit: note omitted cleanly, removes persisted old evidence (NO draft delete!), adds new draft evidence
     fireEvent.press(screen.getByTestId('open-edit-review-button'));
-    expect(screen.getByTestId('review-edit-transition-note')).toBeTruthy();
+    expect(screen.queryByTestId('review-edit-transition-note')).toBeNull();
     fireEvent.press(screen.getByTestId(`review-evidence-remove-${EVIDENCE_UUID_1}`));
     expect(
       mockedApi.mock.calls.some(

@@ -266,7 +266,7 @@ jobs:
           fi
 
           cat <<EOF >> "$GITHUB_STEP_SUMMARY"
-          ## Dorm Trading Platform — CD Release Summary
+          ## UniPass — CD Release Summary
 
           - **Branch:** \`${SOURCE_BRANCH}\`
           - **Commit:** \`${TARGET_SHA}\` (short tag: \`sha-${SHORT_SHA}\`)

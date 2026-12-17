@@ -55,9 +55,19 @@ Chờ đến khi cả **5 container** (`postgres`, `maildev`, `minio`, `backend`
    - Đăng nhập bằng tài khoản quản trị, kiểm tra không phát sinh lỗi `403 INVALID_ORIGIN` và nhấn **F5 reload** để xác nhận phiên vẫn được giữ qua cookie `dorm_refresh`.
 3. **MinIO Console (tùy chọn):** Mở `http://localhost:9001` với tài khoản trong `.env`.
 
-### Bước 5 — Demo Rollback trong 5 giây (và tùy chọn Auto-CD với Watchtower)
+### Bước 5 — Rollback bản demo và Auto-CD tùy chọn
 
-- **Rollback tức thì về bản cũ** (lấy mã `sha-<7-ký-tự>` từ lịch sử tab Actions → CD → Summary):
+**Trước khi quay về backend V24** hãy dừng Watchtower nếu đang chạy, sao lưu PostgreSQL và kiểm tra phiên bản Flyway trong database demo.
+
+```sql
+SELECT version, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 5;
+```
+
+- Nếu DB đã lên V25–V28, chạy bản có V29 trở lên trước và xác nhận V29 thành công. V25 yêu cầu mã phiên mà image V24 chưa gửi. V29 cho phép câu lệnh đăng ký cũ tạo hoặc cập nhật token. Giữ nguyên schema đã nâng cấp và lịch sử Flyway.
+- Khi dùng image cũ, đặt `EXPO_PUSH_ENABLED=false` trong file `.env` của Compose để tránh gửi theo liên kết thiếu phiên. Dừng backend mới trước khi chuyển phiên bản. Sau khi đổi tag, kiểm tra health, đăng nhập mobile và đăng ký cùng một token hai lần qua `POST /api/v1/notifications/push-token`. Kiểm tra cả hai lần thành công.
+- Khi nâng lại, gỡ thiết lập tắt push và mở lại app để đăng ký token theo phiên. Worker chỉ gửi khi có liên kết với phiên còn hiệu lực. Các ticket đã gửi vẫn được đối soát trong thời hạn tra receipt của Expo.
+
+- **Đổi image về bản cũ** (lấy mã `sha-<7-ký-tự>` từ lịch sử tab Actions → CD → Summary):
   - **Linux / macOS / Git Bash:**
     ```bash
     IMAGE_TAG=sha-<7-ký-tự-cũ> docker compose -f docker-compose.demo.yml pull

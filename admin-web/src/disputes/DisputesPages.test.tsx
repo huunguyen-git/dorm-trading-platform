@@ -441,8 +441,8 @@ describe('DisputeDetailPage', () => {
     const view = renderDetail();
 
     expect(await screen.findByRole('heading', { name: /Bàn học gỗ KTX khu B/ })).toBeInTheDocument();
-    expect(screen.getByText(/Quyết định trong UC-29 không làm thay đổi điểm uy tín của hai bên/)).toBeInTheDocument();
-    expect(screen.getByText(/\(UC-35\/UC-36\/UC-37\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Quyết định giải quyết tranh chấp không làm thay đổi điểm uy tín của hai bên/)).toBeInTheDocument();
+    expect(screen.getByText(/quy trình báo cáo vi phạm/)).toBeInTheDocument();
     expect(screen.queryByText(/UC-25\/UC-26/)).not.toBeInTheDocument();
     expect(screen.getByText('Bàn học gấp gọn màu sồi')).toBeInTheDocument();
     expect(screen.getByText(/Đã bàn giao tận tay tại sảnh B3/)).toBeInTheDocument();
@@ -479,7 +479,7 @@ describe('DisputeDetailPage', () => {
     renderDetail();
 
     expect(await screen.findByTestId('media-error-alert')).toHaveTextContent('Không tải được ảnh bằng chứng');
-    expect(screen.getByTestId('decision-disabled-hint')).toHaveTextContent('UC-29 §3.3');
+    expect(screen.getByTestId('decision-disabled-hint')).toHaveTextContent('chưa tải được đầy đủ ảnh bàn giao/bằng chứng');
     expect(screen.getByTestId('decision-complete-btn')).toBeDisabled();
     expect(screen.getByTestId('decision-cancel-btn')).toBeDisabled();
 

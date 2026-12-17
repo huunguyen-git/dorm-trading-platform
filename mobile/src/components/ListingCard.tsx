@@ -1,5 +1,5 @@
-import { Image, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { buildMediaImageSource } from '../api/client';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { MediaImage } from './MediaImage';
 import { useSession } from '../auth/session';
 import {
   formatReputationSummary,
@@ -67,8 +67,9 @@ export function ListingCard({
       >
         <View style={styles.gridPhotoStage}>
           {thumb ? (
-            <Image
-              source={buildMediaImageSource(thumb, mediaAuthToken)}
+            <MediaImage
+              uri={thumb}
+              authToken={mediaAuthToken}
               style={styles.gridPhoto}
               resizeMode="cover"
               accessibilityLabel={`Ảnh đại diện ${listing.title}`}
@@ -196,8 +197,9 @@ export function ListingCard({
       >
         <View style={styles.listThumbStage}>
           {thumb ? (
-            <Image
-              source={buildMediaImageSource(thumb, mediaAuthToken)}
+            <MediaImage
+              uri={thumb}
+              authToken={mediaAuthToken}
               style={styles.thumbnail}
               resizeMode="cover"
               accessibilityLabel={`Ảnh đại diện ${listing.title}`}

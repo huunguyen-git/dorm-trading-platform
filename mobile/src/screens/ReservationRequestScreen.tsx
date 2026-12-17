@@ -1,7 +1,7 @@
-import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
-  Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,7 +13,7 @@ import {
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { resolveMediaUrl } from '../api/client';
+import { MediaImage } from '../components/MediaImage';
 import { useDiscovery } from '../listings/discoveryStore';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { formatReputationSummary } from '../listings/types';
@@ -80,6 +80,23 @@ export default function ReservationRequestScreen() {
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [timeError, setTimeError] = useState('');
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const shellRef = useRef<ComponentRef<typeof View> | null>(null);
+
+  const measureShellOffset = useCallback(() => {
+    if (Platform.OS === 'ios') return;
+    shellRef.current?.measureInWindow?.((_x: number, y: number) => {
+      if (typeof y === 'number' && Number.isFinite(y) && y >= 0) {
+        setKeyboardOffset(Math.round(y));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'ios' || typeof Keyboard?.addListener !== 'function') return;
+    const sub = Keyboard.addListener('keyboardDidShow', measureShellOffset);
+    return () => sub.remove();
+  }, [measureShellOffset]);
 
   useEffect(() => {
     if (listingId && (!selectedDetail || selectedDetail.id !== listingId)) {
@@ -95,19 +112,51 @@ export default function ReservationRequestScreen() {
 
   const isListingFree = Boolean(preview && (preview.isFree || preview.priceVnd === 0));
 
+  const serverAgreedPriceVnd = useMemo(() => {
+    if (isListingFree || !preview) return null;
+    const raw = detail?.viewer.agreedPriceVnd;
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0 && raw <= preview.priceVnd) {
+      return Math.round(raw);
+    }
+    return null;
+  }, [detail?.viewer.agreedPriceVnd, isListingFree, preview]);
+
   const appliedPriceVnd = useMemo(() => {
     if (!preview) return null;
     if (isListingFree) return 0;
+    if (
+      typeof params?.agreedPriceVnd === 'number' &&
+      Number.isFinite(params.agreedPriceVnd) &&
+      params.agreedPriceVnd <= 0
+    ) {
+      return Math.round(params.agreedPriceVnd);
+    }
+    if (serverAgreedPriceVnd !== null) {
+      return serverAgreedPriceVnd;
+    }
     if (typeof params?.agreedPriceVnd === 'number' && Number.isFinite(params.agreedPriceVnd)) {
       return Math.round(params.agreedPriceVnd);
     }
     return preview.priceVnd;
-  }, [isListingFree, params?.agreedPriceVnd, preview]);
+  }, [isListingFree, params?.agreedPriceVnd, preview, serverAgreedPriceVnd]);
 
+  const existingPendingOrderId = detail?.viewer.pendingOrderId ?? null;
+  const conversationId = detail?.viewer.conversationId ?? null;
   const isCombo = Boolean(preview?.isCombo || (detail && detail.items.length >= 2));
   const hasPriceDiff = Boolean(
     preview && appliedPriceVnd !== null && appliedPriceVnd !== preview.priceVnd,
   );
+  const isFromNegotiation = Boolean(
+    !isListingFree &&
+      preview &&
+      appliedPriceVnd !== null &&
+      appliedPriceVnd > 0 &&
+      (serverAgreedPriceVnd !== null || hasPriceDiff),
+  );
+  const negotiatedSavings =
+    isFromNegotiation && preview && appliedPriceVnd !== null && appliedPriceVnd < preview.priceVnd
+      ? preview.priceVnd - appliedPriceVnd
+      : 0;
   const invalidPaidPriceError =
     preview && !isListingFree && (appliedPriceVnd === null || appliedPriceVnd <= 0)
       ? 'Tin có phí không thể đặt giá 0đ.'
@@ -134,16 +183,16 @@ export default function ReservationRequestScreen() {
   }, [detail]);
 
   const isSubmitBlocked =
-    !preview || Boolean(unavailableReason) || Boolean(invalidPaidPriceError) || mutating;
+    !preview ||
+    Boolean(unavailableReason) ||
+    Boolean(invalidPaidPriceError) ||
+    Boolean(existingPendingOrderId) ||
+    mutating;
   const shouldOfferSearchRedirect =
     Boolean(errorCode && LISTING_GONE_CODES.has(errorCode)) ||
     Boolean(detail && detail.status !== 'CONG_KHAI' && detail.status !== 'GIU_CHO');
 
-  const thumbUri = preview?.thumbnailUrl
-    ? resolveMediaUrl(preview.thumbnailUrl)
-    : preview?.images?.[0]
-      ? resolveMediaUrl(preview.images[0])
-      : null;
+  const rawThumbUri = preview?.thumbnailUrl ?? preview?.images?.[0] ?? null;
 
   const sellerRep = preview?.seller
     ? formatReputationSummary(preview.seller.reputationScore)
@@ -221,10 +270,11 @@ export default function ReservationRequestScreen() {
   }
 
   return (
-    <View style={styles.screen}>
+    <View ref={shellRef} style={styles.screen} onLayout={measureShellOffset}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : keyboardOffset}
       >
         <ScrollView
           style={styles.scrollView}
@@ -254,6 +304,24 @@ export default function ReservationRequestScreen() {
                 onActionPress={() => {
                   if (listingId) {
                     void loadDetail(listingId);
+                  }
+                }}
+              />
+            ) : null}
+
+            {existingPendingOrderId ? (
+              <InlineBanner
+                testID="reservation-existing-pending-banner"
+                tone="warning"
+                title="Bạn đã có yêu cầu giữ chỗ đang chờ phản hồi"
+                message="Không thể gửi yêu cầu trùng cho cùng một tin đăng. Mở yêu cầu hiện tại để theo dõi hoặc chỉnh sửa."
+                actionLabel="Xem yêu cầu hiện tại"
+                actionTestID="reservation-open-existing-order"
+                onActionPress={() => {
+                  if (typeof navigation.replace === 'function') {
+                    navigation.replace('OrderDetail', { id: existingPendingOrderId });
+                  } else {
+                    navigation.navigate('OrderDetail', { id: existingPendingOrderId });
                   }
                 }}
               />
@@ -296,9 +364,9 @@ export default function ReservationRequestScreen() {
                 <SectionHeading title="Thông tin tin đăng" />
 
                 <View style={styles.listingRow}>
-                  {thumbUri ? (
-                    <Image
-                      source={{ uri: thumbUri }}
+                  {rawThumbUri ? (
+                    <MediaImage
+                      uri={rawThumbUri}
                       style={styles.thumb}
                       resizeMode="cover"
                       accessibilityLabel={preview.title}
@@ -337,22 +405,64 @@ export default function ReservationRequestScreen() {
 
                 <View style={styles.priceRow}>
                   <Text style={styles.priceLabel}>
-                    {hasPriceDiff ? 'Giá thỏa thuận' : 'Mức giá áp dụng'}
+                    {isFromNegotiation ? 'Giá thỏa thuận' : 'Mức giá áp dụng'}
                   </Text>
                   <View style={styles.priceValueCol}>
                     <Text
                       testID="reservation-applied-price"
-                      style={[styles.priceValue, isListingFree && styles.priceFree]}
+                      style={[
+                        styles.priceValue,
+                        isFromNegotiation && styles.priceNegotiated,
+                        isListingFree && styles.priceFree,
+                      ]}
                     >
                       {isListingFree ? '0đ · Cho tặng' : formatExactVnd(appliedPriceVnd)}
                     </Text>
                     {hasPriceDiff ? (
-                      <Text testID="reservation-listed-price" style={styles.listedPriceCaption}>
+                      <Text
+                        testID="reservation-listed-price"
+                        style={[
+                          styles.listedPriceCaption,
+                          isFromNegotiation && styles.listedPriceStrike,
+                        ]}
+                      >
                         {`Giá niêm yết: ${isListingFree ? '0đ · Cho tặng' : formatExactVnd(preview.priceVnd)}`}
                       </Text>
                     ) : null}
                   </View>
                 </View>
+
+                {isFromNegotiation ? (
+                  <View style={styles.negotiatedBanner} testID="reservation-negotiated-badge">
+                    <Icon name="check-circle" size={15} color={semantic.color.success} />
+                    <Text style={styles.negotiatedBannerText}>
+                      Áp dụng giá đã chốt qua thương lượng
+                    </Text>
+                    {negotiatedSavings > 0 ? (
+                      <View style={styles.negotiatedSavingsPill}>
+                        <Text style={styles.negotiatedSavingsText}>
+                          Tiết kiệm {formatExactVnd(negotiatedSavings)}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {conversationId ? (
+                      <Pressable
+                        testID="reservation-open-chat-link"
+                        accessibilityRole="button"
+                        accessibilityLabel="Mở hội thoại"
+                        onPress={() =>
+                          navigation.navigate('Chat', { conversationId })
+                        }
+                        style={({ pressed }) => [
+                          styles.negotiatedChatLink,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.negotiatedChatLinkText}>Mở hội thoại</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
 
                 {invalidPaidPriceError ? (
                   <InlineBanner
@@ -507,17 +617,30 @@ export default function ReservationRequestScreen() {
         {/* Sticky Bottom CTA Dock */}
         <View style={[styles.stickyBar, { paddingBottom: stickyBottomPad }]}>
           <View style={styles.stickySummaryRow}>
-            <Text style={styles.stickySummaryLabel}>Giá áp dụng</Text>
-            <Text
-              testID="reservation-sticky-price"
-              style={[styles.stickySummaryPrice, isListingFree && styles.priceFree]}
-            >
-              {!preview
-                ? '—'
-                : isListingFree
-                  ? '0đ · Cho tặng'
-                  : formatExactVnd(appliedPriceVnd)}
+            <Text style={styles.stickySummaryLabel}>
+              {isFromNegotiation ? 'Giá thỏa thuận' : 'Giá áp dụng'}
             </Text>
+            <View style={styles.stickyPriceGroup}>
+              {hasPriceDiff && preview && !isListingFree ? (
+                <Text style={styles.stickyListedStrike}>
+                  {formatExactVnd(preview.priceVnd)}
+                </Text>
+              ) : null}
+              <Text
+                testID="reservation-sticky-price"
+                style={[
+                  styles.stickySummaryPrice,
+                  isFromNegotiation && styles.priceNegotiated,
+                  isListingFree && styles.priceFree,
+                ]}
+              >
+                {!preview
+                  ? '—'
+                  : isListingFree
+                    ? '0đ · Cho tặng'
+                    : formatExactVnd(appliedPriceVnd)}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.actionsRow}>
@@ -652,6 +775,9 @@ const styles = StyleSheet.create({
     fontSize: primitive.fontSize.lg,
     color: semantic.color.accent,
   },
+  priceNegotiated: {
+    color: semantic.color.success,
+  },
   priceFree: {
     color: semantic.color.freeFg,
   },
@@ -659,6 +785,50 @@ const styles = StyleSheet.create({
     ...semantic.type.micro,
     color: semantic.color.textSecondary,
     fontVariant: ['tabular-nums'],
+  },
+  listedPriceStrike: {
+    textDecorationLine: 'line-through',
+  },
+  negotiatedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: primitive.space[1.5],
+    backgroundColor: semantic.color.successSoft,
+    borderRadius: primitive.radius.md,
+    paddingHorizontal: primitive.space[3],
+    paddingVertical: primitive.space[2],
+  },
+  negotiatedBannerText: {
+    ...semantic.type.micro,
+    color: semantic.color.success,
+    fontWeight: primitive.fontWeight.semibold,
+    flex: 1,
+  },
+  negotiatedSavingsPill: {
+    paddingHorizontal: primitive.space[2],
+    paddingVertical: 2,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+  },
+  negotiatedSavingsText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.bold,
+    color: semantic.color.success,
+    fontVariant: ['tabular-nums'],
+  },
+  negotiatedChatLink: {
+    paddingHorizontal: primitive.space[2.5],
+    paddingVertical: 3,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSurface,
+    borderWidth: 1,
+    borderColor: semantic.color.success,
+  },
+  negotiatedChatLinkText: {
+    fontSize: 11,
+    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.success,
   },
   comboBox: {
     backgroundColor: semantic.color.bgSubtle,
@@ -740,6 +910,17 @@ const styles = StyleSheet.create({
   },
   stickySummaryLabel: {
     ...semantic.type.caption,
+  },
+  stickyPriceGroup: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: primitive.space[2],
+  },
+  stickyListedStrike: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+    textDecorationLine: 'line-through',
+    fontVariant: ['tabular-nums'],
   },
   stickySummaryPrice: {
     ...semantic.type.price,

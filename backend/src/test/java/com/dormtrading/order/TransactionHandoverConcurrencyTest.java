@@ -128,7 +128,7 @@ class TransactionHandoverConcurrencyTest extends BaseIntegrationTest {
                 .post("/api/v1/transactions/{id}/deliver", txId)
                 .then().statusCode(200);
 
-        String otp = given().auth().oauth2(buyer.token())
+        String otp = given().auth().oauth2(seller.token())
                 .get("/api/v1/transactions/{id}", txId)
                 .then().statusCode(200)
                 .extract().jsonPath().getString("otp.inAppCode");
@@ -353,7 +353,12 @@ class TransactionHandoverConcurrencyTest extends BaseIntegrationTest {
                         res.statusCode(),
                         res.statusCode() == 200 ? null : res.jsonPath().getString("code"),
                         res.statusCode() == 200 ? res.jsonPath().getString("status") : null,
-                        res.statusCode() == 200 ? res.jsonPath().getString("otp.inAppCode") : null
+                        res.statusCode() == 200
+                                ? given().auth().oauth2(seller.token())
+                                        .get("/api/v1/transactions/{id}", deal.transactionId())
+                                        .then().statusCode(200)
+                                        .extract().jsonPath().getString("otp.inAppCode")
+                                : null
                 );
             });
 

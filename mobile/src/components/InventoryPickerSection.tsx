@@ -47,6 +47,7 @@ export interface InventoryPickerSectionProps {
    */
   refreshKey?: number;
   onNavigateToInventoryCreate: () => void;
+  onSelectedItemsChange?: (selectedItems: InventoryItem[]) => void;
 }
 
 const ITEM_STATUS_META: Record<
@@ -106,6 +107,7 @@ export default function InventoryPickerSection({
   currentListingCountsTowardLinked = true,
   refreshKey = 0,
   onNavigateToInventoryCreate,
+  onSelectedItemsChange,
 }: InventoryPickerSectionProps) {
   const navigation = useOptionalNavigation();
   const token = useSession((s) => s.token);
@@ -169,6 +171,15 @@ export default function InventoryPickerSection({
       onChangeMode('combo');
     }
   }, [selectedItemIds.length, mode, onChangeMode]);
+
+  useEffect(() => {
+    if (!onSelectedItemsChange) return;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const selected = selectedItemIds
+      .map((id) => byId.get(id))
+      .filter((item): item is InventoryItem => Boolean(item));
+    onSelectedItemsChange(selected);
+  }, [items, onSelectedItemsChange, selectedItemIds]);
 
   useEffect(() => {
     if (!preselectedItemId || loading) return;

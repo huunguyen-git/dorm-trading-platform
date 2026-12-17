@@ -82,6 +82,7 @@ public class TransactionHandoverService {
     private final HandoverOtpCrypto otpCrypto;
     private final ReputationLedgerService reputationLedger;
     private final DisputeService disputeService;
+    private final OrderNotificationService notificationService;
     private final TransactionTemplate txTemplate;
     private final Clock clock;
     private final long maxProofSizeBytes;
@@ -96,6 +97,7 @@ public class TransactionHandoverService {
             HandoverOtpCrypto otpCrypto,
             ReputationLedgerService reputationLedger,
             DisputeService disputeService,
+            OrderNotificationService notificationService,
             TransactionTemplate txTemplate,
             Clock clock,
             @Value("${app.media.max-file-size-bytes:5242880}") long maxProofSizeBytes,
@@ -108,6 +110,7 @@ public class TransactionHandoverService {
         this.otpCrypto = otpCrypto;
         this.reputationLedger = reputationLedger;
         this.disputeService = disputeService;
+        this.notificationService = notificationService;
         this.txTemplate = txTemplate;
         this.clock = clock != null ? clock : Clock.systemUTC();
         this.maxProofSizeBytes = maxProofSizeBytes > 0 ? maxProofSizeBytes : DEFAULT_MAX_PROOF_SIZE_BYTES;
@@ -116,6 +119,23 @@ public class TransactionHandoverService {
         this.confirmEscalationHours = confirmEscalationHours > 0
                 ? confirmEscalationHours
                 : DEFAULT_CONFIRM_ESCALATION_HOURS;
+    }
+
+    public TransactionHandoverService(
+            JdbcTemplate db,
+            HandoverProofStorage proofStorage,
+            HandoverOtpCrypto otpCrypto,
+            ReputationLedgerService reputationLedger,
+            DisputeService disputeService,
+            TransactionTemplate txTemplate,
+            Clock clock,
+            long maxProofSizeBytes,
+            int otpTtlSeconds,
+            int otpMaxAttempts,
+            int confirmEscalationHours
+    ) {
+        this(db, proofStorage, otpCrypto, reputationLedger, disputeService, null, txTemplate, clock,
+                maxProofSizeBytes, otpTtlSeconds, otpMaxAttempts, confirmEscalationHours);
     }
 
     private Instant now() {
@@ -754,6 +774,18 @@ public class TransactionHandoverService {
                         tsNow
                 );
 
+                if (notificationService != null) {
+                    String listingTitle = loadListingTitle(listingId);
+                    notificationService.notifyUser(
+                            tx.buyerId(),
+                            OrderDtos.NotificationType.DELIVERY_REPORTED,
+                            "Người bán đã báo giao hàng",
+                            "Kiểm tra \"" + listingTitle + "\" và hỏi người bán mã xác nhận 6 số để hoàn tất giao dịch nhé.",
+                            listingId,
+                            transactionId
+                    );
+                }
+
                 return loadTransactionDetail(sellerId, TransactionDtos.AdminViewerRole.NONE, transactionId);
             });
         } catch (RuntimeException e) {
@@ -1132,6 +1164,18 @@ public class TransactionHandoverService {
                 tsNow
         );
 
+        if (notificationService != null) {
+            String listingTitle = loadListingTitle(lookup.listingId());
+            notificationService.notifyUser(
+                    tx.sellerId(),
+                    OrderDtos.NotificationType.ORDER_COMPLETED,
+                    "Giao dịch đã hoàn tất",
+                    "Người mua đã xác nhận nhận \"" + listingTitle + "\". Cảm ơn bạn đã trao đổi trên UniPass!",
+                    lookup.listingId(),
+                    transactionId
+            );
+        }
+
         return loadTransactionDetail(buyerId, TransactionDtos.AdminViewerRole.NONE, transactionId);
     }
 
@@ -1224,6 +1268,23 @@ public class TransactionHandoverService {
                 "Đã gửi lại mã xác nhận mới.",
                 tsNow
         );
+
+        if (notificationService != null) {
+            String listingTitle = loadListingTitle(lookup.listingId());
+            UUID recipientId = isBuyer ? tx.sellerId() : tx.buyerId();
+            String notifTitle = isBuyer ? "Người mua yêu cầu mã xác nhận mới" : "Mã xác nhận giao hàng đã được làm mới";
+            String notifMsg = isBuyer
+                    ? "Mã xác nhận cũ cho \"" + listingTitle + "\" đã hết hiệu lực. Hãy mở đơn để đưa mã 6 số mới cho người mua nhé."
+                    : "Người bán vừa tạo mã xác nhận 6 số mới cho \"" + listingTitle + "\". Hãy hỏi người bán mã mới để hoàn tất.";
+            notificationService.notifyUser(
+                    recipientId,
+                    OrderDtos.NotificationType.OTP_REISSUED,
+                    notifTitle,
+                    notifMsg,
+                    lookup.listingId(),
+                    transactionId
+            );
+        }
 
         return loadTransactionDetail(callerId, TransactionDtos.AdminViewerRole.NONE, transactionId);
     }
@@ -1368,6 +1429,20 @@ public class TransactionHandoverService {
                 auditNote,
                 tsNow
         );
+
+        if (notificationService != null) {
+            String listingTitle = loadListingTitle(lookup.listingId());
+            UUID recipientId = isBuyer ? tx.sellerId() : tx.buyerId();
+            String actorLabel = isBuyer ? "Người mua" : "Người bán";
+            notificationService.notifyUser(
+                    recipientId,
+                    OrderDtos.NotificationType.CANCEL_REQUESTED,
+                    "Có yêu cầu hủy giao dịch",
+                    actorLabel + " muốn hủy giao dịch \"" + listingTitle + "\". Vào xem và phản hồi nhé.",
+                    lookup.listingId(),
+                    transactionId
+            );
+        }
 
         return new TransactionDtos.CancelRequestMutationResult(
                 loadTransactionDetail(callerId, TransactionDtos.AdminViewerRole.NONE, transactionId),
@@ -1600,6 +1675,18 @@ public class TransactionHandoverService {
                     tsNow
             );
 
+            if (notificationService != null) {
+                String listingTitle = loadListingTitle(lookup.listingId());
+                notificationService.notifyUser(
+                        cancelReq.requestedById(),
+                        OrderDtos.NotificationType.CANCEL_AGREED,
+                        "Giao dịch đã được hủy",
+                        "Hai bên đã đồng ý hủy giao dịch \"" + listingTitle + "\". Đồ vật đã được mở lại.",
+                        lookup.listingId(),
+                        transactionId
+                );
+            }
+
             return loadTransactionDetail(responderId, TransactionDtos.AdminViewerRole.NONE, transactionId);
         }
 
@@ -1659,6 +1746,18 @@ public class TransactionHandoverService {
                 responseNote != null ? responseNote : "Từ chối yêu cầu hủy, chuyển đội kiểm duyệt xem xét.",
                 tsNow
         );
+
+        if (notificationService != null) {
+            String listingTitle = loadListingTitle(lookup.listingId());
+            notificationService.notifyUser(
+                    cancelReq.requestedById(),
+                    OrderDtos.NotificationType.CANCEL_REJECTED,
+                    "Yêu cầu hủy chưa được đồng ý",
+                    "Giao dịch \"" + listingTitle + "\" đã được chuyển cho bộ phận hỗ trợ xem xét.",
+                    lookup.listingId(),
+                    transactionId
+            );
+        }
 
         return loadTransactionDetail(responderId, TransactionDtos.AdminViewerRole.NONE, transactionId);
     }
@@ -1832,7 +1931,7 @@ public class TransactionHandoverService {
             );
         }
 
-        // Latest OTP telemetry (inAppCode STRICTLY Buyer + HOAT_DONG + ACTIVE only!)
+        // Latest OTP telemetry (inAppCode STRICTLY Seller + HOAT_DONG + ACTIVE only! Seller shows code to Buyer)
         OtpRow latestOtp = findLatestOtpReadOnly(transactionId);
         TransactionDtos.HandoverOtpDto otpDto = null;
         boolean otpIsActive = false;
@@ -1849,7 +1948,7 @@ public class TransactionHandoverService {
                     ? ceilingSecondsRemaining(current, latestOtp.expiresAt())
                     : 0L;
             int remainingAttempts = Math.max(0, latestOtp.maxAttempts() - latestOtp.attemptsUsed());
-            String inAppCode = (isBuyer && viewerCanMutate && otpIsActive)
+            String inAppCode = (isSeller && viewerCanMutate && otpIsActive)
                     ? otpCrypto.decryptCode(latestOtp.id(), transactionId, latestOtp.otpCiphertext())
                     : null;
 
@@ -2150,6 +2249,20 @@ public class TransactionHandoverService {
             return "EXPIRED";
         }
         return "ACTIVE";
+    }
+
+    private String loadListingTitle(UUID listingId) {
+        if (listingId == null) {
+            return "Tin đăng";
+        }
+        List<String> titles = db.queryForList(
+                "SELECT tieu_de FROM tin_dangs WHERE ma_tin = ?",
+                String.class,
+                listingId
+        );
+        return titles.isEmpty() || titles.getFirst() == null || titles.getFirst().isBlank()
+                ? "Tin đăng"
+                : titles.getFirst();
     }
 
     private TransactionLookup lookupTransactionOrThrow(UUID transactionId) {

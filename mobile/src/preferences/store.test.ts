@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { Vibration } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useDiscovery } from '../listings/discoveryStore';
+import { buildListingSearchQuery } from '../listings/discoveryApi';
 import { triggerLightHaptic } from '../utils/haptics';
 import { getZoneLabel, usePreferences } from './store';
 
@@ -78,5 +79,18 @@ describe('usePreferences', () => {
     expect(vibrateSpy).toHaveBeenCalledTimes(1);
 
     vibrateSpy.mockRestore();
+  });
+
+  test('switching from GPS to a campus zone replaces the distance origin', () => {
+    useDiscovery.getState().setFilter({ lat: 10.878, lng: 106.806, radiusKm: 2, sort: 'distance_asc' });
+    usePreferences.getState().setDefaultLocationCode('KTX_KHU_B');
+    const params = new URLSearchParams(buildListingSearchQuery(useDiscovery.getState().filters));
+    expect(params.get('locationCode')).toBe('KTX_KHU_B');
+    expect(params.get('sort')).toBe('distance_asc');
+    expect(params.has('lat')).toBe(false);
+    expect(params.has('lng')).toBe(false);
+    expect(params.has('radiusKm')).toBe(false);
+    usePreferences.getState().setDefaultLocationCode(null);
+    expect(useDiscovery.getState().filters.locationCode).toBeUndefined();
   });
 });

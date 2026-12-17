@@ -11,8 +11,10 @@ import { NavigationContext } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav } from '../../navigation';
 import { useSession } from '../../auth/session';
+import { useNotificationsHub } from '../../notifications/store';
 import { component, primitive, semantic } from '../../theme';
 import { Icon, type AppIconName } from './Icon';
+import { NotificationBadge } from './NotificationBadge';
 
 export type BottomNavTab =
   | 'Listings'
@@ -37,6 +39,7 @@ interface NavItemSpec {
   isActive: boolean;
   disabled: boolean;
   focal?: boolean;
+  badgeCount?: number;
   testID: string;
 }
 
@@ -45,6 +48,7 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
   const insets = useContext(SafeAreaInsetsContext);
   const token = useSession((state) => state.token);
   const user = useSession((state) => state.user);
+  const badgeSummary = useNotificationsHub((state) => state.summary);
 
   const isAuthenticated = Boolean(token);
   const isMember = Boolean(token && user?.roles.includes('MEMBER'));
@@ -106,6 +110,7 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
       target: isAuthenticated ? 'MyListings' : 'Login',
       isActive: activeTab === 'MyListings',
       disabled: memberLockedOrPending,
+      badgeCount: isMember ? badgeSummary.pendingSellerRequestsCount : 0,
       testID: 'bottom-nav-my-listings',
     },
     {
@@ -115,6 +120,11 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
       target: accountTarget,
       isActive: activeTab === 'Profile' || activeTab === 'Login',
       disabled: false,
+      badgeCount: isMember
+        ? badgeSummary.unreadNotifications +
+          badgeSummary.pendingOrdersCount +
+          badgeSummary.pendingTransactionsCount
+        : 0,
       testID: 'bottom-nav-account',
     },
   ];
@@ -168,6 +178,14 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
               <View style={styles.iconSlot}>
                 {item.isActive ? <View style={styles.activeIndicator} /> : null}
                 <Icon name={item.icon} size={20} color={tint} />
+                {(item.badgeCount ?? 0) > 0 ? (
+                  <NotificationBadge
+                    count={item.badgeCount}
+                    size="sm"
+                    testID={`${item.testID}-badge`}
+                    style={styles.tabBadge}
+                  />
+                ) : null}
               </View>
             )}
             <Text
@@ -216,9 +234,15 @@ const styles = StyleSheet.create({
   },
   iconSlot: {
     height: 30,
+    minWidth: 34,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -1,
+    right: -4,
   },
   activeIndicator: {
     position: 'absolute',

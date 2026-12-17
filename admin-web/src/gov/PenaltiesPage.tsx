@@ -83,7 +83,7 @@ export default function PenaltiesPage() {
     finally { setBusy(false); }
   }
   return <section className="page-content gov-page">
-    <header className="page-heading gov-page-heading"><div><p className="eyebrow">QUẢN TRỊ CỘNG ĐỒNG · UC-40</p><h1>Quản lý thang phạt</h1><p>Quy định mức điểm trừ, phạm vi áp dụng và vòng đời sử dụng.</p></div><button type="button" className="button button-primary" onClick={() => { setSuccess(''); setEditor({ penalty: null }); }}>Thêm mức phạt</button></header>
+    <header className="page-heading gov-page-heading"><div><p className="eyebrow">QUẢN TRỊ CỘNG ĐỒNG</p><h1>Quản lý thang phạt</h1><p>Quy định mức điểm trừ, phạm vi áp dụng và vòng đời sử dụng.</p></div><button type="button" className="button button-primary" onClick={() => { setSuccess(''); setEditor({ penalty: null }); }}>Thêm mức phạt</button></header>
     {success && <p className="notice notice-success" role="status">{success}</p>}
     <p className="notice">Chỉ mức <strong>Đang sử dụng</strong> được áp dụng cho quyết định mới. Sửa hoặc ngừng mức phạt không thay đổi các quyết định trước đó.</p>
     <section className="gov-card" aria-label="Danh sách thang phạt">

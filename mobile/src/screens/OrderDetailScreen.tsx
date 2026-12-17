@@ -365,7 +365,7 @@ export default function OrderDetailScreen() {
     if (!order || !order.viewer.canStartDelivery || submitting) return;
     Alert.alert(
       'Thông báo bắt đầu giao hàng',
-      'Xác nhận bạn đang bắt đầu giao hàng theo lịch hẹn đã thống nhất. Lưu ý: đây chưa phải mốc báo đã giao — ảnh bàn giao và mã hoàn tất 6 số thực hiện tại bước bàn giao thực tế (UC-27).',
+      'Xác nhận bắt đầu giao hàng theo lịch hẹn đã thống nhất. Ảnh bàn giao và mã hoàn tất 6 số sẽ thực hiện khi gặp mặt.',
       [
         { text: 'Chưa bắt đầu', style: 'cancel' },
         {
@@ -553,8 +553,8 @@ export default function OrderDetailScreen() {
                 testID="delivery-started-banner"
                 tone="success"
                 icon="navigation"
-                title="Đã bắt đầu giao hàng (UC-26)"
-                message={`Bắt đầu lúc ${formatOrderDateTime(order.deliveryStartedAt)}. Ảnh bàn giao và mã hoàn tất 6 số thực hiện sau khi gặp mặt (UC-27).`}
+                title="Đã bắt đầu giao hàng"
+                message={`Bắt đầu lúc ${formatOrderDateTime(order.deliveryStartedAt)}. Ảnh bàn giao và mã hoàn tất 6 số thực hiện sau khi gặp mặt.`}
                 actionLabel={
                   order.status === 'DANG_GIAO'
                     ? order.viewer.isSeller
@@ -580,8 +580,8 @@ export default function OrderDetailScreen() {
               <InlineBanner
                 testID="post-delivery-cancel-notice"
                 tone="warning"
-                title="Đã ghi nhận báo đã giao (UC-27)"
-                message="Không thể tự hủy giữ chỗ sau khi người bán đã báo đã giao kèm bằng chứng. Vui lòng sử dụng luồng Yêu cầu hủy sau báo giao (UC-28)."
+                title="Đã ghi nhận báo đã giao"
+                message="Không thể tự hủy giữ chỗ sau khi người bán đã báo đã giao kèm bằng chứng. Vui lòng sử dụng luồng Yêu cầu hủy sau báo giao."
                 actionLabel="Mở bàn giao & yêu cầu hủy"
                 actionTestID="order-open-post-delivery-handover-button"
                 onActionPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
@@ -1098,7 +1098,7 @@ export default function OrderDetailScreen() {
               <View style={styles.dockColumn} testID="cancel-reservation-section">
                 {order.status === 'DANG_GIAO' ? (
                   <Text style={styles.dockHint}>
-                    Người bán chưa báo đã giao (UC-27), hai bên vẫn có thể hủy giữ chỗ nếu cần.
+                    Người bán chưa báo đã giao, hai bên vẫn có thể hủy giữ chỗ nếu cần.
                   </Text>
                 ) : null}
                 <View style={styles.rowActions}>
