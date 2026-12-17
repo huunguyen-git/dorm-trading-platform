@@ -17,6 +17,16 @@
         <rest-assured.version>5.4.0</rest-assured.version>
         <minio.version>8.5.17</minio.version>
     </properties>
+    <repositories>
+        <!-- Flyway parent POM khai báo repo GitHub Packages cần auth, gây 401 khi resolve từ m2 rỗng.
+             Ghi đè cùng id để tắt repo này; mọi artifact đều có trên Maven Central. -->
+        <repository>
+            <id>flyway-community-db-support</id>
+            <url>https://maven.pkg.github.com/flyway/flyway-community-db-support</url>
+            <releases><enabled>false</enabled></releases>
+            <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+    </repositories>
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
