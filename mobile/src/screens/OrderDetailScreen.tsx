@@ -2,6 +2,7 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -22,7 +23,11 @@ import { useOrders } from '../orders/store';
 import { useReviews } from '../reviews/store';
 import type { CreateReviewPayload, UpdateReviewPayload } from '../reviews/types';
 import { fetchTransactionDetail } from '../transactions/api';
-import { formatOtpDisplay, type HandoverOtpInfo } from '../transactions/types';
+import {
+  computeRemainingSeconds,
+  formatOtpDisplay,
+  type HandoverOtpInfo,
+} from '../transactions/types';
 import { CountdownPill } from '../components/transactions/CountdownPill';
 import {
   DeleteReviewSheet,
@@ -127,7 +132,11 @@ export default function OrderDetailScreen() {
   const [rejectProposalId, setRejectProposalId] = useState<string | null>(null);
   const [scheduleRejectReason, setScheduleRejectReason] = useState('');
   const [fallbackOtp, setFallbackOtp] = useState<HandoverOtpInfo | null>(null);
+  const [fallbackClockOffsetMs, setFallbackClockOffsetMs] = useState<number | null>(null);
+  const [otpClientExpired, setOtpClientExpired] = useState(false);
   const [hideOrderOtp, setHideOrderOtp] = useState(false);
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const expiredSyncedOtpIdRef = useRef<string | null>(null);
 
   const timePresets = useMemo(
     () => [
@@ -181,27 +190,37 @@ export default function OrderDetailScreen() {
 
   useEffect(() => {
     setFallbackOtp(null);
+    setFallbackClockOffsetMs(null);
+    setOtpClientExpired(false);
     setHideOrderOtp(false);
+    expiredSyncedOtpIdRef.current = null;
   }, [orderId]);
 
   useEffect(() => {
     if (order?.handoverOtp) {
       setFallbackOtp(order.handoverOtp);
+      setFallbackClockOffsetMs(null);
       return;
     }
     if (
       !order ||
-      !order.viewer.isSeller ||
-      isRestricted ||
       (order.status !== 'CHO_XAC_NHAN' && order.status !== 'CHO_XU_LY')
     ) {
+      setFallbackOtp(null);
+      setFallbackClockOffsetMs(null);
+      return;
+    }
+    if (!order.viewer.isSeller || isRestricted) {
       return;
     }
     let cancelled = false;
     void fetchTransactionDetail(order.id)
       .then((tx) => {
-        if (!cancelled && tx?.otp) {
-          setFallbackOtp(tx.otp);
+        if (!cancelled && tx) {
+          if (tx.otp) {
+            setFallbackOtp(tx.otp);
+          }
+          setFallbackClockOffsetMs(tx.clockOffsetMs);
         }
       })
       .catch(() => {});
@@ -209,6 +228,73 @@ export default function OrderDetailScreen() {
       cancelled = true;
     };
   }, [isRestricted, order?.handoverOtp, order?.id, order?.status, order?.viewer.isSeller]);
+
+  const activeSellerOtpId = order?.viewer.isSeller ? (order.handoverOtp ?? fallbackOtp)?.id : null;
+  const activeSellerOtpExpiresAt = order?.viewer.isSeller
+    ? (order.handoverOtp ?? fallbackOtp)?.expiresAt
+    : null;
+  const activeSellerOtpStatus = order?.viewer.isSeller
+    ? (order.handoverOtp ?? fallbackOtp)?.status
+    : null;
+
+  useEffect(() => {
+    setOtpClientExpired(false);
+    setHideOrderOtp(false);
+    if (activeSellerOtpStatus === 'ACTIVE') {
+      expiredSyncedOtpIdRef.current = null;
+    }
+  }, [activeSellerOtpId, activeSellerOtpExpiresAt, activeSellerOtpStatus]);
+
+  useEffect(() => {
+    if (typeof navigation?.addListener !== 'function') return;
+    const unsubFocus = navigation.addListener('focus', () => setIsScreenFocused(true));
+    const unsubBlur = navigation.addListener('blur', () => setIsScreenFocused(false));
+    return () => {
+      unsubFocus?.();
+      unsubBlur?.();
+    };
+  }, [navigation]);
+
+  useEffect(() => {
+    if (!orderId || !isScreenFocused || order?.status !== 'CHO_XAC_NHAN') {
+      return;
+    }
+    const interval = setInterval(() => {
+      if (AppState.currentState !== 'active' || submitting) return;
+      void loadOrderDetail(orderId);
+    }, 8000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && !submitting) {
+        void loadOrderDetail(orderId);
+      }
+    });
+    return () => {
+      clearInterval(interval);
+      appStateSub.remove();
+    };
+  }, [isScreenFocused, loadOrderDetail, order?.status, orderId, submitting]);
+
+  const sellerOtpClockOffsetMs = useMemo(() => {
+    if (!order?.handoverOtp && fallbackClockOffsetMs !== null) {
+      return fallbackClockOffsetMs;
+    }
+    const otpSnap = order?.handoverOtp;
+    if (otpSnap && otpSnap.status === 'ACTIVE' && otpSnap.expiresAt && otpSnap.remainingSeconds > 0) {
+      const expiresMs = new Date(otpSnap.expiresAt).getTime();
+      if (!Number.isNaN(expiresMs)) {
+        const derivedServerNowMs = expiresMs - otpSnap.remainingSeconds * 1000;
+        const offset = derivedServerNowMs - Date.now();
+        return Math.abs(offset) < 2000 ? 0 : offset;
+      }
+    }
+    return 0;
+  }, [
+    fallbackClockOffsetMs,
+    order?.handoverOtp?.expiresAt,
+    order?.handoverOtp?.id,
+    order?.handoverOtp?.remainingSeconds,
+    order?.handoverOtp?.status,
+  ]);
 
   useEffect(() => {
     if (order?.status === 'HOAN_TAT') {
@@ -500,7 +586,23 @@ export default function OrderDetailScreen() {
       : 'Chưa bắt đầu giao hàng';
 
   const sellerOtp = order.viewer.isSeller ? (order.handoverOtp ?? fallbackOtp) : null;
-  const sellerOtpActive = Boolean(sellerOtp && sellerOtp.status === 'ACTIVE' && sellerOtp.inAppCode);
+  const sellerOtpExhausted = Boolean(
+    sellerOtp && (sellerOtp.status === 'EXHAUSTED' || sellerOtp.remainingAttempts === 0),
+  );
+  const sellerOtpExpired = Boolean(
+    sellerOtp &&
+      (sellerOtp.status === 'EXPIRED' ||
+        (sellerOtp.status === 'ACTIVE' &&
+          (otpClientExpired ||
+            computeRemainingSeconds(sellerOtp.expiresAt, sellerOtpClockOffsetMs) <= 0))),
+  );
+  const sellerOtpActive = Boolean(
+    sellerOtp &&
+      sellerOtp.status === 'ACTIVE' &&
+      !sellerOtpExpired &&
+      !sellerOtpExhausted &&
+      sellerOtp.inAppCode,
+  );
 
   const hasStickyDock =
     order.viewer.canAccept ||
@@ -655,22 +757,35 @@ export default function OrderDetailScreen() {
 
                 <CountdownPill
                   expiresAt={sellerOtp.expiresAt}
+                  clockOffsetMs={sellerOtpClockOffsetMs}
                   ttlSeconds={sellerOtp.ttlSeconds}
                   showProgressBar
                   inactiveLabel={
-                    sellerOtp.status === 'EXHAUSTED'
+                    sellerOtpExhausted
                       ? 'Đã khóa (5/5 lượt)'
-                      : sellerOtp.status === 'EXPIRED'
+                      : sellerOtpExpired
                         ? '00:00 · Hết hạn'
                         : sellerOtp.status === 'USED'
                           ? 'Đã xác nhận'
-                          : undefined
+                          : sellerOtp.status === 'INVALIDATED'
+                            ? 'Đã đổi mã'
+                            : undefined
                   }
                   inactiveTone={
-                    sellerOtp.status === 'EXHAUSTED' || sellerOtp.status === 'EXPIRED'
-                      ? 'danger'
-                      : 'neutral'
+                    sellerOtpExhausted || sellerOtpExpired ? 'danger' : 'neutral'
                   }
+                  onExpired={() => {
+                    setOtpClientExpired(true);
+                    if (
+                      order.id &&
+                      !submitting &&
+                      sellerOtp.status === 'ACTIVE' &&
+                      expiredSyncedOtpIdRef.current !== sellerOtp.id
+                    ) {
+                      expiredSyncedOtpIdRef.current = sellerOtp.id;
+                      void loadOrderDetail(order.id);
+                    }
+                  }}
                 />
 
                 {sellerOtpActive && sellerOtp.inAppCode ? (
@@ -688,11 +803,14 @@ export default function OrderDetailScreen() {
                   </View>
                 ) : (
                   <InlineBanner
-                    tone={sellerOtp.status === 'EXHAUSTED' ? 'danger' : 'warning'}
+                    testID="order-seller-otp-inactive-banner"
+                    tone={sellerOtpExhausted ? 'danger' : 'warning'}
                     message={
-                      sellerOtp.status === 'EXHAUSTED'
+                      sellerOtpExhausted
                         ? 'Người mua đã nhập sai 5/5 lượt. Mở màn hình bàn giao để cấp lại mã mới.'
-                        : 'Mã xác nhận hiện không còn hiệu lực. Mở màn hình bàn giao để cấp mã mới.'
+                        : sellerOtpExpired
+                          ? 'Mã xác nhận đã hết hạn sau 10 phút. Mở màn hình bàn giao để cấp mã mới.'
+                          : 'Mã xác nhận hiện không còn hiệu lực. Mở màn hình bàn giao để cấp mã mới.'
                     }
                   />
                 )}
