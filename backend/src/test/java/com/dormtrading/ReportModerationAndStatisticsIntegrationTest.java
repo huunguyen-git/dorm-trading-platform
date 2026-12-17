@@ -33,6 +33,7 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
     private final List<UUID> decisions = new ArrayList<>();
     private final List<String> penalties = new ArrayList<>();
     private final List<String> searchCodes = new ArrayList<>();
+    private final List<String> searchEventIds = new ArrayList<>();
 
     private String modToken;
     private String seniorToken;
@@ -75,6 +76,9 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
         for (String p : penalties) db.update("DELETE FROM thang_phats WHERE ma_thang_phat = ?", p);
         for (String code : searchCodes) {
             db.update("DELETE FROM lich_su_tim_kiem WHERE lower(ma_mon_hoc) = ?", code);
+        }
+        for (String eventId : searchEventIds) {
+            db.update("DELETE FROM marketplace_events WHERE event_type = 'SEARCH' AND event_key = ?", eventId);
         }
         for (UUID u : users) {
             db.update("DELETE FROM lich_su_diem_uy_tin WHERE user_id = ?", u);
@@ -364,7 +368,10 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
 
         // Ba lượt lọc theo mã môn (mã gửi lên khác hoa/thường để kiểm tra chuẩn hóa) + một lượt không lọc.
         for (int i = 0; i < 3; i++) {
+            String searchId = UUID.randomUUID().toString();
+            searchEventIds.add(searchId);
             given().queryParam("courseCode", i == 0 ? searchedCode : searchedCode.toLowerCase(Locale.ROOT))
+                    .queryParam("searchId", searchId)
                     .when().get("/api/v1/listings")
                     .then().statusCode(200);
         }
@@ -417,8 +424,12 @@ class ReportModerationAndStatisticsIntegrationTest extends BaseIntegrationTest {
         createListing(sellerId, "Tin chu hoa " + suffix, upperCode, "Mon chu hoa " + suffix, 9000, "BAN_LE");
         createListing(sellerId, "Tin chu thuong " + suffix, lowerCode, "Mon chu hoa " + suffix, 9000, "BAN_LE");
 
-        given().queryParam("courseCode", upperCode).when().get("/api/v1/listings").then().statusCode(200);
-        given().queryParam("courseCode", lowerCode).when().get("/api/v1/listings").then().statusCode(200);
+        for (String code : new String[] { upperCode, lowerCode }) {
+            String searchId = UUID.randomUUID().toString();
+            searchEventIds.add(searchId);
+            given().queryParam("courseCode", code).queryParam("searchId", searchId)
+                    .when().get("/api/v1/listings").then().statusCode(200);
+        }
 
         List<Map<String, Object>> rows = topSubjectItems().stream()
                 .filter(it -> lowerCode.equalsIgnoreCase(String.valueOf(it.get("subjectCode"))))
