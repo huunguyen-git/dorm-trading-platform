@@ -289,8 +289,7 @@ export default function ReservationRequestScreen() {
             <InlineBanner
               testID="reservation-not-locked-warning"
               tone="warning"
-              title="Gửi yêu cầu chưa phải là đã giữ đồ"
-              message="Tin đăng và đồ vật chỉ được chính thức giữ chỗ sau khi người bán bấm Chấp nhận yêu cầu của bạn."
+              message="Đồ vật chỉ được giữ sau khi người bán chấp nhận yêu cầu."
             />
 
             {detailError && !preview ? (
@@ -361,8 +360,6 @@ export default function ReservationRequestScreen() {
           {preview ? (
             <>
               <View style={styles.section} testID="reservation-listing-summary">
-                <SectionHeading title="Thông tin tin đăng" />
-
                 <View style={styles.listingRow}>
                   {rawThumbUri ? (
                     <MediaImage
@@ -509,10 +506,14 @@ export default function ReservationRequestScreen() {
           <View style={styles.section}>
             <SectionHeading
               title="Lịch hẹn dự kiến (tùy chọn)"
-              subtitle="Gợi ý khung giờ & địa điểm gặp để người bán dễ dàng xem xét. Hai bên vẫn sẽ thống nhất lại sau khi chấp nhận."
+              subtitle="Gợi ý khung giờ & địa điểm gặp để người bán xem xét."
             />
 
-            <View style={styles.chipsRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsScrollRow}
+            >
               {timePresets.map((preset) => {
                 const active = meetingTimeText.trim() === preset.value;
                 return (
@@ -541,13 +542,13 @@ export default function ReservationRequestScreen() {
                   </Pressable>
                 );
               })}
-            </View>
+            </ScrollView>
 
             <FormField
               testID="reservation-time-input"
               label="Thời gian hẹn dự kiến"
               placeholder="YYYY-MM-DD HH:mm"
-              helperText="Định dạng: YYYY-MM-DD HH:mm (ví dụ 2026-11-28 18:00)"
+              helperText="Định dạng: YYYY-MM-DD HH:mm"
               value={meetingTimeText}
               onChangeText={(text) => {
                 setMeetingTimeText(text);
@@ -558,7 +559,11 @@ export default function ReservationRequestScreen() {
               editable={!mutating}
             />
 
-            <View style={styles.chipsRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsScrollRow}
+            >
               {QUICK_MEETING_LOCATIONS.map((loc) => {
                 const active = meetingLocation === loc;
                 return (
@@ -585,7 +590,7 @@ export default function ReservationRequestScreen() {
                   </Pressable>
                 );
               })}
-            </View>
+            </ScrollView>
 
             <FormField
               testID="reservation-location-input"
@@ -712,8 +717,8 @@ const styles = StyleSheet.create({
   section: {
     backgroundColor: semantic.color.bgSurface,
     paddingHorizontal: semantic.spacing.pageX,
-    paddingVertical: primitive.space[4],
-    gap: primitive.space[3],
+    paddingVertical: primitive.space[3.5 as keyof typeof primitive.space] ?? 14,
+    gap: primitive.space[2.5],
   },
   sectionGap: {
     height: primitive.space[2],
@@ -721,20 +726,20 @@ const styles = StyleSheet.create({
   },
   listingRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: primitive.space[3],
   },
   thumb: {
-    width: 68,
-    height: 68,
+    width: 56,
+    height: 56,
     borderRadius: primitive.radius.md,
     backgroundColor: semantic.color.bgTrack,
     borderWidth: 1,
     borderColor: semantic.color.borderHairline,
   },
   thumbPlaceholder: {
-    width: 68,
-    height: 68,
+    width: 56,
+    height: 56,
     borderRadius: primitive.radius.md,
     backgroundColor: semantic.color.bgTrack,
     alignItems: 'center',
@@ -865,6 +870,11 @@ const styles = StyleSheet.create({
   comboItemCond: {
     ...semantic.type.micro,
     color: semantic.color.textSecondary,
+  },
+  chipsScrollRow: {
+    flexDirection: 'row',
+    gap: primitive.space[2],
+    paddingVertical: 2,
   },
   chipsRow: {
     flexDirection: 'row',

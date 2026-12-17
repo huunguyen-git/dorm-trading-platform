@@ -570,38 +570,21 @@ export default function OrderDetailScreen() {
               statusNote={stepper.statusNote}
             />
 
-            <View style={styles.timestampsRow}>
-              <View style={styles.timestampItem}>
-                <Text style={styles.timestampLabel}>Tạo yêu cầu</Text>
-                <Text style={styles.timestampValue}>{formatOrderDateTime(order.createdAt)}</Text>
-              </View>
-              {order.reservedAt ? (
-                <View style={styles.timestampItem}>
-                  <Text style={styles.timestampLabel}>Giữ chỗ lúc</Text>
-                  <Text style={styles.timestampValue}>{formatOrderDateTime(order.reservedAt)}</Text>
-                </View>
-              ) : null}
-              {order.completedAt ? (
-                <View style={styles.timestampItem}>
-                  <Text style={styles.timestampLabel}>Hoàn tất lúc</Text>
-                  <Text style={styles.timestampValue}>{formatOrderDateTime(order.completedAt)}</Text>
-                </View>
-              ) : null}
-            </View>
+            <Text style={styles.timestampsLine}>
+              {`Tạo ${formatOrderDateTime(order.createdAt)}${
+                order.reservedAt ? ` · Giữ chỗ ${formatOrderDateTime(order.reservedAt)}` : ''
+              }${order.completedAt ? ` · Hoàn tất ${formatOrderDateTime(order.completedAt)}` : ''}`}
+            </Text>
 
-            {order.deliveryStartedAt ? (
+            {order.deliveryStartedAt && order.status === 'DANG_GIAO' ? (
               <InlineBanner
                 testID="delivery-started-banner"
                 tone="success"
                 icon="navigation"
                 title="Đã bắt đầu giao hàng"
-                message={`Bắt đầu lúc ${formatOrderDateTime(order.deliveryStartedAt)}. Ảnh bàn giao và mã hoàn tất 6 số thực hiện sau khi gặp mặt.`}
+                message={`Bắt đầu lúc ${formatOrderDateTime(order.deliveryStartedAt)}. Chụp ảnh bàn giao và xác nhận khi gặp mặt.`}
                 actionLabel={
-                  order.status === 'DANG_GIAO'
-                    ? order.viewer.isSeller
-                      ? 'Gửi ảnh & báo đã giao'
-                      : 'Mở màn hình bàn giao'
-                    : 'Xem chi tiết bàn giao'
+                  order.viewer.isSeller ? 'Gửi ảnh & báo đã giao' : 'Mở màn hình bàn giao'
                 }
                 actionTestID="order-open-handover-button"
                 onActionPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
@@ -622,7 +605,7 @@ export default function OrderDetailScreen() {
                 testID="post-delivery-cancel-notice"
                 tone="warning"
                 title="Đã ghi nhận báo đã giao"
-                message="Không thể tự hủy giữ chỗ sau khi người bán đã báo đã giao kèm bằng chứng. Vui lòng sử dụng luồng Yêu cầu hủy sau báo giao."
+                message="Đã báo giao kèm ảnh. Muốn hủy cần hai bên đồng ý trên màn hình bàn giao."
                 actionLabel="Mở bàn giao & yêu cầu hủy"
                 actionTestID="order-open-post-delivery-handover-button"
                 onActionPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
@@ -944,7 +927,7 @@ export default function OrderDetailScreen() {
               <View style={styles.section} testID="schedule-section">
                 <SectionHeading
                   title="Lịch hẹn giao nhận"
-                  subtitle="Cần cả hai bên xác nhận trước khi người bán bắt đầu giao hàng."
+                  subtitle="Hai bên xác nhận lịch trước khi bắt đầu giao hàng."
                 />
 
                 {order.scheduleConfirmed && order.meetingTime && order.meetingLocation ? (
@@ -953,14 +936,14 @@ export default function OrderDetailScreen() {
                     tone="success"
                     icon="check-circle"
                     title="Lịch hẹn đã thống nhất"
-                    message={`${formatOrderDateTime(order.meetingTime)} tại ${order.meetingLocation}. (Việc hẹn chưa chứng minh đã bàn giao hay thanh toán.)`}
+                    message={`${formatOrderDateTime(order.meetingTime)} tại ${order.meetingLocation}.`}
                   />
                 ) : (
                   <InlineBanner
                     testID="unconfirmed-schedule-banner"
                     tone="neutral"
                     icon="clock"
-                    message="Chưa có lịch hẹn chung được hai bên xác nhận. Đề xuất một phía chưa được tính là lịch đã thống nhất."
+                    message="Chưa có lịch hẹn chung được hai bên xác nhận."
                   />
                 )}
 
@@ -1753,8 +1736,8 @@ const styles = StyleSheet.create({
   section: {
     backgroundColor: semantic.color.bgSurface,
     paddingHorizontal: semantic.spacing.pageX,
-    paddingVertical: primitive.space[4],
-    gap: primitive.space[3],
+    paddingVertical: primitive.space[3.5 as keyof typeof primitive.space] ?? 14,
+    gap: primitive.space[2.5],
   },
   sectionGap: {
     height: primitive.space[2],
@@ -1777,28 +1760,9 @@ const styles = StyleSheet.create({
     color: semantic.color.textPrimary,
     fontWeight: primitive.fontWeight.semibold,
   },
-  timestampsRow: {
-    flexDirection: 'row',
-    gap: primitive.space[2],
-  },
-  timestampItem: {
-    flex: 1,
-    backgroundColor: semantic.color.bgSubtle,
-    borderRadius: primitive.radius.md,
-    paddingHorizontal: primitive.space[3],
-    paddingVertical: primitive.space[2],
-    gap: 2,
-  },
-  timestampLabel: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: primitive.fontWeight.medium,
-    color: semantic.color.textSecondary,
-  },
-  timestampValue: {
+  timestampsLine: {
     ...semantic.type.micro,
-    color: semantic.color.textPrimary,
-    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.textSecondary,
     fontVariant: ['tabular-nums'],
   },
   listingRow: {
@@ -1927,14 +1891,14 @@ const styles = StyleSheet.create({
     paddingVertical: primitive.space[2.5],
   },
   itemThumb: {
-    width: 52,
-    height: 52,
+    width: 44,
+    height: 44,
     borderRadius: 8,
     backgroundColor: semantic.color.bgSubtle,
   },
   itemThumbPlaceholder: {
-    width: 52,
-    height: 52,
+    width: 44,
+    height: 44,
     borderRadius: 8,
     backgroundColor: semantic.color.bgSubtle,
     alignItems: 'center',
