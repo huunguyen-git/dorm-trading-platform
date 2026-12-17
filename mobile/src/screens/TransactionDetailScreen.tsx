@@ -176,6 +176,7 @@ export default function TransactionDetailScreen() {
 
   const submitGuardRef = useRef(false);
   const sellerExpiredSyncedOtpIdRef = useRef<string | null>(null);
+  const skipInitialFocusRef = useRef(true);
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const otpSectionYRef = useRef(0);
 
@@ -206,6 +207,7 @@ export default function TransactionDetailScreen() {
     setExternalLightboxOpen(false);
     setToast(null);
     sellerExpiredSyncedOtpIdRef.current = null;
+    skipInitialFocusRef.current = true;
 
     if (transactionId) {
       void loadDetail(transactionId).catch(() => {});
@@ -218,7 +220,10 @@ export default function TransactionDetailScreen() {
   useEffect(() => {
     setOtpClientExpired(false);
     setHideInAppCode(false);
-  }, [detail?.otp?.id, detail?.otp?.expiresAt]);
+    if (detail?.otp?.status === 'ACTIVE') {
+      sellerExpiredSyncedOtpIdRef.current = null;
+    }
+  }, [detail?.otp?.id, detail?.otp?.expiresAt, detail?.otp?.status]);
 
   // Live 24h auto-escalation countdown for Seller waiting state (updates every 30s)
   useEffect(() => {
@@ -239,21 +244,38 @@ export default function TransactionDetailScreen() {
     return () => clearInterval(interval);
   }, [detail?.autoEscalateAt, detail?.autoEscalateRemainingSeconds, detail?.clockOffsetMs, detail?.status]);
 
-  // Live auto-sync while CHO_XAC_NHAN so Seller OTP reissue / Buyer completion reflects automatically
+  // Live auto-sync while DANG_GIAO / CHO_XAC_NHAN / CHO_XU_LY so Seller handover, OTP reissue,
+  // and Buyer completion reflect automatically without requiring manual pull-to-refresh
   useFocusEffect(
     useCallback(() => {
-      if (
-        process.env.NODE_ENV === 'test' ||
-        !transactionId ||
-        detail?.status !== 'CHO_XAC_NHAN'
-      ) {
+      if (process.env.NODE_ENV === 'test' || !transactionId) {
+        return;
+      }
+      if (skipInitialFocusRef.current) {
+        skipInitialFocusRef.current = false;
+      } else if (!submitting && !submitGuardRef.current) {
+        void loadDetail(transactionId).catch(() => {});
+      }
+      const isLiveHandoverStatus =
+        detail?.status === 'DANG_GIAO' ||
+        detail?.status === 'CHO_XAC_NHAN' ||
+        detail?.status === 'CHO_XU_LY';
+      if (!isLiveHandoverStatus) {
         return;
       }
       const interval = setInterval(() => {
         if (AppState.currentState !== 'active' || submitting || submitGuardRef.current) return;
         void loadDetail(transactionId).catch(() => {});
       }, 8000);
-      return () => clearInterval(interval);
+      const appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active' && !submitting && !submitGuardRef.current) {
+          void loadDetail(transactionId).catch(() => {});
+        }
+      });
+      return () => {
+        clearInterval(interval);
+        appStateSub.remove();
+      };
     }, [detail?.status, loadDetail, submitting, transactionId]),
   );
 
@@ -798,7 +820,435 @@ export default function TransactionDetailScreen() {
           </>
         ) : null}
 
-        {/* 2. Elevated Hero Handover Pass (Unified Status + Stepper + Deal + Dorm Spot + Parties + Checklist) */}
+        {/* 1b. Primary Handover Confirmation Workbench (Top-of-screen for instant visibility after delivery) */}
+        {showSellerWaitingWorkbench ? (
+          <>
+            <View style={styles.section} testID="seller-waiting-telemetry">
+              <View style={styles.sellerHeaderRow}>
+                <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
+                  Chờ người mua xác nhận
+                </Text>
+                <Pressable
+                  testID="seller-refresh-status-btn"
+                  disabled={detailLoading || submitting}
+                  onPress={() => void handleRefresh(true)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Làm mới trạng thái"
+                  style={({ pressed }) => [
+                    styles.compactRefreshBtn,
+                    (detailLoading || submitting) && styles.disabled,
+                    pressed && !detailLoading && !submitting && styles.pressed,
+                  ]}
+                >
+                  <Icon name="refresh-cw" size={13} color={semantic.color.accent} />
+                  <Text style={styles.compactRefreshText} numberOfLines={1}>
+                    {detailLoading ? 'Đang tải…' : 'Làm mới'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {otp ? (
+                <CountdownPill
+                  expiresAt={otp.expiresAt}
+                  clockOffsetMs={detail.clockOffsetMs}
+                  ttlSeconds={otp.ttlSeconds}
+                  showProgressBar
+                  inactiveLabel={
+                    isOtpExhausted
+                      ? 'Đã khóa (5/5 lượt)'
+                      : otp.status === 'EXPIRED'
+                        ? '00:00 · Hết hạn'
+                        : otp.status === 'USED'
+                          ? 'Đã xác nhận'
+                          : otp.status === 'INVALIDATED'
+                            ? 'Đã đổi mã'
+                            : undefined
+                  }
+                  inactiveTone={
+                    isOtpExhausted || otp.status === 'EXPIRED' ? 'danger' : 'neutral'
+                  }
+                  onExpired={() => {
+                    setOtpClientExpired(true);
+                    if (
+                      transactionId &&
+                      !submitGuardRef.current &&
+                      otp.status === 'ACTIVE' &&
+                      sellerExpiredSyncedOtpIdRef.current !== otp.id
+                    ) {
+                      sellerExpiredSyncedOtpIdRef.current = otp.id;
+                      void loadDetail(transactionId).catch(() => {});
+                    }
+                  }}
+                  headerRight={
+                    otp.attemptsUsed > 0 ? (
+                      <View style={styles.attemptsPill} testID="seller-otp-attempts">
+                        <Text
+                          numberOfLines={1}
+                          ellipsizeMode="clip"
+                          textBreakStrategy="simple"
+                          style={styles.attemptsText}
+                        >
+                          Sai {otp.attemptsUsed}/{otp.maxAttempts} lượt
+                        </Text>
+                      </View>
+                    ) : undefined
+                  }
+                />
+              ) : null}
+
+              {/* Seller In-App Confirmation Code Pass Card (given to buyer after inspecting item) */}
+              {otp && isOtpActive && otp.inAppCode ? (
+                <View style={styles.sellerOtpPassCard} testID="seller-inapp-otp-card">
+                  <View style={styles.sellerOtpPassTop}>
+                    <View style={styles.codeStripLabelRow}>
+                      <View style={styles.codeStripIconWrap}>
+                        <Icon name="key" size={14} color={semantic.color.accent} />
+                      </View>
+                      <Text style={styles.sellerOtpEyebrow} numberOfLines={1}>
+                        MÃ XÁC NHẬN GIAO HÀNG
+                      </Text>
+                      {otp.reissueCount > 0 ? (
+                        <View style={styles.reissueCountPill} testID="otp-reissue-count-badge">
+                          <Text style={styles.reissueCountText}>Lần {otp.reissueCount}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Pressable
+                      testID="toggle-inapp-otp-visibility"
+                      onPress={() => setHideInAppCode((prev) => !prev)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={hideInAppCode ? 'Hiện mã xác nhận' : 'Ẩn mã xác nhận'}
+                      style={({ pressed }) => [styles.codeStripEyeBtn, pressed && styles.pressed]}
+                    >
+                      <Icon
+                        name={hideInAppCode ? 'eye' : 'eye-off'}
+                        size={15}
+                        color={semantic.color.textSecondary}
+                      />
+                    </Pressable>
+                  </View>
+
+                  <Text
+                    selectable
+                    testID="seller-inapp-otp-code"
+                    style={styles.sellerOtpPassDigits}
+                    numberOfLines={1}
+                  >
+                    {hideInAppCode ? '••• · •••' : formatOtpDisplay(otp.inAppCode)}
+                  </Text>
+                  <Text style={styles.sellerOtpHelper}>
+                    Đọc hoặc đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.
+                  </Text>
+                </View>
+              ) : isLockedAccount ? (
+                <InlineBanner
+                  testID="seller-otp-restricted-banner"
+                  tone="danger"
+                  message="Tài khoản đang bị hạn chế nên không thể hiển thị hoặc cấp lại mã xác nhận."
+                />
+              ) : (isWaitingConfirm || isEscalated) && isOtpExhausted ? (
+                <InlineBanner
+                  testID="seller-otp-exhausted-banner"
+                  tone="danger"
+                  message="Người mua đã nhập sai hết 5/5 lượt. Bấm Gửi lại mã mới để tiếp tục xác nhận."
+                />
+              ) : (isWaitingConfirm || isEscalated) && isOtpExpired ? (
+                <InlineBanner
+                  testID="seller-otp-expired-banner"
+                  tone="warning"
+                  message="Mã xác nhận đã hết hạn. Bấm Gửi lại mã mới để cấp mã khác cho người mua."
+                />
+              ) : (
+                <InlineBanner
+                  testID="seller-otp-unavailable-banner"
+                  tone="warning"
+                  message="Mã xác nhận hiện chưa hiển thị hoặc đã đổi. Bấm Làm mới hoặc Gửi lại mã mới."
+                />
+              )}
+
+              {/* Concise 1-Line 24h Auto-Escalation Note */}
+              {escalateStr && isWaitingConfirm ? (
+                <View style={styles.escalationRow} testID="seller-24h-escalation-notice">
+                  <Icon name="clock" size={13} color={semantic.color.warning} />
+                  <Text style={styles.escalationRowText} testID="seller-24h-countdown-text">
+                    {escalateRemainingSec !== null && escalateRemainingSec > 0
+                      ? `Tự động chuyển hỗ trợ sau ${formatEscalationCountdown(escalateRemainingSec)} nếu chưa xác nhận.`
+                      : 'Đã quá 24 giờ — chuyển đội kiểm duyệt xem xét.'}
+                  </Text>
+                </View>
+              ) : null}
+
+              {/* Reissue CTA shown only when permitted or expired/exhausted/missing */}
+              {(detail.actions.canReissueOtp ||
+                ((isWaitingConfirm || isEscalated) &&
+                  (isOtpExpired || isOtpExhausted || !otp || otp.status === 'INVALIDATED'))) &&
+              !isLockedAccount ? (
+                <Pressable
+                  testID="seller-otp-reissue-btn"
+                  disabled={submitting}
+                  onPress={() => void handleReissueOtp()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Gửi lại mã mới"
+                  style={({ pressed }) => [
+                    isOtpExpired || isOtpExhausted || !otp || otp.status === 'INVALIDATED'
+                      ? styles.primaryBtn
+                      : styles.secondaryBtn,
+                    submitting && styles.disabled,
+                    pressed &&
+                      !submitting &&
+                      (isOtpExpired || isOtpExhausted || !otp || otp.status === 'INVALIDATED'
+                        ? styles.primaryBtnPressed
+                        : styles.pressed),
+                  ]}
+                >
+                  <Icon
+                    name="refresh-cw"
+                    size={15}
+                    color={
+                      isOtpExpired || isOtpExhausted || !otp || otp.status === 'INVALIDATED'
+                        ? component.button.primaryFg
+                        : semantic.color.textPrimary
+                    }
+                  />
+                  <Text
+                    style={
+                      isOtpExpired || isOtpExhausted || !otp || otp.status === 'INVALIDATED'
+                        ? styles.primaryBtnText
+                        : styles.secondaryBtnText
+                    }
+                    numberOfLines={1}
+                  >
+                    {submitting ? 'Đang gửi…' : 'Gửi lại mã mới'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={styles.sectionGap} />
+          </>
+        ) : null}
+
+        {showBuyerOtpWorkbench ? (
+          <>
+            <View
+              style={styles.otpWorkbenchSection}
+              testID="buyer-otp-workbench"
+              onLayout={(event) => {
+                otpSectionYRef.current = event.nativeEvent.layout.y;
+              }}
+            >
+              {/* Top Header Row + Crisp Draining Progress Bar */}
+              {otp ? (
+                <CountdownPill
+                  expiresAt={otp.expiresAt}
+                  clockOffsetMs={detail.clockOffsetMs}
+                  ttlSeconds={otp.ttlSeconds}
+                  showProgressBar
+                  inactiveLabel={
+                    isOtpExhausted
+                      ? 'Đã khóa'
+                      : otp.status === 'EXPIRED'
+                        ? '00:00 · Hết hạn'
+                        : otp.status === 'USED'
+                          ? 'Đã xác nhận'
+                          : otp.status === 'INVALIDATED'
+                            ? 'Đã đổi mã'
+                            : undefined
+                  }
+                  inactiveTone={
+                    isOtpExhausted || otp.status === 'EXPIRED' ? 'danger' : 'neutral'
+                  }
+                  onExpired={() => setOtpClientExpired(true)}
+                  headerLeft={
+                    <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
+                      Xác nhận nhận hàng
+                    </Text>
+                  }
+                />
+              ) : (
+                <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
+                  Xác nhận nhận hàng
+                </Text>
+              )}
+
+              <Text style={styles.otpHintText}>
+                Hỏi người bán mã xác nhận sau khi kiểm tra đồ vật, rồi nhập vào bên dưới.
+              </Text>
+
+              {/* Clean 6-Box Input */}
+              <View style={styles.otpInputWrap}>
+                <OtpCodeInput
+                  testID="handover-otp-input"
+                  value={otpInput}
+                  onChange={(next) => {
+                    setOtpInput(next);
+                    if (otpVisualStatus === 'error') {
+                      setOtpVisualStatus('idle');
+                    }
+                    if (otpErrorMsg) setOtpErrorMsg('');
+                  }}
+                  onFocus={handleOtpFocus}
+                  disabled={!isOtpActive || !detail.actions.canVerifyOtp || submitting || isLockedAccount}
+                  status={otpVisualStatus}
+                  errorShakeKey={otpShakeKey}
+                />
+              </View>
+
+              {/* Quiet Attempts Telemetry */}
+              {otp ? (
+                <View style={styles.attemptsRow} testID="otp-telemetry-row">
+                  <View
+                    testID="otp-attempts-badge"
+                    style={
+                      otp.attemptsUsed > 0 || isOtpExhausted
+                        ? [
+                            styles.attemptsPill,
+                            otp.remainingAttempts <= 2 && styles.attemptsPillWarn,
+                            otp.remainingAttempts === 0 && styles.attemptsPillDanger,
+                          ]
+                        : styles.attemptsQuietRow
+                    }
+                  >
+                    <View
+                      style={styles.attemptDotsRow}
+                      testID="otp-attempt-dots"
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      {Array.from({ length: otp.maxAttempts }, (_, dotIdx) => {
+                        const activeDot = dotIdx < otp.remainingAttempts;
+                        const dotBg = !activeDot
+                          ? semantic.color.borderStrong
+                          : otp.attemptsUsed === 0
+                            ? semantic.color.borderStrong
+                            : otp.remainingAttempts <= 2
+                              ? semantic.color.warning
+                              : semantic.color.accent;
+                        return (
+                          <View
+                            key={dotIdx}
+                            style={[
+                              styles.attemptDot,
+                              { backgroundColor: dotBg },
+                              !activeDot && styles.attemptDotSpent,
+                            ]}
+                          />
+                        );
+                      })}
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      ellipsizeMode="clip"
+                      textBreakStrategy="simple"
+                      style={[
+                        otp.attemptsUsed === 0 && !isOtpExhausted
+                          ? styles.attemptsQuietText
+                          : styles.attemptsText,
+                        otp.attemptsUsed > 0 && otp.remainingAttempts <= 2 && styles.attemptsTextWarn,
+                        otp.remainingAttempts === 0 && styles.attemptsTextDanger,
+                      ]}
+                    >
+                      {otp.attemptsUsed === 0 && !isOtpExhausted
+                        ? `${otp.maxAttempts} lượt thử`
+                        : `Còn ${otp.remainingAttempts}/${otp.maxAttempts} lượt`}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Concise Error & Recovery Banners */}
+              {otpErrorMsg ? (
+                <InlineBanner testID="otp-error-banner" tone="danger" message={otpErrorMsg} />
+              ) : null}
+
+              {isOtpExhausted ? (
+                <InlineBanner
+                  testID="otp-exhausted-banner"
+                  tone="danger"
+                  message="Đã nhập sai 5/5 lượt. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên."
+                />
+              ) : isOtpExpired ? (
+                <InlineBanner
+                  testID="otp-expired-banner"
+                  tone="warning"
+                  message="Mã đã hết hạn. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên."
+                />
+              ) : null}
+
+              {/* Primary CTA & Subtle Secondary Reissue Link */}
+              {isOtpExhausted || isOtpExpired ? (
+                detail.actions.canReissueOtp && !isLockedAccount ? (
+                  <Pressable
+                    testID="otp-reissue-btn"
+                    disabled={submitting}
+                    onPress={() => void handleReissueOtp()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Gửi lại mã"
+                    accessibilityState={{ disabled: submitting, busy: submitting }}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      submitting && styles.disabled,
+                      pressed && !submitting && styles.primaryBtnPressed,
+                    ]}
+                  >
+                    <Icon name="refresh-cw" size={16} color={component.button.primaryFg} />
+                    <Text style={styles.primaryBtnText}>
+                      {submitting ? 'Đang gửi lại…' : 'Gửi lại mã'}
+                    </Text>
+                  </Pressable>
+                ) : null
+              ) : (
+                <>
+                  <Pressable
+                    testID="otp-confirm-submit-btn"
+                    disabled={!canBuyerSubmitOtp}
+                    onPress={() => void handleOtpSubmit()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Xác nhận đã nhận hàng"
+                    accessibilityState={{ disabled: !canBuyerSubmitOtp, busy: submitting }}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      !canBuyerSubmitOtp && styles.disabled,
+                      pressed && canBuyerSubmitOtp && styles.primaryBtnPressed,
+                    ]}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator size="small" color={component.button.primaryFg} />
+                    ) : (
+                      <Icon name="check-circle" size={17} color={component.button.primaryFg} />
+                    )}
+                    <Text style={styles.primaryBtnText}>
+                      {submitting ? 'Đang xác nhận…' : 'Xác nhận đã nhận hàng'}
+                    </Text>
+                  </Pressable>
+
+                  {detail.actions.canReissueOtp && !isLockedAccount ? (
+                    <Pressable
+                      testID="otp-reissue-btn"
+                      disabled={submitting}
+                      onPress={() => void handleReissueOtp()}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Gửi lại mã"
+                      style={({ pressed }) => [
+                        styles.ghostBtn,
+                        submitting && styles.disabled,
+                        pressed && !submitting && styles.pressed,
+                      ]}
+                    >
+                      <Icon name="refresh-cw" size={14} color={semantic.color.accent} />
+                      <Text style={styles.ghostBtnText}>Gửi lại mã</Text>
+                    </Pressable>
+                  ) : null}
+                </>
+              )}
+            </View>
+            <View style={styles.sectionGap} />
+          </>
+        ) : null}
+
+        {/* 2. Elevated Hero Handover Pass (Unified Status + Stepper + Deal + Dorm Spot + Parties) */}
         <View style={styles.heroPass} testID="transaction-deal-context">
           <View style={styles.statusHeaderRow}>
             <StatusIndicator
@@ -1201,418 +1651,6 @@ export default function TransactionDetailScreen() {
                   );
                 })}
               </View>
-            </View>
-            <View style={styles.sectionGap} />
-          </>
-        ) : null}
-
-        {/* 9. Buyer Verification Card (Fintech-Grade Clean Surface) */}
-        {showBuyerOtpWorkbench ? (
-          <>
-            <View
-              style={styles.otpWorkbenchSection}
-              testID="buyer-otp-workbench"
-              onLayout={(event) => {
-                otpSectionYRef.current = event.nativeEvent.layout.y;
-              }}
-            >
-              {/* Top Header Row + Crisp Draining Progress Bar */}
-              {otp ? (
-                <CountdownPill
-                  expiresAt={otp.expiresAt}
-                  clockOffsetMs={detail.clockOffsetMs}
-                  ttlSeconds={otp.ttlSeconds}
-                  showProgressBar
-                  inactiveLabel={
-                    isOtpExhausted
-                      ? 'Đã khóa'
-                      : otp.status === 'EXPIRED'
-                        ? '00:00 · Hết hạn'
-                        : otp.status === 'USED'
-                          ? 'Đã xác nhận'
-                          : otp.status === 'INVALIDATED'
-                            ? 'Đã đổi mã'
-                            : undefined
-                  }
-                  inactiveTone={
-                    isOtpExhausted || otp.status === 'EXPIRED' ? 'danger' : 'neutral'
-                  }
-                  onExpired={() => setOtpClientExpired(true)}
-                  headerLeft={
-                    <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
-                      Xác nhận nhận hàng
-                    </Text>
-                  }
-                />
-              ) : (
-                <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
-                  Xác nhận nhận hàng
-                </Text>
-              )}
-
-              <Text style={styles.otpHintText}>
-                Hỏi người bán mã xác nhận sau khi kiểm tra đồ vật, rồi nhập vào bên dưới.
-              </Text>
-
-              {/* Clean 6-Box Input */}
-              <View style={styles.otpInputWrap}>
-                <OtpCodeInput
-                  testID="handover-otp-input"
-                  value={otpInput}
-                  onChange={(next) => {
-                    setOtpInput(next);
-                    if (otpVisualStatus === 'error') {
-                      setOtpVisualStatus('idle');
-                    }
-                    if (otpErrorMsg) setOtpErrorMsg('');
-                  }}
-                  onFocus={handleOtpFocus}
-                  disabled={!isOtpActive || !detail.actions.canVerifyOtp || submitting || isLockedAccount}
-                  status={otpVisualStatus}
-                  errorShakeKey={otpShakeKey}
-                />
-              </View>
-
-              {/* Quiet Attempts Telemetry */}
-              {otp ? (
-                <View style={styles.attemptsRow} testID="otp-telemetry-row">
-                  <View
-                    testID="otp-attempts-badge"
-                    style={
-                      otp.attemptsUsed > 0 || isOtpExhausted
-                        ? [
-                            styles.attemptsPill,
-                            otp.remainingAttempts <= 2 && styles.attemptsPillWarn,
-                            otp.remainingAttempts === 0 && styles.attemptsPillDanger,
-                          ]
-                        : styles.attemptsQuietRow
-                    }
-                  >
-                    <View
-                      style={styles.attemptDotsRow}
-                      testID="otp-attempt-dots"
-                      accessibilityElementsHidden
-                      importantForAccessibility="no-hide-descendants"
-                    >
-                      {Array.from({ length: otp.maxAttempts }, (_, dotIdx) => {
-                        const activeDot = dotIdx < otp.remainingAttempts;
-                        const dotBg = !activeDot
-                          ? semantic.color.borderStrong
-                          : otp.attemptsUsed === 0
-                            ? semantic.color.borderStrong
-                            : otp.remainingAttempts <= 2
-                              ? semantic.color.warning
-                              : semantic.color.accent;
-                        return (
-                          <View
-                            key={dotIdx}
-                            style={[
-                              styles.attemptDot,
-                              { backgroundColor: dotBg },
-                              !activeDot && styles.attemptDotSpent,
-                            ]}
-                          />
-                        );
-                      })}
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      ellipsizeMode="clip"
-                      textBreakStrategy="simple"
-                      style={[
-                        otp.attemptsUsed === 0 && !isOtpExhausted
-                          ? styles.attemptsQuietText
-                          : styles.attemptsText,
-                        otp.attemptsUsed > 0 && otp.remainingAttempts <= 2 && styles.attemptsTextWarn,
-                        otp.remainingAttempts === 0 && styles.attemptsTextDanger,
-                      ]}
-                    >
-                      {otp.attemptsUsed === 0 && !isOtpExhausted
-                        ? `${otp.maxAttempts} lượt thử`
-                        : `Còn ${otp.remainingAttempts}/${otp.maxAttempts} lượt`}
-                    </Text>
-                  </View>
-                </View>
-              ) : null}
-
-              {/* Concise Error & Recovery Banners */}
-              {otpErrorMsg ? (
-                <InlineBanner testID="otp-error-banner" tone="danger" message={otpErrorMsg} />
-              ) : null}
-
-              {isOtpExhausted ? (
-                <InlineBanner
-                  testID="otp-exhausted-banner"
-                  tone="danger"
-                  message="Đã nhập sai 5/5 lượt. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên."
-                />
-              ) : isOtpExpired ? (
-                <InlineBanner
-                  testID="otp-expired-banner"
-                  tone="warning"
-                  message="Mã đã hết hạn. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên."
-                />
-              ) : null}
-
-              {/* Primary CTA & Subtle Secondary Reissue Link */}
-              {isOtpExhausted || isOtpExpired ? (
-                detail.actions.canReissueOtp && !isLockedAccount ? (
-                  <Pressable
-                    testID="otp-reissue-btn"
-                    disabled={submitting}
-                    onPress={() => void handleReissueOtp()}
-                    accessibilityRole="button"
-                    accessibilityLabel="Gửi lại mã"
-                    accessibilityState={{ disabled: submitting, busy: submitting }}
-                    style={({ pressed }) => [
-                      styles.primaryBtn,
-                      submitting && styles.disabled,
-                      pressed && !submitting && styles.primaryBtnPressed,
-                    ]}
-                  >
-                    <Icon name="refresh-cw" size={16} color={component.button.primaryFg} />
-                    <Text style={styles.primaryBtnText}>
-                      {submitting ? 'Đang gửi lại…' : 'Gửi lại mã'}
-                    </Text>
-                  </Pressable>
-                ) : null
-              ) : (
-                <>
-                  <Pressable
-                    testID="otp-confirm-submit-btn"
-                    disabled={!canBuyerSubmitOtp}
-                    onPress={() => void handleOtpSubmit()}
-                    accessibilityRole="button"
-                    accessibilityLabel="Xác nhận đã nhận hàng"
-                    accessibilityState={{ disabled: !canBuyerSubmitOtp, busy: submitting }}
-                    style={({ pressed }) => [
-                      styles.primaryBtn,
-                      !canBuyerSubmitOtp && styles.disabled,
-                      pressed && canBuyerSubmitOtp && styles.primaryBtnPressed,
-                    ]}
-                  >
-                    {submitting ? (
-                      <ActivityIndicator size="small" color={component.button.primaryFg} />
-                    ) : (
-                      <Icon name="check-circle" size={17} color={component.button.primaryFg} />
-                    )}
-                    <Text style={styles.primaryBtnText}>
-                      {submitting ? 'Đang xác nhận…' : 'Xác nhận đã nhận hàng'}
-                    </Text>
-                  </Pressable>
-
-                  {detail.actions.canReissueOtp && !isLockedAccount ? (
-                    <Pressable
-                      testID="otp-reissue-btn"
-                      disabled={submitting}
-                      onPress={() => void handleReissueOtp()}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel="Gửi lại mã"
-                      style={({ pressed }) => [
-                        styles.ghostBtn,
-                        submitting && styles.disabled,
-                        pressed && !submitting && styles.pressed,
-                      ]}
-                    >
-                      <Icon name="refresh-cw" size={14} color={semantic.color.accent} />
-                      <Text style={styles.ghostBtnText}>Gửi lại mã</Text>
-                    </Pressable>
-                  ) : null}
-                </>
-              )}
-            </View>
-            <View style={styles.sectionGap} />
-          </>
-        ) : null}
-
-        {/* 10. Seller Waiting Card (CHO_XAC_NHAN / CHO_XU_LY) */}
-        {showSellerWaitingWorkbench ? (
-          <>
-            <View style={styles.section} testID="seller-waiting-telemetry">
-              <View style={styles.sellerHeaderRow}>
-                <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
-                  Chờ người mua xác nhận
-                </Text>
-                <Pressable
-                  testID="seller-refresh-status-btn"
-                  disabled={detailLoading || submitting}
-                  onPress={() => void handleRefresh(true)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Làm mới trạng thái"
-                  style={({ pressed }) => [
-                    styles.compactRefreshBtn,
-                    (detailLoading || submitting) && styles.disabled,
-                    pressed && !detailLoading && !submitting && styles.pressed,
-                  ]}
-                >
-                  <Icon name="refresh-cw" size={13} color={semantic.color.accent} />
-                  <Text style={styles.compactRefreshText} numberOfLines={1}>
-                    {detailLoading ? 'Đang tải…' : 'Làm mới'}
-                  </Text>
-                </Pressable>
-              </View>
-
-              {otp ? (
-                <CountdownPill
-                  expiresAt={otp.expiresAt}
-                  clockOffsetMs={detail.clockOffsetMs}
-                  ttlSeconds={otp.ttlSeconds}
-                  showProgressBar
-                  inactiveLabel={
-                    isOtpExhausted
-                      ? 'Đã khóa (5/5 lượt)'
-                      : otp.status === 'EXPIRED'
-                        ? '00:00 · Hết hạn'
-                        : otp.status === 'USED'
-                          ? 'Đã xác nhận'
-                          : otp.status === 'INVALIDATED'
-                            ? 'Đã đổi mã'
-                            : undefined
-                  }
-                  inactiveTone={
-                    isOtpExhausted || otp.status === 'EXPIRED' ? 'danger' : 'neutral'
-                  }
-                  onExpired={() => {
-                    setOtpClientExpired(true);
-                    if (
-                      transactionId &&
-                      !submitGuardRef.current &&
-                      otp.status === 'ACTIVE' &&
-                      sellerExpiredSyncedOtpIdRef.current !== otp.id
-                    ) {
-                      sellerExpiredSyncedOtpIdRef.current = otp.id;
-                      void loadDetail(transactionId).catch(() => {});
-                    }
-                  }}
-                  headerRight={
-                    otp.attemptsUsed > 0 ? (
-                      <View style={styles.attemptsPill} testID="seller-otp-attempts">
-                        <Text
-                          numberOfLines={1}
-                          ellipsizeMode="clip"
-                          textBreakStrategy="simple"
-                          style={styles.attemptsText}
-                        >
-                          Sai {otp.attemptsUsed}/{otp.maxAttempts} lượt
-                        </Text>
-                      </View>
-                    ) : undefined
-                  }
-                />
-              ) : null}
-
-              {/* Seller In-App Confirmation Code Pass Card (given to buyer after inspecting item) */}
-              {otp && isOtpActive && otp.inAppCode ? (
-                <View style={styles.sellerOtpPassCard} testID="seller-inapp-otp-card">
-                  <View style={styles.sellerOtpPassTop}>
-                    <View style={styles.codeStripLabelRow}>
-                      <View style={styles.codeStripIconWrap}>
-                        <Icon name="key" size={14} color={semantic.color.accent} />
-                      </View>
-                      <Text style={styles.sellerOtpEyebrow} numberOfLines={1}>
-                        MÃ XÁC NHẬN GIAO HÀNG
-                      </Text>
-                      {otp.reissueCount > 0 ? (
-                        <View style={styles.reissueCountPill} testID="otp-reissue-count-badge">
-                          <Text style={styles.reissueCountText}>Lần {otp.reissueCount}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Pressable
-                      testID="toggle-inapp-otp-visibility"
-                      onPress={() => setHideInAppCode((prev) => !prev)}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={hideInAppCode ? 'Hiện mã xác nhận' : 'Ẩn mã xác nhận'}
-                      style={({ pressed }) => [styles.codeStripEyeBtn, pressed && styles.pressed]}
-                    >
-                      <Icon
-                        name={hideInAppCode ? 'eye' : 'eye-off'}
-                        size={15}
-                        color={semantic.color.textSecondary}
-                      />
-                    </Pressable>
-                  </View>
-
-                  <Text
-                    selectable
-                    testID="seller-inapp-otp-code"
-                    style={styles.sellerOtpPassDigits}
-                    numberOfLines={1}
-                  >
-                    {hideInAppCode ? '••• · •••' : formatOtpDisplay(otp.inAppCode)}
-                  </Text>
-                  <Text style={styles.sellerOtpHelper}>
-                    Đọc hoặc đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.
-                  </Text>
-                </View>
-              ) : null}
-
-              {isWaitingConfirm && isOtpExhausted ? (
-                <InlineBanner
-                  testID="seller-otp-exhausted-banner"
-                  tone="danger"
-                  message="Người mua đã nhập sai hết 5/5 lượt. Bấm Gửi lại mã mới để tiếp tục xác nhận."
-                />
-              ) : isWaitingConfirm && isOtpExpired ? (
-                <InlineBanner
-                  testID="seller-otp-expired-banner"
-                  tone="warning"
-                  message="Mã xác nhận đã hết hạn. Bấm Gửi lại mã mới để cấp mã khác cho người mua."
-                />
-              ) : null}
-
-              {/* Concise 1-Line 24h Auto-Escalation Note */}
-              {escalateStr && isWaitingConfirm ? (
-                <View style={styles.escalationRow} testID="seller-24h-escalation-notice">
-                  <Icon name="clock" size={13} color={semantic.color.warning} />
-                  <Text style={styles.escalationRowText} testID="seller-24h-countdown-text">
-                    {escalateRemainingSec !== null && escalateRemainingSec > 0
-                      ? `Tự động chuyển hỗ trợ sau ${formatEscalationCountdown(escalateRemainingSec)} nếu chưa xác nhận.`
-                      : 'Đã quá 24 giờ — chuyển đội kiểm duyệt xem xét.'}
-                  </Text>
-                </View>
-              ) : null}
-
-              {/* Reissue CTA shown only when permitted or expired/exhausted */}
-              {(detail.actions.canReissueOtp ||
-                (isWaitingConfirm && (isOtpExpired || isOtpExhausted))) &&
-              !isLockedAccount ? (
-                <Pressable
-                  testID="seller-otp-reissue-btn"
-                  disabled={submitting}
-                  onPress={() => void handleReissueOtp()}
-                  accessibilityRole="button"
-                  accessibilityLabel="Gửi lại mã mới"
-                  style={({ pressed }) => [
-                    isOtpExpired || isOtpExhausted ? styles.primaryBtn : styles.secondaryBtn,
-                    submitting && styles.disabled,
-                    pressed && !submitting && (isOtpExpired || isOtpExhausted ? styles.primaryBtnPressed : styles.pressed),
-                  ]}
-                >
-                  <Icon
-                    name="refresh-cw"
-                    size={15}
-                    color={
-                      isOtpExpired || isOtpExhausted
-                        ? component.button.primaryFg
-                        : semantic.color.textPrimary
-                    }
-                  />
-                  <Text
-                    style={
-                      isOtpExpired || isOtpExhausted
-                        ? styles.primaryBtnText
-                        : styles.secondaryBtnText
-                    }
-                    numberOfLines={1}
-                  >
-                    {submitting ? 'Đang gửi…' : 'Gửi lại mã mới'}
-                  </Text>
-                </Pressable>
-              ) : null}
             </View>
             <View style={styles.sectionGap} />
           </>

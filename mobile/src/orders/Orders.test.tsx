@@ -2278,4 +2278,101 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
       jest.useRealTimers();
     }
   });
+
+  test('UC-27: OrderDetailScreen keeps Seller OTP visible under +15m device clock skew using serverNow and shows restricted banner when Seller is BI_KHOA', async () => {
+    useSession.setState({ token: 'seller-jwt', user: sellerUser, loading: false });
+    mockRouteParams = { id: 'order-otp-skew' };
+
+    const serverNowIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const skewedExpiresAtIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+
+    mockedApi.mockResolvedValueOnce(
+      makeOrderDetail({
+        id: 'order-otp-skew',
+        status: 'CHO_XAC_NHAN',
+        reportedDeliveredAt: serverNowIso,
+        serverNow: serverNowIso,
+        viewer: {
+          isBuyer: false,
+          isSeller: true,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: true,
+        },
+        handoverOtp: {
+          id: 'otp-skew-1',
+          status: 'ACTIVE',
+          issuedAt: serverNowIso,
+          expiresAt: skewedExpiresAtIso,
+          remainingSeconds: 600,
+          ttlSeconds: 600,
+          reissueCount: 0,
+          attemptsUsed: 0,
+          maxAttempts: 5,
+          remainingAttempts: 5,
+          inAppCode: '804219',
+        },
+      }),
+    );
+
+    const { unmount } = render(<OrderDetailScreen />);
+    expect(await screen.findByTestId('order-seller-otp-code')).toBeTruthy();
+    expect(screen.getByTestId('order-seller-otp-code').props.children).toBe('804 · 219');
+    unmount();
+
+    // Restricted (BI_KHOA) Seller gets restricted banner instead of misleading inactive banner
+    useOrders.getState().reset();
+    useSession.setState({
+      token: 'seller-jwt',
+      user: { ...sellerUser, accountStatus: 'BI_KHOA' },
+      restriction: {
+        accountStatus: 'BI_KHOA',
+        lockType: 'KHOA_TAM_THOI',
+        reason: 'Điểm uy tín thấp',
+        lockedUntil: '2026-12-30T00:00:00Z',
+        appealable: true,
+        reputationScore: 60,
+        message: 'Tài khoản tạm thời bị khóa do điểm uy tín thấp.',
+      },
+      loading: false,
+    });
+    mockedApi.mockResolvedValueOnce(
+      makeOrderDetail({
+        id: 'order-otp-skew',
+        status: 'CHO_XAC_NHAN',
+        reportedDeliveredAt: serverNowIso,
+        serverNow: serverNowIso,
+        viewer: {
+          isBuyer: false,
+          isSeller: true,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: true,
+        },
+        handoverOtp: {
+          id: 'otp-skew-1',
+          status: 'ACTIVE',
+          issuedAt: serverNowIso,
+          expiresAt: skewedExpiresAtIso,
+          remainingSeconds: 600,
+          ttlSeconds: 600,
+          reissueCount: 0,
+          attemptsUsed: 0,
+          maxAttempts: 5,
+          remainingAttempts: 5,
+          inAppCode: null,
+        },
+      }),
+    );
+
+    render(<OrderDetailScreen />);
+    expect(await screen.findByTestId('order-seller-otp-restricted-banner')).toBeTruthy();
+    expect(screen.queryByTestId('order-seller-otp-code')).toBeNull();
+  });
 });

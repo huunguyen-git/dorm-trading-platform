@@ -294,6 +294,35 @@ describe('takePhotoWithCamera', () => {
     });
   });
 
+  test('normalizes Android/iOS camera photo with missing mimeType or HEIC to JPEG fallback', async () => {
+    mockedPicker.requestCameraPermissionsAsync.mockResolvedValue({
+      granted: true,
+      status: 'granted',
+      canAskAgain: true,
+      expires: 'never',
+    } as ImagePicker.CameraPermissionResponse);
+    mockedPicker.launchCameraAsync.mockResolvedValue({
+      canceled: false,
+      assets: [
+        {
+          uri: 'content://media/external/images/media/9012',
+          fileName: 'IMG_001.HEIC',
+          mimeType: 'image/heic',
+          fileSize: 210000,
+          width: 1200,
+          height: 900,
+        },
+      ],
+    });
+
+    await expect(takePhotoWithCamera()).resolves.toMatchObject({
+      uri: 'content://media/external/images/media/9012',
+      fileName: 'camera-photo.jpg',
+      mimeType: 'image/jpeg',
+      fileSize: 210000,
+    });
+  });
+
   test('handles unsupported camera gracefully on web', async () => {
     Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
     mockedPicker.launchCameraAsync.mockRejectedValue(new Error('Camera not available'));
