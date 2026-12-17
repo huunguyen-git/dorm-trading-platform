@@ -2056,4 +2056,89 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
     fireEvent.press(screen.getByTestId('reservation-open-existing-order'));
     expect(mockReplace).toHaveBeenCalledWith('OrderDetail', { id: 'order-existing-88' });
   });
+
+  test('UC-27: OrderDetailScreen surfaces active 6-digit OTP to Seller only and provides handover dock CTAs', async () => {
+    useSession.setState({ token: 'seller-jwt', user: sellerUser, loading: false });
+    mockRouteParams = { id: 'order-otp-1' };
+
+    mockedApi.mockResolvedValueOnce(
+      makeOrderDetail({
+        id: 'order-otp-1',
+        status: 'CHO_XAC_NHAN',
+        reportedDeliveredAt: '2026-12-02T11:30:00Z',
+        viewer: {
+          isBuyer: false,
+          isSeller: true,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: true,
+        },
+        handoverOtp: {
+          id: 'otp-order-1',
+          status: 'ACTIVE',
+          issuedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 9 * 60 * 1000).toISOString(),
+          remainingSeconds: 540,
+          ttlSeconds: 600,
+          reissueCount: 0,
+          attemptsUsed: 0,
+          maxAttempts: 5,
+          remainingAttempts: 5,
+          inAppCode: '482915',
+        },
+      }),
+    );
+
+    const { unmount } = render(<OrderDetailScreen />);
+    expect(await screen.findByTestId('order-seller-otp-card')).toBeTruthy();
+    expect(screen.getByTestId('order-seller-otp-code').props.children).toBe('482 · 915');
+    fireEvent.press(screen.getByTestId('order-seller-otp-open-handover'));
+    expect(mockNavigate).toHaveBeenCalledWith('TransactionDetail', { id: 'order-otp-1' });
+    unmount();
+
+    // Buyer NEVER sees Seller OTP card on OrderDetailScreen, gets OTP entry CTA
+    mockNavigate.mockClear();
+    useOrders.getState().reset();
+    useSession.setState({ token: 'buyer-jwt', user: buyerUser, loading: false });
+    mockedApi.mockResolvedValueOnce(
+      makeOrderDetail({
+        id: 'order-otp-1',
+        status: 'CHO_XAC_NHAN',
+        reportedDeliveredAt: '2026-12-02T11:30:00Z',
+        viewer: {
+          isBuyer: true,
+          isSeller: false,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: true,
+        },
+        handoverOtp: {
+          id: 'otp-order-1',
+          status: 'ACTIVE',
+          issuedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 9 * 60 * 1000).toISOString(),
+          remainingSeconds: 540,
+          ttlSeconds: 600,
+          reissueCount: 0,
+          attemptsUsed: 0,
+          maxAttempts: 5,
+          remainingAttempts: 5,
+          inAppCode: null,
+        },
+      }),
+    );
+
+    render(<OrderDetailScreen />);
+    expect(await screen.findByTestId('order-buyer-handover-card')).toBeTruthy();
+    expect(screen.queryByTestId('order-seller-otp-card')).toBeNull();
+    expect(screen.queryByText(/482/)).toBeNull();
+    fireEvent.press(screen.getByTestId('dock-post-delivery-handover-button'));
+    expect(mockNavigate).toHaveBeenCalledWith('TransactionDetail', { id: 'order-otp-1' });
+  });
 });

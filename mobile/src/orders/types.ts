@@ -1,6 +1,7 @@
 import type { InventoryItemStatus } from '../inventory/types';
 import type { CollapsibleAlertTone, StatusTone, StatusVariant } from '../components/ui';
 import type { OrderReviewSummary, ReviewStatus } from '../reviews/types';
+import type { HandoverOtpInfo } from '../transactions/types';
 
 export type OrderStatus =
   | 'YEU_CAU'
@@ -130,6 +131,7 @@ export interface OrderDetail {
   version: number;
   viewer: OrderViewerFlags;
   reviewSummary?: OrderReviewSummary | null;
+  handoverOtp?: HandoverOtpInfo | null;
 }
 
 export interface OrderPage {

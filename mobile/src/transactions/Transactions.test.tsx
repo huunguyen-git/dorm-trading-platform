@@ -423,6 +423,9 @@ describe('UC-27 Seller Handover Flow (photo validation, camera/library upload, 0
     // Submit opens confirmation sheet -> confirm calls POST /transactions/tx-100/deliver
     fireEvent.press(screen.getByTestId('report-delivered-btn'));
     expect(await screen.findByTestId('report-delivered-confirm-sheet')).toBeTruthy();
+    expect(
+      screen.getByText(/Mã xác nhận sẽ hiện ngay trên màn hình của bạn/),
+    ).toBeTruthy();
     fireEvent.press(screen.getByTestId('report-delivered-confirm-btn'));
 
     expect(await screen.findByTestId('seller-waiting-telemetry')).toBeTruthy();
