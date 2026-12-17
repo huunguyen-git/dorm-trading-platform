@@ -3,14 +3,19 @@ import { api } from '../api/client';
 import { useSession } from '../auth/session';
 import { fetchNotifications } from '../orders/api';
 import { useOrders } from '../orders/store';
+import type { AppNotification } from '../orders/types';
 import { useTransactions } from '../transactions/store';
 import {
   clearLocalPushDedup,
   clearPresentedNotifications,
   notificationSessionId,
+  presentLocalMessageNotification,
   presentLocalPushNotification,
   registerDevicePushToken,
+  resolveNotificationTarget,
   syncAppBadgeCount,
+  type LatestMessageHint,
+  type NotificationRouteTarget,
   type PushRegistrationResult,
 } from './pushService';
 
@@ -20,6 +25,16 @@ export interface BadgeSummary {
   pendingOrdersCount: number;
   pendingTransactionsCount: number;
   pendingSellerRequestsCount: number;
+  latestNotification?: AppNotification | null;
+  latestUnreadMessage?: LatestMessageHint | null;
+}
+
+export interface InAppNotificationBanner {
+  id: string;
+  title: string;
+  body: string;
+  target: NotificationRouteTarget;
+  seq: number;
 }
 
 const EMPTY_SUMMARY: BadgeSummary = {
@@ -28,6 +43,8 @@ const EMPTY_SUMMARY: BadgeSummary = {
   pendingOrdersCount: 0,
   pendingTransactionsCount: 0,
   pendingSellerRequestsCount: 0,
+  latestNotification: null,
+  latestUnreadMessage: null,
 };
 
 interface NotificationsHubState {
@@ -36,9 +53,12 @@ interface NotificationsHubState {
   initializedForUserId: string | null;
   lastUnreadSnapshot: number | null;
   seenNotificationIds: Set<string>;
+  seenMessageIds: Set<string>;
+  inAppBanner: InAppNotificationBanner | null;
   pushRegistration: 'idle' | 'registering' | PushRegistrationResult;
   refreshSummary: (options?: { triggerPushForNew?: boolean }) => Promise<BadgeSummary>;
   ensurePushRegistered: (recheckPermissions?: boolean) => Promise<void>;
+  dismissInAppBanner: () => void;
   decrementUnreadNotifications: () => void;
   clearUnreadNotifications: () => void;
   decrementUnreadMessages: (amount?: number) => void;
@@ -48,6 +68,7 @@ interface NotificationsHubState {
 let pushRegistrationRequest: AbortController | null = null;
 let pendingPermissionRecheck = false;
 let sessionGeneration = 0;
+let inAppBannerSeq = 0;
 
 export const useNotificationsHub = create<NotificationsHubState>((set, get) => ({
   summary: { ...EMPTY_SUMMARY },
@@ -55,7 +76,11 @@ export const useNotificationsHub = create<NotificationsHubState>((set, get) => (
   initializedForUserId: null,
   lastUnreadSnapshot: null,
   seenNotificationIds: new Set<string>(),
+  seenMessageIds: new Set<string>(),
+  inAppBanner: null,
   pushRegistration: 'idle',
+
+  dismissInAppBanner: () => set({ inAppBanner: null }),
 
   ensurePushRegistered: async (recheckPermissions = false) => {
     const { token, user } = useSession.getState();
@@ -109,6 +134,8 @@ export const useNotificationsHub = create<NotificationsHubState>((set, get) => (
         pendingOrdersCount: Math.max(0, Number(dto.pendingOrdersCount ?? 0)),
         pendingTransactionsCount: Math.max(0, Number(dto.pendingTransactionsCount ?? 0)),
         pendingSellerRequestsCount: Math.max(0, Number(dto.pendingSellerRequestsCount ?? 0)),
+        latestNotification: dto.latestNotification ?? null,
+        latestUnreadMessage: dto.latestUnreadMessage ?? null,
       };
 
       const prevUnread = get().lastUnreadSnapshot;
@@ -127,40 +154,101 @@ export const useNotificationsHub = create<NotificationsHubState>((set, get) => (
         lastUnreadSnapshot: next.unreadNotifications,
       });
 
-      // When polling detects brand-new unread notifications during an active session,
-      // deliver an OS banner alert so the user sees it immediately even without remote FCM setup.
-      if (
-        triggerPushForNew &&
-        isSameUser &&
-        prevUnread !== null &&
-        next.unreadNotifications > prevUnread
-      ) {
-        try {
-          const latest = await fetchNotifications({ page: 0, size: 5 });
-          if (!isCurrent()) return get().summary;
-          const seen = new Set(get().seenNotificationIds);
-          const freshItems = latest.items.filter((item) => !item.read && !seen.has(item.id));
-          for (const item of freshItems.slice(0, 2)) {
-            seen.add(item.id);
-            if (sessionId) await presentLocalPushNotification(item, sessionId);
-            if (!isCurrent()) return get().summary;
-          }
-          useOrders.setState({ notifications: latest.items, unreadCount: latest.unreadCount });
-          set({ seenNotificationIds: seen });
-        } catch {
-          // Non-blocking fallback when fetching details.
-        }
-      } else if (!isSameUser || prevUnread === null) {
+      const seenNotifs = new Set(get().seenNotificationIds);
+      const seenMsgs = new Set(get().seenMessageIds);
+      const latestNotif = next.latestNotification;
+      const latestMsg = next.latestUnreadMessage;
+
+      if (!isSameUser || prevUnread === null) {
+        if (latestNotif?.id) seenNotifs.add(latestNotif.id);
+        if (latestMsg?.id) seenMsgs.add(latestMsg.id);
         try {
           const initial = await fetchNotifications({ page: 0, size: 15 });
           if (!isCurrent()) return get().summary;
-          const seen = new Set(get().seenNotificationIds);
           for (const item of initial.items) {
-            seen.add(item.id);
+            seenNotifs.add(item.id);
           }
-          set({ seenNotificationIds: seen });
         } catch {
           // Ignore initial seed error.
+        }
+        if (isCurrent()) {
+          set({ seenNotificationIds: seenNotifs, seenMessageIds: seenMsgs });
+        }
+        return next;
+      }
+
+      if (triggerPushForNew) {
+        const hasNewNotifHint = Boolean(latestNotif?.id && !seenNotifs.has(latestNotif.id));
+        const hasCountIncrease = next.unreadNotifications > prevUnread;
+        let freshBannerNotif: AppNotification | null = null;
+
+        if (hasNewNotifHint || hasCountIncrease) {
+          if (hasNewNotifHint && latestNotif) {
+            seenNotifs.add(latestNotif.id);
+            freshBannerNotif = latestNotif;
+            if (sessionId) await presentLocalPushNotification(latestNotif, sessionId);
+            if (!isCurrent()) return get().summary;
+          }
+          try {
+            const latest = await fetchNotifications({ page: 0, size: 5 });
+            if (!isCurrent()) return get().summary;
+            const freshItems = latest.items.filter((item) => !item.read && !seenNotifs.has(item.id));
+            for (const item of freshItems.slice(0, 2)) {
+              seenNotifs.add(item.id);
+              if (!freshBannerNotif) freshBannerNotif = item;
+              if (sessionId) await presentLocalPushNotification(item, sessionId);
+              if (!isCurrent()) return get().summary;
+            }
+            useOrders.setState({ notifications: latest.items, unreadCount: latest.unreadCount });
+          } catch {
+            // Non-blocking fallback when fetching details.
+          }
+        }
+
+        const hasNewMsgHint = Boolean(latestMsg?.id && !seenMsgs.has(latestMsg.id));
+        if (hasNewMsgHint && latestMsg) {
+          seenMsgs.add(latestMsg.id);
+          if (sessionId) {
+            await presentLocalMessageNotification(latestMsg, sessionId);
+            if (!isCurrent()) return get().summary;
+          }
+        }
+
+        if (freshBannerNotif) {
+          inAppBannerSeq += 1;
+          set({
+            seenNotificationIds: seenNotifs,
+            seenMessageIds: seenMsgs,
+            inAppBanner: {
+              id: freshBannerNotif.id,
+              title: freshBannerNotif.title || 'UniPass',
+              body: freshBannerNotif.message || 'Bạn có thông báo mới.',
+              target: resolveNotificationTarget({
+                type: freshBannerNotif.type,
+                orderId: freshBannerNotif.orderId,
+                listingId: freshBannerNotif.listingId,
+              }),
+              seq: inAppBannerSeq,
+            },
+          });
+        } else if (hasNewMsgHint && latestMsg) {
+          inAppBannerSeq += 1;
+          set({
+            seenNotificationIds: seenNotifs,
+            seenMessageIds: seenMsgs,
+            inAppBanner: {
+              id: latestMsg.id,
+              title: 'Tin nhắn mới',
+              body: 'Bạn có tin nhắn mới trong hộp thư.',
+              target: {
+                screen: 'Chat',
+                params: { conversationId: latestMsg.conversationId },
+              },
+              seq: inAppBannerSeq,
+            },
+          });
+        } else {
+          set({ seenNotificationIds: seenNotifs, seenMessageIds: seenMsgs });
         }
       }
 
@@ -214,6 +302,8 @@ export const useNotificationsHub = create<NotificationsHubState>((set, get) => (
       initializedForUserId: null,
       lastUnreadSnapshot: null,
       seenNotificationIds: new Set<string>(),
+      seenMessageIds: new Set<string>(),
+      inAppBanner: null,
       pushRegistration: 'idle',
     });
   },

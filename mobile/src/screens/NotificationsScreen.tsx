@@ -3,6 +3,7 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -13,6 +14,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import {
   EmptyState,
   Icon,
+  InlineBanner,
   type AppIconName,
 } from '../components/ui';
 import type { RootStack } from '../navigation';
@@ -70,6 +72,7 @@ export default function NotificationsScreen({ navigation }: Props) {
   const markNotificationRead = useOrders((s) => s.markNotificationRead);
   const markAllNotificationsRead = useOrders((s) => s.markAllNotificationsRead);
   const refreshSummary = useNotificationsHub((s) => s.refreshSummary);
+  const pushRegistration = useNotificationsHub((s) => s.pushRegistration);
   const decrementUnreadNotifications = useNotificationsHub((s) => s.decrementUnreadNotifications);
   const clearUnreadNotifications = useNotificationsHub((s) => s.clearUnreadNotifications);
 
@@ -240,6 +243,22 @@ export default function NotificationsScreen({ navigation }: Props) {
         })}
       </View>
 
+      {pushRegistration === 'denied' ? (
+        <View style={styles.permissionBannerWrap}>
+          <InlineBanner
+            testID="notifications-permission-denied-banner"
+            tone="warning"
+            title="Thông báo đẩy đang tắt trên thiết bị"
+            message="Bật quyền thông báo trong Cài đặt để nhận tin nhắn và cập nhật giữ chỗ tức thời."
+            actionLabel="Bật thông báo"
+            actionTestID="notifications-open-settings-btn"
+            onActionPress={() => {
+              void Linking.openSettings?.();
+            }}
+          />
+        </View>
+      ) : null}
+
       {initialLoading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator color={semantic.color.accent} />
@@ -335,6 +354,10 @@ const styles = StyleSheet.create({
     backgroundColor: semantic.color.bgSurface,
     borderBottomWidth: 1,
     borderBottomColor: semantic.color.borderHairline,
+  },
+  permissionBannerWrap: {
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingTop: primitive.space[2.5],
   },
   filterChip: {
     paddingHorizontal: primitive.space[3],

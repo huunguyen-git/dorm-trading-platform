@@ -32,7 +32,8 @@
           "locationWhenInUsePermission": "UniPass sử dụng vị trí hiện tại để gợi ý khu vực Làng Đại học gần bạn và định vị điểm hẹn giao nhận trên bản đồ."
         }
       ],
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      "./plugins/withAndroidNotificationConfig"
     ],
     "ios": { "supportsTablet": true },
     "android": {
@@ -41,7 +42,9 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "POST_NOTIFICATIONS",
-        "VIBRATE"
+        "VIBRATE",
+        "WAKE_LOCK",
+        "RECEIVE_BOOT_COMPLETED"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

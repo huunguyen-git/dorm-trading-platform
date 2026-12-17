@@ -8,6 +8,13 @@ import { api } from '../api/client';
 import { useSessionStore } from '../auth/sessionStore';
 import type { AppNotification } from '../orders/types';
 
+export interface LatestMessageHint {
+  id: string;
+  conversationId: string;
+  listingId?: string | null;
+  createdAt: string;
+}
+
 export interface NotificationRouteTarget {
   screen: 'TransactionDetail' | 'OrderDetail' | 'Listing' | 'Chat' | 'Notifications';
   params?: Record<string, unknown>;
@@ -29,16 +36,38 @@ function claimBanner(id: unknown): boolean {
   return true;
 }
 
+function decodeUtf8Bytes(bytes: Uint8Array): string {
+  if (typeof TextDecoder !== 'undefined') {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += String.fromCharCode(bytes[i]);
+  }
+  return out;
+}
+
 export function notificationSessionId(token: string | null): string | null {
   const payload = token?.split('.')[1];
   if (!payload) return null;
   try {
-    // JWT payloads use unpadded base64url. Only the ASCII session ID is read here.
+    // JWT payloads use unpadded base64url and may contain UTF-8 Vietnamese claims.
     const bytes = toByteArray(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='));
-    const { sid } = JSON.parse(String.fromCharCode(...bytes)) as { sid?: unknown };
-    return typeof sid === 'string' && sid.length > 0 ? sid : null;
+    const decoded = decodeUtf8Bytes(bytes);
+    const parsed = JSON.parse(decoded) as { sid?: unknown };
+    return typeof parsed.sid === 'string' && parsed.sid.length > 0 ? parsed.sid : null;
   } catch {
-    return null;
+    try {
+      const bytes = toByteArray(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='));
+      let ascii = '';
+      for (let i = 0; i < bytes.length; i += 1) {
+        ascii += bytes[i] < 128 ? String.fromCharCode(bytes[i]) : ' ';
+      }
+      const match = /"sid"\s*:\s*"([^"]+)"/.exec(ascii);
+      return match?.[1] ? match[1] : null;
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -66,30 +95,39 @@ export function configureForegroundPushHandler(): void {
   });
 }
 
-async function ensureAndroidChannels(): Promise<void> {
+export async function ensureAndroidChannels(): Promise<void> {
   if (Platform.OS !== 'android') return;
   try {
+    const publicVisibility = Notifications.AndroidNotificationVisibility?.PUBLIC;
     await Promise.all([
       Notifications.setNotificationChannelAsync('orders', {
         name: 'Giữ chỗ & Giao dịch',
         description: 'Cập nhật yêu cầu giữ chỗ, lịch hẹn, mã xác nhận giao hàng và trạng thái đơn.',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 220, 120, 220],
+        enableVibrate: true,
+        showBadge: true,
         lightColor: '#B54128',
         sound: 'default',
+        ...(publicVisibility !== undefined ? { lockscreenVisibility: publicVisibility } : {}),
       }),
       Notifications.setNotificationChannelAsync('messages', {
         name: 'Tin nhắn mới',
         description: 'Thông báo khi người mua hoặc người bán nhắn tin, trả giá cho bạn.',
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 180],
+        enableVibrate: true,
+        showBadge: true,
         lightColor: '#B54128',
         sound: 'default',
+        ...(publicVisibility !== undefined ? { lockscreenVisibility: publicVisibility } : {}),
       }),
       Notifications.setNotificationChannelAsync('general', {
         name: 'Thông báo chung',
         description: 'Cập nhật tin đăng, đánh giá và thông tin tài khoản UniPass.',
         importance: Notifications.AndroidImportance.DEFAULT,
+        enableVibrate: true,
+        showBadge: true,
         sound: 'default',
       }),
     ]);
@@ -104,8 +142,9 @@ function requestPushPermissionOnce() {
   if (!permissionPrompt) {
     permissionPrompt = (async () => {
       if (await SecureStore.getItemAsync(PUSH_PERMISSION_PROMPTED)) return null;
+      const result = await Notifications.requestPermissionsAsync();
       await SecureStore.setItemAsync(PUSH_PERMISSION_PROMPTED, 'true');
-      return Notifications.requestPermissionsAsync();
+      return result;
     })().finally(() => { permissionPrompt = null; });
   }
   return permissionPrompt;
@@ -138,8 +177,11 @@ export async function registerDevicePushToken(
     }
     if (signal.aborted) return 'retry';
 
+    const envProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim();
     const projectId =
-      Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+      Constants.expoConfig?.extra?.eas?.projectId ??
+      Constants.easConfig?.projectId ??
+      (envProjectId ? envProjectId : undefined);
     const tokenResult = projectId
       ? await Notifications.getExpoPushTokenAsync({ projectId })
       : await Notifications.getExpoPushTokenAsync();
@@ -182,25 +224,35 @@ export async function presentLocalPushNotification(
   if (!notification.id) return;
   configureForegroundPushHandler();
   await ensureAndroidChannels();
+  try {
+    const permission = await Notifications.getPermissionsAsync();
+    if (permission.status !== 'granted') return;
+  } catch {
+    return;
+  }
   if (!notificationMatchesSession({ sessionId }) || !claimBanner(notification.id)) return;
 
-  const channelId =
+  const isOrderChannel =
     notification.type.startsWith('RESERVATION_') ||
     notification.type.startsWith('SCHEDULE_') ||
     notification.type.startsWith('ORDER_') ||
     notification.type.startsWith('DELIVERY_') ||
     notification.type.startsWith('OTP_') ||
-    notification.type.startsWith('CANCEL_')
-      ? 'orders'
-      : 'general';
+    notification.type.startsWith('CANCEL_') ||
+    notification.type.startsWith('DISPUTE_');
+  const channelId = isOrderChannel ? 'orders' : 'general';
+  const priority = isOrderChannel
+    ? Notifications.AndroidNotificationPriority?.MAX
+    : Notifications.AndroidNotificationPriority?.HIGH;
 
   try {
     await Notifications.scheduleNotificationAsync({
       content: {
         title: 'UniPass',
-        body: 'Bạn có thông báo mới.',
+        // Keep OS tray text Zero-PII/generic; detailed text stays inside authenticated app UI.
+        body: isOrderChannel ? 'Bạn có cập nhật đơn hàng mới.' : 'Bạn có thông báo mới.',
         sound: true,
-        ...(Platform.OS === 'android' ? { channelId } : {}),
+        ...(priority ? { priority } : {}),
         data: {
           notificationId: notification.id,
           sessionId,
@@ -209,7 +261,45 @@ export async function presentLocalPushNotification(
           orderId: notification.orderId ?? undefined,
         },
       },
-      trigger: null,
+      trigger: Platform.OS === 'android' ? { channelId } : null,
+    });
+  } catch {
+    // Ignore scheduling errors in unsupported test/web environments.
+  }
+}
+
+export async function presentLocalMessageNotification(
+  message: LatestMessageHint,
+  sessionId: string,
+): Promise<void> {
+  if (!message.id || !message.conversationId) return;
+  configureForegroundPushHandler();
+  await ensureAndroidChannels();
+  try {
+    const permission = await Notifications.getPermissionsAsync();
+    if (permission.status !== 'granted') return;
+  } catch {
+    return;
+  }
+  if (!notificationMatchesSession({ sessionId }) || !claimBanner(`msg:${message.id}`)) return;
+
+  const priority = Notifications.AndroidNotificationPriority?.HIGH;
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'UniPass',
+        body: 'Bạn có tin nhắn mới trong hộp thư.',
+        sound: true,
+        ...(priority ? { priority } : {}),
+        data: {
+          notificationId: message.id,
+          sessionId,
+          type: 'CHAT_MESSAGE',
+          conversationId: message.conversationId,
+          listingId: message.listingId ?? undefined,
+        },
+      },
+      trigger: Platform.OS === 'android' ? { channelId: 'messages' } : null,
     });
   } catch {
     // Ignore scheduling errors in unsupported test/web environments.

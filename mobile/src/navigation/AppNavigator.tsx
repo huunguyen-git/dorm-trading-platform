@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
@@ -7,16 +7,20 @@ import {
   useNavigationContainerRef,
   type NavigationState,
 } from '@react-navigation/native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import type { RootStack } from '../navigation';
 import { useSession } from '../auth/session';
 import {
   configureForegroundPushHandler,
+  ensureAndroidChannels,
   notificationMatchesSession,
   notificationSessionId,
   resolveNotificationTarget,
+  type NotificationRouteTarget,
 } from '../notifications/pushService';
 import { useNotificationsHub } from '../notifications/store';
+import { Icon } from '../components/ui';
 import NotificationsScreen from '../screens/NotificationsScreen';
 import ListingsScreen from '../screens/ListingsScreen';
 import AuthFlowScreen from '../screens/AuthFlowScreen';
@@ -47,23 +51,34 @@ import { semantic } from '../theme';
 const Stack = createNativeStackNavigator<RootStack>();
 const TERRACOTTA_HEADER_ROUTES = new Set(['Listings', 'Profile', 'Login', 'HelpCenter']);
 
-function getActiveRouteName(state: NavigationState | undefined): string {
+function getActiveRouteInfo(state: NavigationState | undefined): {
+  name: string;
+  conversationId: string | null;
+} {
   if (!state || !state.routes || state.routes.length === 0) {
-    return 'Listings';
+    return { name: 'Listings', conversationId: null };
   }
   const index = typeof state.index === 'number' ? state.index : state.routes.length - 1;
   const route = state.routes[index];
   if (route?.state && 'routes' in route.state) {
-    return getActiveRouteName(route.state as NavigationState);
+    return getActiveRouteInfo(route.state as NavigationState);
   }
-  return route?.name ?? 'Listings';
+  const params = route?.params as { conversationId?: unknown } | undefined;
+  return {
+    name: route?.name ?? 'Listings',
+    conversationId: typeof params?.conversationId === 'string' ? params.conversationId : null,
+  };
 }
 
 export default function AppNavigator() {
   const [activeRoute, setActiveRoute] = useState<string>('Listings');
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const insets = useContext(SafeAreaInsetsContext);
   const navigationRef = useNavigationContainerRef<RootStack>();
   const token = useSession((s) => s.token);
   const user = useSession((s) => s.user);
+  const inAppBanner = useNotificationsHub((s) => s.inAppBanner);
+  const dismissInAppBanner = useNotificationsHub((s) => s.dismissInAppBanner);
   const pushSession = notificationSessionId(token);
   const isActiveMember =
     Boolean(token) &&
@@ -71,9 +86,45 @@ export default function AppNavigator() {
     user?.accountStatus !== 'KHOA_VINH_VIEN';
   const hasTerracottaHeader = TERRACOTTA_HEADER_ROUTES.has(activeRoute);
 
+  const navigateToTarget = useCallback(
+    (target: NotificationRouteTarget) => {
+      if (!navigationRef.isReady()) return;
+      if (target.screen === 'TransactionDetail' && typeof target.params?.orderId === 'string') {
+        navigationRef.navigate('TransactionDetail', { id: target.params.orderId });
+      } else if (target.screen === 'OrderDetail' && typeof target.params?.orderId === 'string') {
+        navigationRef.navigate('OrderDetail', { id: target.params.orderId });
+      } else if (target.screen === 'Listing' && typeof target.params?.listingId === 'string') {
+        navigationRef.navigate('Listing', { id: target.params.listingId });
+      } else if (target.screen === 'Chat' && typeof target.params?.conversationId === 'string') {
+        navigationRef.navigate('Chat', { conversationId: target.params.conversationId });
+      } else {
+        navigationRef.navigate('Notifications');
+      }
+    },
+    [navigationRef],
+  );
+
   useEffect(() => {
     configureForegroundPushHandler();
+    void ensureAndroidChannels();
   }, []);
+
+  useEffect(() => {
+    if (!inAppBanner) return;
+    if (
+      inAppBanner.target.screen === 'Chat' &&
+      activeRoute === 'Chat' &&
+      activeConversationId &&
+      inAppBanner.target.params?.conversationId === activeConversationId
+    ) {
+      dismissInAppBanner();
+      return;
+    }
+    const timer = setTimeout(() => {
+      dismissInAppBanner();
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [activeConversationId, activeRoute, dismissInAppBanner, inAppBanner]);
 
   useEffect(() => {
     if (!isActiveMember) return;
@@ -84,7 +135,7 @@ export default function AppNavigator() {
       if (AppState.currentState !== 'active') return;
       void useNotificationsHub.getState().ensurePushRegistered();
       void useNotificationsHub.getState().refreshSummary({ triggerPushForNew: true });
-    }, 25000);
+    }, 6000);
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
@@ -103,18 +154,7 @@ export default function AppNavigator() {
     let active = true;
     const navigateFromData = (data: Record<string, unknown> | undefined) => {
       if (!active || !navigationRef.isReady() || !notificationMatchesSession(data)) return;
-      const target = resolveNotificationTarget(data);
-      if (target.screen === 'TransactionDetail' && typeof target.params?.orderId === 'string') {
-        navigationRef.navigate('TransactionDetail', { id: target.params.orderId });
-      } else if (target.screen === 'OrderDetail' && typeof target.params?.orderId === 'string') {
-        navigationRef.navigate('OrderDetail', { id: target.params.orderId });
-      } else if (target.screen === 'Listing' && typeof target.params?.listingId === 'string') {
-        navigationRef.navigate('Listing', { id: target.params.listingId });
-      } else if (target.screen === 'Chat' && typeof target.params?.conversationId === 'string') {
-        navigationRef.navigate('Chat', { conversationId: target.params.conversationId });
-      } else {
-        navigationRef.navigate('Notifications');
-      }
+      navigateToTarget(resolveNotificationTarget(data));
     };
 
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
@@ -131,17 +171,30 @@ export default function AppNavigator() {
       active = false;
       sub.remove();
     };
-  }, [navigationRef]);
+  }, [navigateToTarget, navigationRef]);
+
+  const showFloatingBanner = Boolean(
+    inAppBanner &&
+      !(
+        inAppBanner.target.screen === 'Chat' &&
+        activeRoute === 'Chat' &&
+        activeConversationId &&
+        inAppBanner.target.params?.conversationId === activeConversationId
+      ),
+  );
 
   return (
-    <NavigationContainer
-      ref={navigationRef}
-      onStateChange={(state) => {
-        setActiveRoute(getActiveRouteName(state));
-      }}
-    >
-      <StatusBar style={hasTerracottaHeader ? 'light' : 'dark'} />
-      <Stack.Navigator
+    <View style={navStyles.root}>
+      <NavigationContainer
+        ref={navigationRef}
+        onStateChange={(state) => {
+          const info = getActiveRouteInfo(state);
+          setActiveRoute(info.name);
+          setActiveConversationId(info.conversationId);
+        }}
+      >
+        <StatusBar style={hasTerracottaHeader ? 'light' : 'dark'} />
+        <Stack.Navigator
         screenOptions={{
           headerStyle: { backgroundColor: semantic.color.bgSurface },
           headerTintColor: semantic.color.textPrimary,
@@ -295,5 +348,103 @@ export default function AppNavigator() {
         />
       </Stack.Navigator>
     </NavigationContainer>
+    {showFloatingBanner && inAppBanner ? (
+      <View
+        pointerEvents="box-none"
+        style={[navStyles.bannerHost, { top: (insets?.top ?? 0) + 8 }]}
+      >
+        <Pressable
+          testID="in-app-notification-banner"
+          accessibilityRole="button"
+          accessibilityLabel={`${inAppBanner.title}. ${inAppBanner.body}`}
+          onPress={() => {
+            const target = inAppBanner.target;
+            dismissInAppBanner();
+            navigateToTarget(target);
+          }}
+          style={({ pressed }) => [navStyles.bannerCard, pressed && navStyles.bannerPressed]}
+        >
+          <View style={navStyles.bannerIconWrap}>
+            <Icon name="bell" size={16} color={semantic.color.accent} />
+          </View>
+          <View style={navStyles.bannerTextCol}>
+            <Text style={navStyles.bannerTitle} numberOfLines={1}>
+              {inAppBanner.title}
+            </Text>
+            <Text style={navStyles.bannerBody} numberOfLines={2}>
+              {inAppBanner.body}
+            </Text>
+          </View>
+          <Pressable
+            testID="in-app-notification-dismiss"
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Đóng thông báo"
+            onPress={dismissInAppBanner}
+            style={navStyles.bannerCloseBtn}
+          >
+            <Icon name="x" size={15} color={semantic.color.textSecondary} />
+          </Pressable>
+        </Pressable>
+      </View>
+    ) : null}
+  </View>
   );
 }
+
+const navStyles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  bannerHost: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    zIndex: 1000,
+  },
+  bannerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: semantic.color.bgSurface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: semantic.color.accentBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  bannerPressed: {
+    opacity: 0.9,
+  },
+  bannerIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: semantic.color.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bannerTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  bannerTitle: {
+    ...semantic.type.label,
+    color: semantic.color.textPrimary,
+  },
+  bannerBody: {
+    ...semantic.type.micro,
+    color: semantic.color.textSecondary,
+  },
+  bannerCloseBtn: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

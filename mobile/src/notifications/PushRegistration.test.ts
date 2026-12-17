@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { api } from '../api/client';
 import { useSession, type User } from '../auth/session';
-import { notificationMatchesSession } from './pushService';
+import { notificationMatchesSession, notificationSessionId, presentLocalPushNotification } from './pushService';
 import { useNotificationsHub } from './store';
 
 jest.mock('../api/client', () => ({ api: jest.fn() }));
@@ -146,4 +146,138 @@ test('an old registration and notification are ignored after switching accounts'
   await hub().ensurePushRegistered();
   expect(hub().pushRegistration).toBe('registered');
   expect(notificationMatchesSession({ sessionId: 'second-session' })).toBe(true);
+});
+
+test('notificationSessionId decodes UTF-8 Vietnamese JWT claims cleanly', () => {
+  const utf8Token = `header.${Buffer.from(
+    JSON.stringify({ sid: 'utf8-session-1', name: 'Nguyễn Văn Ánh' }),
+    'utf8',
+  ).toString('base64url')}.signature`;
+  expect(notificationSessionId(utf8Token)).toBe('utf8-session-1');
+});
+
+test('presentLocalPushNotification passes channelId in trigger for Android SDK 58 and keeps Zero-PII body', async () => {
+  await presentLocalPushNotification(
+    { id: 'notif-android-1', type: 'DELIVERY_REPORTED', listingId: 'tin-1', orderId: 'order-1' },
+    'first-session',
+  );
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith({
+    content: expect.objectContaining({
+      title: 'UniPass',
+      body: 'Bạn có cập nhật đơn hàng mới.',
+      sound: true,
+      priority: 'max',
+      data: expect.objectContaining({
+        notificationId: 'notif-android-1',
+        sessionId: 'first-session',
+        type: 'DELIVERY_REPORTED',
+        orderId: 'order-1',
+      }),
+    }),
+    trigger: { channelId: 'orders' },
+  });
+  const firstCallArg = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls[0][0];
+  expect((firstCallArg.content as Record<string, unknown>).channelId).toBeUndefined();
+});
+
+test('refreshSummary detects new latestNotification even without count increase and fires message push + in-app banner', async () => {
+  pushApi
+    .mockResolvedValueOnce({
+      unreadNotifications: 1,
+      unreadMessages: 0,
+      pendingOrdersCount: 0,
+      pendingTransactionsCount: 0,
+      pendingSellerRequestsCount: 0,
+      latestNotification: {
+        id: 'notif-init',
+        type: 'RESERVATION_REQUESTED',
+        title: 'Yêu cầu cũ',
+        message: 'Đã xem',
+        listingId: 'tin-1',
+        orderId: 'order-1',
+        read: false,
+        createdAt: '2026-12-17T07:00:00Z',
+      },
+      latestUnreadMessage: null,
+    })
+    .mockResolvedValueOnce({
+      items: [
+        {
+          id: 'notif-init',
+          type: 'RESERVATION_REQUESTED',
+          title: 'Yêu cầu cũ',
+          message: 'Đã xem',
+          listingId: 'tin-1',
+          orderId: 'order-1',
+          read: false,
+          createdAt: '2026-12-17T07:00:00Z',
+        },
+      ],
+      unreadCount: 1,
+      page: 0,
+      size: 15,
+      totalElements: 1,
+      totalPages: 1,
+    });
+
+  await hub().refreshSummary({ triggerPushForNew: false });
+  expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+
+  // Unread count remains 1 (e.g. one read, one new arrived), plus a new unread chat message
+  pushApi
+    .mockResolvedValueOnce({
+      unreadNotifications: 1,
+      unreadMessages: 1,
+      pendingOrdersCount: 1,
+      pendingTransactionsCount: 1,
+      pendingSellerRequestsCount: 0,
+      latestNotification: {
+        id: 'notif-new-2',
+        type: 'DELIVERY_REPORTED',
+        title: 'Người bán đã báo giao hàng',
+        message: 'Kiểm tra và nhập mã xác nhận.',
+        listingId: 'tin-1',
+        orderId: 'order-2',
+        read: false,
+        createdAt: '2026-12-17T08:00:00Z',
+      },
+      latestUnreadMessage: {
+        id: 'msg-new-1',
+        conversationId: 'conv-7',
+        listingId: 'tin-1',
+        createdAt: '2026-12-17T08:00:01Z',
+      },
+    })
+    .mockResolvedValueOnce({
+      items: [],
+      unreadCount: 1,
+      page: 0,
+      size: 5,
+      totalElements: 1,
+      totalPages: 1,
+    });
+
+  await hub().refreshSummary({ triggerPushForNew: true });
+
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(2);
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      trigger: { channelId: 'orders' },
+    }),
+  );
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      content: expect.objectContaining({
+        body: 'Bạn có tin nhắn mới trong hộp thư.',
+      }),
+      trigger: { channelId: 'messages' },
+    }),
+  );
+  expect(hub().inAppBanner).toMatchObject({
+    id: 'notif-new-2',
+    title: 'Người bán đã báo giao hàng',
+    target: { screen: 'TransactionDetail', params: { orderId: 'order-2' } },
+  });
 });
