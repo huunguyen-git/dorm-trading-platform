@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { api } from '../api/client';
 import { useSessionStore } from '../auth/sessionStore';
 import type { AppNotification } from '../orders/types';
@@ -22,8 +22,16 @@ export interface NotificationRouteTarget {
 
 let handlerConfigured = false;
 let permissionPrompt: Promise<Notifications.NotificationPermissionsStatus | null> | null = null;
+let activeChatConversationId: string | null = null;
 const PUSH_PERMISSION_PROMPTED = 'push_permission_prompted';
 const pushedLocalIds = new Set<string>();
+
+export function setActiveChatConversationForPush(conversationId: string | null): void {
+  activeChatConversationId =
+    typeof conversationId === 'string' && conversationId.trim().length > 0
+      ? conversationId
+      : null;
+}
 
 function claimBanner(id: unknown): boolean {
   if (typeof id !== 'string' || id.length === 0) return true;
@@ -83,8 +91,19 @@ export function configureForegroundPushHandler(): void {
     handleNotification: async (notification) => {
       const { content, trigger } = notification.request;
       const remote = trigger && 'type' in trigger && trigger.type === 'push';
-      const show = notificationMatchesSession(content.data) &&
-        (!remote || claimBanner(content.data?.notificationId));
+      const data = content.data as Record<string, unknown> | undefined;
+      const isViewingActiveChat = Boolean(
+        remote &&
+          data?.type === 'CHAT_MESSAGE' &&
+          typeof data?.conversationId === 'string' &&
+          activeChatConversationId &&
+          data.conversationId === activeChatConversationId &&
+          AppState.currentState === 'active',
+      );
+      const show =
+        !isViewingActiveChat &&
+        notificationMatchesSession(data) &&
+        (!remote || claimBanner(data?.notificationId));
       return {
         shouldShowBanner: show,
         shouldShowList: show,

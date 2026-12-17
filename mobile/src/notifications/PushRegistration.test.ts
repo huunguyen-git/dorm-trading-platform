@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { waitFor } from '@testing-library/react-native';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { api } from '../api/client';
 import { useSession, type User } from '../auth/session';
 import { notificationMatchesSession, notificationSessionId, presentLocalPushNotification } from './pushService';
@@ -25,8 +25,18 @@ const useToken = (sid: string, version = 0, user = member) => useSession.setStat
 const hub = useNotificationsHub.getState;
 const pushApi = jest.mocked(api<unknown>);
 
+const origAppStateDesc = Object.getOwnPropertyDescriptor(AppState, 'currentState');
+const setMockAppState = (state: 'active' | 'background') => {
+  Object.defineProperty(AppState, 'currentState', {
+    configurable: true,
+    writable: true,
+    value: state,
+  });
+};
+
 beforeEach(() => {
   jest.replaceProperty(Platform, 'OS', 'android');
+  setMockAppState('active');
   jest.clearAllMocks();
   pushApi.mockReset();
   jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
@@ -36,6 +46,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (origAppStateDesc) {
+    Object.defineProperty(AppState, 'currentState', origAppStateDesc);
+  }
   useSession.setState({ token: null, user: null });
   jest.restoreAllMocks();
 });
@@ -280,4 +293,294 @@ test('refreshSummary detects new latestNotification even without count increase 
     title: 'Người bán đã báo giao hàng',
     target: { screen: 'TransactionDetail', params: { orderId: 'order-2' } },
   });
+});
+
+test('overlapping refreshSummary calls serialize in flight and never re-trigger dismissed in-app banner', async () => {
+  pushApi
+    .mockResolvedValueOnce({
+      unreadNotifications: 0,
+      unreadMessages: 0,
+      pendingOrdersCount: 0,
+      pendingTransactionsCount: 0,
+      pendingSellerRequestsCount: 0,
+      latestNotification: null,
+      latestUnreadMessage: null,
+    })
+    .mockResolvedValueOnce({
+      items: [],
+      unreadCount: 0,
+      page: 0,
+      size: 15,
+      totalElements: 0,
+      totalPages: 0,
+    });
+  await hub().refreshSummary({ triggerPushForNew: false });
+
+  let resolveSummary!: (value: unknown) => void;
+  pushApi.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveSummary = resolve;
+      }),
+  );
+  pushApi.mockResolvedValueOnce({
+    items: [
+      {
+        id: 'notif-race-1',
+        type: 'DELIVERY_REPORTED',
+        title: 'Đã báo giao hàng',
+        message: 'Kiểm tra đồ trước khi nhập mã.',
+        listingId: 'tin-1',
+        orderId: 'order-race-1',
+        read: false,
+        createdAt: '2026-12-17T08:05:00Z',
+      },
+    ],
+    unreadCount: 1,
+    page: 0,
+    size: 5,
+    totalElements: 1,
+    totalPages: 1,
+  });
+
+  const callA = hub().refreshSummary({ triggerPushForNew: true });
+  const callB = hub().refreshSummary({ triggerPushForNew: true });
+
+  await waitFor(() => expect(pushApi).toHaveBeenCalledTimes(3));
+
+  resolveSummary({
+    unreadNotifications: 1,
+    unreadMessages: 0,
+    pendingOrdersCount: 1,
+    pendingTransactionsCount: 1,
+    pendingSellerRequestsCount: 0,
+    latestNotification: {
+      id: 'notif-race-1',
+      type: 'DELIVERY_REPORTED',
+      title: 'Đã báo giao hàng',
+      message: 'Kiểm tra đồ trước khi nhập mã.',
+      listingId: 'tin-1',
+      orderId: 'order-race-1',
+      read: false,
+      createdAt: '2026-12-17T08:05:00Z',
+    },
+    latestUnreadMessage: null,
+  });
+
+  await Promise.all([callA, callB]);
+
+  expect(pushApi).toHaveBeenCalledTimes(4);
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+  expect(hub().inAppBanner?.id).toBe('notif-race-1');
+
+  hub().dismissInAppBanner();
+  expect(hub().inAppBanner).toBeNull();
+
+  // Subsequent poll with same latestNotification must NOT resurrect the banner
+  pushApi.mockResolvedValueOnce({
+    unreadNotifications: 1,
+    unreadMessages: 0,
+    pendingOrdersCount: 1,
+    pendingTransactionsCount: 1,
+    pendingSellerRequestsCount: 0,
+    latestNotification: {
+      id: 'notif-race-1',
+      type: 'DELIVERY_REPORTED',
+      title: 'Đã báo giao hàng',
+      message: 'Kiểm tra đồ trước khi nhập mã.',
+      listingId: 'tin-1',
+      orderId: 'order-race-1',
+      read: false,
+      createdAt: '2026-12-17T08:05:00Z',
+    },
+    latestUnreadMessage: null,
+  });
+  await hub().refreshSummary({ triggerPushForNew: true });
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+  expect(hub().inAppBanner).toBeNull();
+});
+
+test('refreshSummary(true) overlapping initial seed waits for seed completion and never pushes initial alerts', async () => {
+  let resolveInitialSeed!: (value: unknown) => void;
+  pushApi
+    .mockResolvedValueOnce({
+      unreadNotifications: 1,
+      unreadMessages: 0,
+      pendingOrdersCount: 0,
+      pendingTransactionsCount: 0,
+      pendingSellerRequestsCount: 0,
+      latestNotification: {
+        id: 'notif-seed-old',
+        type: 'RESERVATION_REQUESTED',
+        title: 'Yêu cầu cũ',
+        message: 'Đã có trước khi mở app',
+        listingId: 'tin-1',
+        orderId: 'order-seed-1',
+        read: false,
+        createdAt: '2026-12-17T07:00:00Z',
+      },
+      latestUnreadMessage: null,
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInitialSeed = resolve;
+        }),
+    );
+
+  const seedPromise = hub().refreshSummary({ triggerPushForNew: false });
+  await waitFor(() => expect(pushApi).toHaveBeenCalledTimes(2));
+
+  // Subsequent poll resolves after seed
+  pushApi.mockResolvedValueOnce({
+    unreadNotifications: 1,
+    unreadMessages: 0,
+    pendingOrdersCount: 0,
+    pendingTransactionsCount: 0,
+    pendingSellerRequestsCount: 0,
+    latestNotification: {
+      id: 'notif-seed-old',
+      type: 'RESERVATION_REQUESTED',
+      title: 'Yêu cầu cũ',
+      message: 'Đã có trước khi mở app',
+      listingId: 'tin-1',
+      orderId: 'order-seed-1',
+      read: false,
+      createdAt: '2026-12-17T07:00:00Z',
+    },
+    latestUnreadMessage: null,
+  });
+
+  const pollPromise = hub().refreshSummary({ triggerPushForNew: true });
+
+  resolveInitialSeed({
+    items: [
+      {
+        id: 'notif-seed-old',
+        type: 'RESERVATION_REQUESTED',
+        title: 'Yêu cầu cũ',
+        message: 'Đã có trước khi mở app',
+        listingId: 'tin-1',
+        orderId: 'order-seed-1',
+        read: false,
+        createdAt: '2026-12-17T07:00:00Z',
+      },
+    ],
+    unreadCount: 1,
+    page: 0,
+    size: 15,
+    totalElements: 1,
+    totalPages: 1,
+  });
+
+  await Promise.all([seedPromise, pollPromise]);
+
+  expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  expect(hub().inAppBanner).toBeNull();
+});
+
+test('suppresses local message push and in-app banner only while actively viewing that conversation', async () => {
+  pushApi
+    .mockResolvedValueOnce({
+      unreadNotifications: 0,
+      unreadMessages: 0,
+      pendingOrdersCount: 0,
+      pendingTransactionsCount: 0,
+      pendingSellerRequestsCount: 0,
+      latestNotification: null,
+      latestUnreadMessage: null,
+    })
+    .mockResolvedValueOnce({
+      items: [],
+      unreadCount: 0,
+      page: 0,
+      size: 15,
+      totalElements: 0,
+      totalPages: 0,
+    });
+  await hub().refreshSummary({ triggerPushForNew: false });
+
+  hub().setActiveChatConversationId('conv-7');
+
+  // 1. Message in active conv-7 while foreground -> suppressed + marked seen
+  pushApi.mockResolvedValueOnce({
+    unreadNotifications: 0,
+    unreadMessages: 1,
+    pendingOrdersCount: 0,
+    pendingTransactionsCount: 0,
+    pendingSellerRequestsCount: 0,
+    latestNotification: null,
+    latestUnreadMessage: {
+      id: 'msg-active-1',
+      conversationId: 'conv-7',
+      listingId: 'tin-1',
+      createdAt: '2026-12-17T08:10:00Z',
+    },
+  });
+  await hub().refreshSummary({ triggerPushForNew: true });
+  expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  expect(hub().inAppBanner).toBeNull();
+
+  // Leaving active chat does NOT replay msg-active-1
+  hub().setActiveChatConversationId(null);
+  pushApi.mockResolvedValueOnce({
+    unreadNotifications: 0,
+    unreadMessages: 1,
+    pendingOrdersCount: 0,
+    pendingTransactionsCount: 0,
+    pendingSellerRequestsCount: 0,
+    latestNotification: null,
+    latestUnreadMessage: {
+      id: 'msg-active-1',
+      conversationId: 'conv-7',
+      listingId: 'tin-1',
+      createdAt: '2026-12-17T08:10:00Z',
+    },
+  });
+  await hub().refreshSummary({ triggerPushForNew: true });
+  expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  expect(hub().inAppBanner).toBeNull();
+
+  // 2. While viewing conv-7, a message from conv-9 STILL fires local push & banner
+  hub().setActiveChatConversationId('conv-7');
+  pushApi.mockResolvedValueOnce({
+    unreadNotifications: 0,
+    unreadMessages: 2,
+    pendingOrdersCount: 0,
+    pendingTransactionsCount: 0,
+    pendingSellerRequestsCount: 0,
+    latestNotification: null,
+    latestUnreadMessage: {
+      id: 'msg-other-2',
+      conversationId: 'conv-9',
+      listingId: 'tin-2',
+      createdAt: '2026-12-17T08:11:00Z',
+    },
+  });
+  await hub().refreshSummary({ triggerPushForNew: true });
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+  expect(hub().inAppBanner).toMatchObject({
+    id: 'msg-other-2',
+    target: { screen: 'Chat', params: { conversationId: 'conv-9' } },
+  });
+
+  // 3. When app is backgrounded on conv-7, new message in conv-7 STILL schedules local push
+  hub().dismissInAppBanner();
+  setMockAppState('background');
+  pushApi.mockResolvedValueOnce({
+    unreadNotifications: 0,
+    unreadMessages: 3,
+    pendingOrdersCount: 0,
+    pendingTransactionsCount: 0,
+    pendingSellerRequestsCount: 0,
+    latestNotification: null,
+    latestUnreadMessage: {
+      id: 'msg-bg-3',
+      conversationId: 'conv-7',
+      listingId: 'tin-1',
+      createdAt: '2026-12-17T08:12:00Z',
+    },
+  });
+  await hub().refreshSummary({ triggerPushForNew: true });
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(2);
 });

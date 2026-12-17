@@ -104,9 +104,21 @@ export default function AppNavigator() {
     [navigationRef],
   );
 
+  const syncActiveRoute = useCallback((state: NavigationState | undefined) => {
+    const info = getActiveRouteInfo(state);
+    setActiveRoute(info.name);
+    setActiveConversationId(info.conversationId);
+    useNotificationsHub
+      .getState()
+      .setActiveChatConversationId(info.name === 'Chat' ? info.conversationId : null);
+  }, []);
+
   useEffect(() => {
     configureForegroundPushHandler();
     void ensureAndroidChannels();
+    return () => {
+      useNotificationsHub.getState().setActiveChatConversationId(null);
+    };
   }, []);
 
   useEffect(() => {
@@ -187,10 +199,11 @@ export default function AppNavigator() {
     <View style={navStyles.root}>
       <NavigationContainer
         ref={navigationRef}
+        onReady={() => {
+          syncActiveRoute(navigationRef.getRootState());
+        }}
         onStateChange={(state) => {
-          const info = getActiveRouteInfo(state);
-          setActiveRoute(info.name);
-          setActiveConversationId(info.conversationId);
+          syncActiveRoute(state);
         }}
       >
         <StatusBar style={hasTerracottaHeader ? 'light' : 'dark'} />
