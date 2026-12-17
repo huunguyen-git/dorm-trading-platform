@@ -132,6 +132,8 @@ export interface OrderDetail {
   viewer: OrderViewerFlags;
   reviewSummary?: OrderReviewSummary | null;
   handoverOtp?: HandoverOtpInfo | null;
+  serverNow?: string | null;
+  receivedAtMs?: number;
 }
 
 export interface OrderPage {

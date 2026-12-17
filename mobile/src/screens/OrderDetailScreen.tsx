@@ -24,6 +24,7 @@ import { useReviews } from '../reviews/store';
 import type { CreateReviewPayload, UpdateReviewPayload } from '../reviews/types';
 import { fetchTransactionDetail } from '../transactions/api';
 import {
+  computeClockOffsetMs,
   computeRemainingSeconds,
   formatOtpDisplay,
   type HandoverOtpInfo,
@@ -133,6 +134,7 @@ export default function OrderDetailScreen() {
   const [scheduleRejectReason, setScheduleRejectReason] = useState('');
   const [fallbackOtp, setFallbackOtp] = useState<HandoverOtpInfo | null>(null);
   const [fallbackClockOffsetMs, setFallbackClockOffsetMs] = useState<number | null>(null);
+  const [fallbackOtpLoading, setFallbackOtpLoading] = useState(false);
   const [otpClientExpired, setOtpClientExpired] = useState(false);
   const [hideOrderOtp, setHideOrderOtp] = useState(false);
   const [isScreenFocused, setIsScreenFocused] = useState(true);
@@ -191,6 +193,7 @@ export default function OrderDetailScreen() {
   useEffect(() => {
     setFallbackOtp(null);
     setFallbackClockOffsetMs(null);
+    setFallbackOtpLoading(false);
     setOtpClientExpired(false);
     setHideOrderOtp(false);
     expiredSyncedOtpIdRef.current = null;
@@ -200,6 +203,7 @@ export default function OrderDetailScreen() {
     if (order?.handoverOtp) {
       setFallbackOtp(order.handoverOtp);
       setFallbackClockOffsetMs(null);
+      setFallbackOtpLoading(false);
       return;
     }
     if (
@@ -208,26 +212,40 @@ export default function OrderDetailScreen() {
     ) {
       setFallbackOtp(null);
       setFallbackClockOffsetMs(null);
+      setFallbackOtpLoading(false);
       return;
     }
     if (!order.viewer.isSeller || isRestricted) {
+      setFallbackOtpLoading(false);
       return;
     }
     let cancelled = false;
+    setFallbackOtpLoading(true);
     void fetchTransactionDetail(order.id)
       .then((tx) => {
         if (!cancelled && tx) {
-          if (tx.otp) {
-            setFallbackOtp(tx.otp);
-          }
+          setFallbackOtp(tx.otp ?? null);
           setFallbackClockOffsetMs(tx.clockOffsetMs);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          setFallbackOtpLoading(false);
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, [isRestricted, order?.handoverOtp, order?.id, order?.status, order?.viewer.isSeller]);
+  }, [
+    isRestricted,
+    order?.handoverOtp,
+    order?.id,
+    order?.status,
+    order?.version,
+    order?.viewer.isSeller,
+    refreshNonce,
+  ]);
 
   const activeSellerOtpId = order?.viewer.isSeller ? (order.handoverOtp ?? fallbackOtp)?.id : null;
   const activeSellerOtpExpiresAt = order?.viewer.isSeller
@@ -256,7 +274,11 @@ export default function OrderDetailScreen() {
   }, [navigation]);
 
   useEffect(() => {
-    if (!orderId || !isScreenFocused || order?.status !== 'CHO_XAC_NHAN') {
+    if (
+      !orderId ||
+      !isScreenFocused ||
+      (order?.status !== 'DANG_GIAO' && order?.status !== 'CHO_XAC_NHAN')
+    ) {
       return;
     }
     const interval = setInterval(() => {
@@ -278,12 +300,17 @@ export default function OrderDetailScreen() {
     if (!order?.handoverOtp && fallbackClockOffsetMs !== null) {
       return fallbackClockOffsetMs;
     }
+    const anchorMs = order?.receivedAtMs ?? Date.now();
+    if (order?.serverNow) {
+      const offset = computeClockOffsetMs(order.serverNow, anchorMs);
+      return Math.abs(offset) < 2000 ? 0 : offset;
+    }
     const otpSnap = order?.handoverOtp;
     if (otpSnap && otpSnap.status === 'ACTIVE' && otpSnap.expiresAt && otpSnap.remainingSeconds > 0) {
       const expiresMs = new Date(otpSnap.expiresAt).getTime();
       if (!Number.isNaN(expiresMs)) {
         const derivedServerNowMs = expiresMs - otpSnap.remainingSeconds * 1000;
-        const offset = derivedServerNowMs - Date.now();
+        const offset = derivedServerNowMs - anchorMs;
         return Math.abs(offset) < 2000 ? 0 : offset;
       }
     }
@@ -294,6 +321,8 @@ export default function OrderDetailScreen() {
     order?.handoverOtp?.id,
     order?.handoverOtp?.remainingSeconds,
     order?.handoverOtp?.status,
+    order?.receivedAtMs,
+    order?.serverNow,
   ]);
 
   useEffect(() => {
@@ -725,8 +754,7 @@ export default function OrderDetailScreen() {
           </View>
 
           {order.viewer.isSeller &&
-          (order.status === 'CHO_XAC_NHAN' || order.status === 'CHO_XU_LY') &&
-          sellerOtp ? (
+          (order.status === 'CHO_XAC_NHAN' || order.status === 'CHO_XU_LY') ? (
             <>
               <View style={styles.sectionGap} />
               <View style={styles.section} testID="order-seller-otp-card">
@@ -755,40 +783,48 @@ export default function OrderDetailScreen() {
                   ) : null}
                 </View>
 
-                <CountdownPill
-                  expiresAt={sellerOtp.expiresAt}
-                  clockOffsetMs={sellerOtpClockOffsetMs}
-                  ttlSeconds={sellerOtp.ttlSeconds}
-                  showProgressBar
-                  inactiveLabel={
-                    sellerOtpExhausted
-                      ? 'Đã khóa (5/5 lượt)'
-                      : sellerOtpExpired
-                        ? '00:00 · Hết hạn'
-                        : sellerOtp.status === 'USED'
-                          ? 'Đã xác nhận'
-                          : sellerOtp.status === 'INVALIDATED'
-                            ? 'Đã đổi mã'
-                            : undefined
-                  }
-                  inactiveTone={
-                    sellerOtpExhausted || sellerOtpExpired ? 'danger' : 'neutral'
-                  }
-                  onExpired={() => {
-                    setOtpClientExpired(true);
-                    if (
-                      order.id &&
-                      !submitting &&
-                      sellerOtp.status === 'ACTIVE' &&
-                      expiredSyncedOtpIdRef.current !== sellerOtp.id
-                    ) {
-                      expiredSyncedOtpIdRef.current = sellerOtp.id;
-                      void loadOrderDetail(order.id);
+                {sellerOtp ? (
+                  <CountdownPill
+                    expiresAt={sellerOtp.expiresAt}
+                    clockOffsetMs={sellerOtpClockOffsetMs}
+                    ttlSeconds={sellerOtp.ttlSeconds}
+                    showProgressBar
+                    inactiveLabel={
+                      sellerOtpExhausted
+                        ? 'Đã khóa (5/5 lượt)'
+                        : sellerOtpExpired
+                          ? '00:00 · Hết hạn'
+                          : sellerOtp.status === 'USED'
+                            ? 'Đã xác nhận'
+                            : sellerOtp.status === 'INVALIDATED'
+                              ? 'Đã đổi mã'
+                              : undefined
                     }
-                  }}
-                />
+                    inactiveTone={
+                      sellerOtpExhausted || sellerOtpExpired ? 'danger' : 'neutral'
+                    }
+                    onExpired={() => {
+                      setOtpClientExpired(true);
+                      if (
+                        order.id &&
+                        !submitting &&
+                        sellerOtp.status === 'ACTIVE' &&
+                        expiredSyncedOtpIdRef.current !== sellerOtp.id
+                      ) {
+                        expiredSyncedOtpIdRef.current = sellerOtp.id;
+                        void loadOrderDetail(order.id);
+                      }
+                    }}
+                  />
+                ) : null}
 
-                {sellerOtpActive && sellerOtp.inAppCode ? (
+                {isRestricted ? (
+                  <InlineBanner
+                    testID="order-seller-otp-restricted-banner"
+                    tone="danger"
+                    message="Tài khoản đang bị hạn chế nên không thể hiển thị hoặc cấp lại mã xác nhận."
+                  />
+                ) : sellerOtpActive && sellerOtp?.inAppCode ? (
                   <View style={styles.sellerOtpCodeBox}>
                     <Text
                       selectable
@@ -801,17 +837,27 @@ export default function OrderDetailScreen() {
                       Đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.
                     </Text>
                   </View>
+                ) : !sellerOtp && fallbackOtpLoading ? (
+                  <View style={styles.sellerOtpLoadingRow} testID="order-seller-otp-loading">
+                    <ActivityIndicator size="small" color={semantic.color.accent} />
+                    <Text style={styles.caption}>Đang tải mã xác nhận…</Text>
+                  </View>
                 ) : (
                   <InlineBanner
                     testID="order-seller-otp-inactive-banner"
                     tone={sellerOtpExhausted ? 'danger' : 'warning'}
                     message={
-                      sellerOtpExhausted
-                        ? 'Người mua đã nhập sai 5/5 lượt. Mở màn hình bàn giao để cấp lại mã mới.'
-                        : sellerOtpExpired
-                          ? 'Mã xác nhận đã hết hạn sau 10 phút. Mở màn hình bàn giao để cấp mã mới.'
-                          : 'Mã xác nhận hiện không còn hiệu lực. Mở màn hình bàn giao để cấp mã mới.'
+                      !sellerOtp
+                        ? 'Chưa tải được mã xác nhận. Bấm Tải lại hoặc mở màn hình bàn giao để xem/cấp mã mới.'
+                        : sellerOtpExhausted
+                          ? 'Người mua đã nhập sai 5/5 lượt. Mở màn hình bàn giao để cấp lại mã mới.'
+                          : sellerOtpExpired
+                            ? 'Mã xác nhận đã hết hạn sau 10 phút. Mở màn hình bàn giao để cấp mã mới.'
+                            : 'Mã xác nhận hiện không còn hiệu lực. Mở màn hình bàn giao để cấp mã mới.'
                     }
+                    actionLabel={!sellerOtp ? 'Tải lại' : undefined}
+                    actionTestID={!sellerOtp ? 'order-seller-otp-retry' : undefined}
+                    onActionPress={!sellerOtp ? refresh : undefined}
                   />
                 )}
 
@@ -2259,6 +2305,13 @@ const styles = StyleSheet.create({
     ...semantic.type.caption,
     color: semantic.color.textSecondary,
     textAlign: 'center',
+  },
+  sellerOtpLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: primitive.space[2],
+    paddingVertical: primitive.space[3],
   },
   disabledBtn: {
     opacity: primitive.opacity.disabled,

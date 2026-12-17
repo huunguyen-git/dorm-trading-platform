@@ -2520,4 +2520,238 @@ describe('PR #38 Review Hardening — HandoverProofCard race, unmount & cache re
       rejectAfterUnmount(new Error('Late error after unmount'));
     });
   });
+
+  test('UC-27 full flow: Seller confirms handover -> OTP renders at top above hero/proof -> Buyer enters code and closes transaction to HOAN_TAT', async () => {
+    const serverNowIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const skewedExpiresAtIso = new Date(Date.now() - 5 * 60 * 1000).toISOString(); // 10m after serverNow, 5m BEFORE local clock
+
+    const sellerDelivering = makeRawDetail({
+      id: 'tx-full-flow',
+      version: 2,
+      status: 'DANG_GIAO',
+      viewerRole: 'SELLER',
+      deliveredAt: null,
+      autoEscalateAt: null,
+      handoverProof: null,
+      otp: null,
+      actions: {
+        canReportDelivered: true,
+        canVerifyOtp: false,
+        canReissueOtp: false,
+        canRequestCancel: false,
+        canRespondCancel: false,
+        canViewHandoverPhoto: false,
+      },
+    });
+    const sellerDelivered = makeRawDetail({
+      id: 'tx-full-flow',
+      version: 3,
+      serverNow: serverNowIso,
+      status: 'CHO_XAC_NHAN',
+      viewerRole: 'SELLER',
+      otp: {
+        id: 'otp-skewed-1',
+        status: 'ACTIVE',
+        issuedAt: serverNowIso,
+        expiresAt: skewedExpiresAtIso,
+        remainingSeconds: 600,
+        ttlSeconds: 600,
+        reissueCount: 0,
+        attemptsUsed: 0,
+        maxAttempts: 5,
+        remainingAttempts: 5,
+        inAppCode: '739204',
+      },
+      actions: {
+        canReportDelivered: false,
+        canVerifyOtp: false,
+        canReissueOtp: false,
+        canRequestCancel: true,
+        canRespondCancel: false,
+        canViewHandoverPhoto: true,
+      },
+    });
+    const buyerWaiting = makeRawDetail({
+      id: 'tx-full-flow',
+      version: 3,
+      serverNow: serverNowIso,
+      status: 'CHO_XAC_NHAN',
+      viewerRole: 'BUYER',
+      otp: {
+        id: 'otp-skewed-1',
+        status: 'ACTIVE',
+        issuedAt: serverNowIso,
+        expiresAt: skewedExpiresAtIso,
+        remainingSeconds: 600,
+        ttlSeconds: 600,
+        reissueCount: 0,
+        attemptsUsed: 0,
+        maxAttempts: 5,
+        remainingAttempts: 5,
+        inAppCode: null,
+      },
+      actions: {
+        canReportDelivered: false,
+        canVerifyOtp: true,
+        canReissueOtp: true,
+        canRequestCancel: true,
+        canRespondCancel: false,
+        canViewHandoverPhoto: true,
+      },
+    });
+    const completed = makeRawDetail({
+      id: 'tx-full-flow',
+      version: 4,
+      serverNow: serverNowIso,
+      status: 'HOAN_TAT',
+      viewerRole: 'BUYER',
+      completedAt: serverNowIso,
+      otp: {
+        id: 'otp-skewed-1',
+        status: 'USED',
+        issuedAt: serverNowIso,
+        expiresAt: skewedExpiresAtIso,
+        remainingSeconds: 0,
+        ttlSeconds: 600,
+        reissueCount: 0,
+        attemptsUsed: 0,
+        maxAttempts: 5,
+        remainingAttempts: 5,
+        inAppCode: null,
+      },
+      actions: {
+        canReportDelivered: false,
+        canVerifyOtp: false,
+        canReissueOtp: false,
+        canRequestCancel: false,
+        canRespondCancel: false,
+        canViewHandoverPhoto: true,
+      },
+    });
+
+    mockedCamera.mockResolvedValueOnce({
+      uri: 'file:///handover-cam.jpg',
+      fileName: 'handover-cam.jpg',
+      mimeType: 'image/jpeg',
+      fileSize: 98000,
+    });
+    mockedApi
+      .mockResolvedValueOnce(sellerDelivering)
+      .mockResolvedValueOnce(sellerDelivered);
+
+    const sellerTree = renderDetail('tx-full-flow');
+    expect(await sellerTree.findByTestId('seller-handover-workbench')).toBeTruthy();
+
+    fireEvent.press(sellerTree.getByTestId('handover-take-photo'));
+    expect(await sellerTree.findByTestId('handover-photo-preview')).toBeTruthy();
+    fireEvent.press(sellerTree.getByTestId('report-delivered-btn'));
+    expect(await sellerTree.findByTestId('report-delivered-confirm-sheet')).toBeTruthy();
+    fireEvent.press(sellerTree.getByTestId('report-delivered-confirm-btn'));
+
+    // Seller sees active 6-digit OTP immediately even when local clock is +15m ahead of serverNow
+    expect(await sellerTree.findByTestId('seller-inapp-otp-card')).toBeTruthy();
+    const displayedOtp = String(sellerTree.getByTestId('seller-inapp-otp-code').props.children);
+    expect(displayedOtp).toBe('739 · 204');
+
+    // Seller OTP section MUST appear BEFORE deal context (top of ScrollView, above the fold)
+    const collectTestIds = (node: unknown, acc: string[] = []): string[] => {
+      if (!node || typeof node !== 'object') return acc;
+      if (Array.isArray(node)) {
+        node.forEach((child) => collectTestIds(child, acc));
+        return acc;
+      }
+      const el = node as { props?: { testID?: unknown }; children?: unknown[] };
+      if (typeof el.props?.testID === 'string') {
+        acc.push(el.props.testID);
+      }
+      if (Array.isArray(el.children)) {
+        el.children.forEach((child) => collectTestIds(child, acc));
+      }
+      return acc;
+    };
+
+    const sellerTestIds = collectTestIds(sellerTree.toJSON());
+    expect(sellerTestIds.indexOf('seller-waiting-telemetry')).toBeGreaterThan(-1);
+    expect(sellerTestIds.indexOf('transaction-deal-context')).toBeGreaterThan(-1);
+    expect(sellerTestIds.indexOf('seller-waiting-telemetry')).toBeLessThan(
+      sellerTestIds.indexOf('transaction-deal-context'),
+    );
+    sellerTree.unmount();
+
+    // Buyer opens the transaction, enters the 6 digits provided by seller, and closes to HOAN_TAT
+    const rawDigits = displayedOtp.replace(/\D/g, '');
+    expect(rawDigits).toBe('739204');
+
+    useTransactions.getState().reset();
+    mockedApi
+      .mockResolvedValueOnce(buyerWaiting)
+      .mockResolvedValueOnce(completed);
+
+    const buyerTree = renderDetail('tx-full-flow');
+    expect(await buyerTree.findByTestId('buyer-otp-workbench')).toBeTruthy();
+    expect(buyerTree.queryByTestId('seller-inapp-otp-card')).toBeNull();
+    expect(buyerTree.queryByText(/739/)).toBeNull();
+
+    // Buyer OTP workbench MUST also appear at top above deal context
+    const buyerTestIds = collectTestIds(buyerTree.toJSON());
+    expect(buyerTestIds.indexOf('buyer-otp-workbench')).toBeGreaterThan(-1);
+    expect(buyerTestIds.indexOf('buyer-otp-workbench')).toBeLessThan(
+      buyerTestIds.indexOf('transaction-deal-context'),
+    );
+
+    fireEvent.changeText(buyerTree.getByTestId('handover-otp-input'), rawDigits);
+    fireEvent.press(buyerTree.getByTestId('otp-confirm-submit-btn'));
+
+    expect(await buyerTree.findByTestId('transaction-completed-receipt')).toBeTruthy();
+    expect(mockedApi).toHaveBeenLastCalledWith(
+      '/transactions/tx-full-flow/complete',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ otp: '739204', version: 3 }),
+      }),
+    );
+    buyerTree.unmount();
+  });
+
+  test('CountdownPill recovers cleanly when clockOffsetMs updates without firing false expiry', async () => {
+    const onExpired = jest.fn();
+    // Device clock is 15 minutes ahead of server; expiresAt is 5 minutes behind device clock
+    const skewedExpiresAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const serverOffsetMs = -15 * 60 * 1000;
+
+    const pill = render(
+      <CountdownPill
+        expiresAt={skewedExpiresAt}
+        clockOffsetMs={serverOffsetMs}
+        ttlSeconds={600}
+        onExpired={onExpired}
+      />,
+    );
+    expect(onExpired).not.toHaveBeenCalled();
+    expect(pill.getByText(/09:5\d|10:00/)).toBeTruthy();
+  });
+
+  test('Seller waiting card shows explicit fallback banner and reissue CTA when otp is null instead of blank card', async () => {
+    mockedApi.mockResolvedValueOnce(
+      makeRawDetail({
+        id: 'tx-missing-otp',
+        status: 'CHO_XAC_NHAN',
+        viewerRole: 'SELLER',
+        otp: null,
+        actions: {
+          canReportDelivered: false,
+          canVerifyOtp: false,
+          canReissueOtp: true,
+          canRequestCancel: true,
+          canRespondCancel: false,
+          canViewHandoverPhoto: true,
+        },
+      }),
+    );
+
+    const tree = renderDetail('tx-missing-otp');
+    expect(await tree.findByTestId('seller-otp-unavailable-banner')).toBeTruthy();
+    expect(tree.getByTestId('seller-otp-reissue-btn')).toBeTruthy();
+    tree.unmount();
+  });
 });

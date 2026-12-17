@@ -742,7 +742,7 @@ function normalizeHandoverProof(raw: unknown): HandoverProofInfo | null {
   };
 }
 
-function normalizeOtpInfo(raw: unknown): HandoverOtpInfo | null {
+export function normalizeOtpInfo(raw: unknown): HandoverOtpInfo | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = asRecord(raw);
   const rawStatus = asString(rec.status, 'ACTIVE').toUpperCase() as HandoverOtpStatus;

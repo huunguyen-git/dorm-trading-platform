@@ -72,7 +72,7 @@ export function CountdownPill({
   const prevRatioRef = useRef(initialRatio);
 
   useEffect(() => {
-    const initial = computeRemainingSeconds(expiresAt, clockOffsetRef.current);
+    const initial = computeRemainingSeconds(expiresAt, clockOffsetMs);
     setRemaining(initial);
 
     if (!expiresAt || inactiveLabel) return;
@@ -82,6 +82,10 @@ export function CountdownPill({
         onExpiredRef.current?.();
       }
       return;
+    }
+
+    if (firedExpiredForRef.current === expiresAt) {
+      firedExpiredForRef.current = null;
     }
 
     const interval = setInterval(() => {
@@ -94,7 +98,7 @@ export function CountdownPill({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [expiresAt, inactiveLabel]);
+  }, [clockOffsetMs, expiresAt, inactiveLabel]);
 
   const isExpired = !inactiveLabel && remaining <= 0;
   const isWarning = !inactiveLabel && remaining > 0 && remaining <= WARN_THRESHOLD_SECONDS;

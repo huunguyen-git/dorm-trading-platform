@@ -250,8 +250,72 @@ public final class OrderDtos {
             long version,
             OrderViewerFlagsDto viewer,
             OrderReviewSummaryDto reviewSummary,
-            TransactionDtos.HandoverOtpDto handoverOtp
+            TransactionDtos.HandoverOtpDto handoverOtp,
+            Instant serverNow
     ) {
+        public OrderDetailDto(
+                UUID id,
+                OrderListingSummaryDto listing,
+                PartySummaryDto seller,
+                PartySummaryDto buyer,
+                int agreedPriceVnd,
+                String status,
+                String note,
+                boolean scheduleConfirmed,
+                Instant meetingTime,
+                String meetingLocation,
+                Instant proposedMeetingTime,
+                String proposedMeetingLocation,
+                List<OrderItemDto> items,
+                ScheduleProposalDto pendingScheduleProposal,
+                List<ScheduleProposalDto> scheduleProposals,
+                UUID cancelledById,
+                String cancelReason,
+                Instant createdAt,
+                Instant reservedAt,
+                Instant deliveryStartedAt,
+                Instant reportedDeliveredAt,
+                Instant completedAt,
+                Instant cancelledAt,
+                Instant updatedAt,
+                long version,
+                OrderViewerFlagsDto viewer,
+                OrderReviewSummaryDto reviewSummary,
+                TransactionDtos.HandoverOtpDto handoverOtp
+        ) {
+            this(
+                    id,
+                    listing,
+                    seller,
+                    buyer,
+                    agreedPriceVnd,
+                    status,
+                    note,
+                    scheduleConfirmed,
+                    meetingTime,
+                    meetingLocation,
+                    proposedMeetingTime,
+                    proposedMeetingLocation,
+                    items,
+                    pendingScheduleProposal,
+                    scheduleProposals,
+                    cancelledById,
+                    cancelReason,
+                    createdAt,
+                    reservedAt,
+                    deliveryStartedAt,
+                    reportedDeliveredAt,
+                    completedAt,
+                    cancelledAt,
+                    updatedAt,
+                    version,
+                    viewer,
+                    reviewSummary,
+                    handoverOtp,
+                    null
+            );
+        }
+
         public OrderDetailDto(
                 UUID id,
                 OrderListingSummaryDto listing,
@@ -309,6 +373,7 @@ public final class OrderDtos {
                     version,
                     viewer,
                     reviewSummary,
+                    null,
                     null
             );
         }

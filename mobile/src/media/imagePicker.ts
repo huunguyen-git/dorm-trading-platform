@@ -256,11 +256,20 @@ export async function takePhotoWithCamera(): Promise<PickableImageAsset | null> 
   }
 
   const asset = mapPickerAsset(result.assets[0]);
-  const check = validateImageAsset(asset);
-  if (!check.valid) {
+  const check = validateImageAsset(asset, { fallbackToJpeg: true });
+  if (!check.valid || !check.mimeType) {
     throw new Error(check.error ?? 'Ảnh chụp không hợp lệ.');
   }
-  return asset;
+  const rawName = (asset.fileName ?? '').trim();
+  const safeName =
+    rawName && !/\.(heic|heif)$/i.test(rawName)
+      ? rawName
+      : `camera-photo.${MIME_TO_EXTENSION[check.mimeType]}`;
+  return {
+    ...asset,
+    mimeType: check.mimeType,
+    fileName: safeName,
+  };
 }
 
 function buildAvatarPickerOptions(): ImagePicker.ImagePickerOptions {
