@@ -249,8 +249,69 @@ public final class OrderDtos {
             Instant updatedAt,
             long version,
             OrderViewerFlagsDto viewer,
-            OrderReviewSummaryDto reviewSummary
+            OrderReviewSummaryDto reviewSummary,
+            TransactionDtos.HandoverOtpDto handoverOtp
     ) {
+        public OrderDetailDto(
+                UUID id,
+                OrderListingSummaryDto listing,
+                PartySummaryDto seller,
+                PartySummaryDto buyer,
+                int agreedPriceVnd,
+                String status,
+                String note,
+                boolean scheduleConfirmed,
+                Instant meetingTime,
+                String meetingLocation,
+                Instant proposedMeetingTime,
+                String proposedMeetingLocation,
+                List<OrderItemDto> items,
+                ScheduleProposalDto pendingScheduleProposal,
+                List<ScheduleProposalDto> scheduleProposals,
+                UUID cancelledById,
+                String cancelReason,
+                Instant createdAt,
+                Instant reservedAt,
+                Instant deliveryStartedAt,
+                Instant reportedDeliveredAt,
+                Instant completedAt,
+                Instant cancelledAt,
+                Instant updatedAt,
+                long version,
+                OrderViewerFlagsDto viewer,
+                OrderReviewSummaryDto reviewSummary
+        ) {
+            this(
+                    id,
+                    listing,
+                    seller,
+                    buyer,
+                    agreedPriceVnd,
+                    status,
+                    note,
+                    scheduleConfirmed,
+                    meetingTime,
+                    meetingLocation,
+                    proposedMeetingTime,
+                    proposedMeetingLocation,
+                    items,
+                    pendingScheduleProposal,
+                    scheduleProposals,
+                    cancelledById,
+                    cancelReason,
+                    createdAt,
+                    reservedAt,
+                    deliveryStartedAt,
+                    reportedDeliveredAt,
+                    completedAt,
+                    cancelledAt,
+                    updatedAt,
+                    version,
+                    viewer,
+                    reviewSummary,
+                    null
+            );
+        }
     }
 
     public record OrderPageDto(
@@ -290,12 +351,51 @@ public final class OrderDtos {
     ) {
     }
 
+    public record LatestNotificationHint(
+            UUID id,
+            String type,
+            String title,
+            String message,
+            UUID listingId,
+            UUID orderId,
+            Instant createdAt
+    ) {
+    }
+
+    /** Zero-PII unread message hint (never includes message content or sender PII). */
+    public record LatestMessageHint(
+            UUID id,
+            UUID conversationId,
+            UUID listingId,
+            Instant createdAt
+    ) {
+    }
+
     public record BadgeSummaryDto(
             long unreadNotifications,
             long unreadMessages,
             long pendingOrdersCount,
             long pendingTransactionsCount,
-            long pendingSellerRequestsCount
+            long pendingSellerRequestsCount,
+            LatestNotificationHint latestNotification,
+            LatestMessageHint latestUnreadMessage
     ) {
+        public BadgeSummaryDto(
+                long unreadNotifications,
+                long unreadMessages,
+                long pendingOrdersCount,
+                long pendingTransactionsCount,
+                long pendingSellerRequestsCount
+        ) {
+            this(
+                    unreadNotifications,
+                    unreadMessages,
+                    pendingOrdersCount,
+                    pendingTransactionsCount,
+                    pendingSellerRequestsCount,
+                    null,
+                    null
+            );
+        }
     }
 }

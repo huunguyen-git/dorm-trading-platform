@@ -1116,8 +1116,8 @@ export default function ListingScreen() {
             <InlineBanner
               testID="listing-pending-order-banner"
               tone="warning"
-              title="Bạn đã gửi yêu cầu giữ chỗ cho tin này"
-              message="Yêu cầu đang chờ người bán phản hồi. Bạn có thể mở để theo dõi hoặc hủy yêu cầu."
+              title="Bạn đã gửi yêu cầu giữ chỗ"
+              message="Đang chờ người bán phản hồi."
               actionLabel="Xem yêu cầu"
               actionTestID="listing-view-pending-order-btn"
               onActionPress={() =>
@@ -1134,8 +1134,8 @@ export default function ListingScreen() {
               title={display.activeTransactionId ? 'Giao dịch giữ chỗ của bạn' : 'Tin đang được giữ chỗ'}
               message={
                 display.activeTransactionId
-                  ? 'Bạn đang có giao dịch giữ chỗ với tin này. Mở để theo dõi bàn giao, xác nhận hoặc yêu cầu hủy.'
-                  : 'Tin đăng này hiện đang được giữ chỗ cho một giao dịch khác. Bạn tạm thời không thể gửi yêu cầu giữ chỗ mới.'
+                  ? 'Mở giao dịch để theo dõi bàn giao và xác nhận.'
+                  : 'Tin hiện đang được giữ chỗ cho giao dịch khác.'
               }
               actionLabel={display.activeTransactionId ? 'Mở giao dịch' : undefined}
               actionTestID="listing-open-transaction-btn"
@@ -1275,14 +1275,6 @@ export default function ListingScreen() {
                 {ratingText}
               </Text>
             </View>
-            {isHighTrustSeller ? (
-              <StatusIndicator
-                variant="dot"
-                tone="success"
-                label="Tin cậy cao"
-                style={styles.statusSelfStart}
-              />
-            ) : null}
           </View>
 
           <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
@@ -1339,7 +1331,7 @@ export default function ListingScreen() {
             }
             subtitle={
               display.isCombo
-                ? 'Tin combo gồm đầy đủ các đồ vật bên dưới, không tách lẻ khi giao dịch.'
+                ? 'Giao dịch nguyên bộ, không tách lẻ.'
                 : undefined
             }
           />
@@ -1425,10 +1417,9 @@ export default function ListingScreen() {
           ) : null}
 
           <View style={styles.handoffTipRow}>
-            <Icon name="shield" size={15} color={semantic.color.freeFg} />
+            <Icon name="shield" size={14} color={semantic.color.freeFg} />
             <Text style={styles.handoffTipText}>
-              Nên hẹn xem và bàn giao trực tiếp tại sảnh KTX, cổng trường hoặc khu vực đông sinh
-              viên.
+              Ưu tiên gặp trực tiếp tại sảnh KTX hoặc cổng trường.
             </Text>
           </View>
 
@@ -2114,8 +2105,8 @@ const styles = StyleSheet.create({
   },
   section: {
     paddingHorizontal: semantic.spacing.pageX,
-    paddingVertical: primitive.space[5],
-    gap: primitive.space[3],
+    paddingVertical: primitive.space[4],
+    gap: primitive.space[2.5],
     backgroundColor: semantic.color.bgSurface,
   },
   breadcrumbRow: {
@@ -2151,13 +2142,15 @@ const styles = StyleSheet.create({
   },
   quickSpecGrid: {
     flexDirection: 'row',
-    gap: primitive.space[2],
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+    borderRadius: primitive.radius.lg,
+    backgroundColor: semantic.color.bgSubtle,
+    overflow: 'hidden',
     marginTop: primitive.space[1],
   },
   quickSpecCell: {
     flex: 1,
-    backgroundColor: semantic.color.bgSubtle,
-    borderRadius: primitive.radius.md,
     paddingHorizontal: primitive.space[2.5],
     paddingVertical: primitive.space[2],
     gap: 2,
@@ -2307,14 +2300,14 @@ const styles = StyleSheet.create({
     paddingVertical: primitive.space[2.5],
   },
   componentThumb: {
-    width: 52,
-    height: 52,
+    width: 44,
+    height: 44,
     borderRadius: 8,
     backgroundColor: semantic.color.bgSubtle,
   },
   componentThumbPlaceholder: {
-    width: 52,
-    height: 52,
+    width: 44,
+    height: 44,
     borderRadius: 8,
     backgroundColor: semantic.color.bgSubtle,
     alignItems: 'center',

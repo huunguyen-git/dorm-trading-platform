@@ -214,7 +214,7 @@ export default function InventoryFormScreen() {
   const leavingRef = useRef(false);
   /* F-21: đồng bộ pattern edge-to-edge của `ListingFormContent` — đo vị trí khung
      trong cửa sổ thay vì hardcode 88, và bỏ đệm `insets.bottom` khi bàn phím mở. */
-  const shellRef = useRef<ComponentRef<typeof KeyboardAvoidingView> | null>(null);
+  const shellRef = useRef<ComponentRef<typeof View> | null>(null);
   const [windowTopOffset, setWindowTopOffset] = useState(0);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const scrollOffsetRef = useRef(0);
@@ -431,28 +431,45 @@ export default function InventoryFormScreen() {
   const canAddMoreImages = !isDisabled && hinhAnh.length < MAX_LISTING_IMAGES;
 
   const measureWindowTopOffset = useCallback(() => {
-    /* `KeyboardAvoidingView` bọc một `View` thật; typings không khai báo
-       `measureInWindow` trên instance nên phải ép kiểu để đo được vị trí. */
-    const shell = shellRef.current as unknown as ComponentRef<typeof View> | null;
-    shell?.measureInWindow((_x: number, y: number) => {
-      setWindowTopOffset((previous) => (Math.abs(previous - y) < 0.5 ? previous : y));
-    });
+    const shell = shellRef.current;
+    if (!shell || typeof shell.measureInWindow !== 'function') return;
+    try {
+      shell.measureInWindow((_x: number, y: number) => {
+        if (typeof y !== 'number' || !Number.isFinite(y) || y < 0) return;
+        setWindowTopOffset((previous) => (Math.abs(previous - y) < 0.5 ? previous : y));
+      });
+    } catch {
+      // Ignore native measurement errors on unmounted or transitional views.
+    }
   }, []);
 
   /* F-21: Android chỉ cuộn "vừa đủ lọt" ô nhập, không trừ thanh nút nằm dưới khung
      cuộn nên đáy ô nhập bị che. Đo trực tiếp ô đang focus và đáy khung cuộn. */
   const realignFocusedInput = useCallback((animated: boolean) => {
-    const focusedInput = TextInput.State.currentlyFocusedInput();
+    const focusedInput = TextInput.State?.currentlyFocusedInput?.();
     const scroller = scrollViewRef.current;
-    if (!focusedInput || !scroller) return;
-    scroller.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
-      const viewportBottom = sy + sh;
-      focusedInput.measureInWindow((_fx: number, fy: number, _fw: number, fh: number) => {
-        const deficit = fy + fh + primitive.space[3] - viewportBottom;
-        if (deficit <= 0) return;
-        scroller.scrollTo({ y: scrollOffsetRef.current + deficit, animated });
+    if (
+      !focusedInput ||
+      !scroller ||
+      typeof scroller.measureInWindow !== 'function' ||
+      typeof focusedInput.measureInWindow !== 'function'
+    ) {
+      return;
+    }
+    try {
+      scroller.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
+        if (!Number.isFinite(sy) || !Number.isFinite(sh)) return;
+        const viewportBottom = sy + sh;
+        focusedInput.measureInWindow((_fx: number, fy: number, _fw: number, fh: number) => {
+          if (!Number.isFinite(fy) || !Number.isFinite(fh)) return;
+          const deficit = fy + fh + primitive.space[3] - viewportBottom;
+          if (deficit <= 0) return;
+          scroller.scrollTo({ y: scrollOffsetRef.current + deficit, animated });
+        });
       });
-    });
+    } catch {
+      // Ignore native measurement errors when keyboard/input transitions rapidly.
+    }
   }, []);
 
   const clearRealignTimers = useCallback(() => {
@@ -531,29 +548,27 @@ export default function InventoryFormScreen() {
   }, [navigation, isDirty, busy, clearError]);
 
   return (
-    <KeyboardAvoidingView
-      ref={shellRef}
-      onLayout={measureWindowTopOffset}
-      style={styles.screen}
-      /* Lỗi #2: trước đây `enabled={Platform.OS === 'ios'}` làm KAV vô hiệu trên
-         Android. Máy chạy edge-to-edge nên `adjustResize` không còn co cửa sổ
-         (đã kiểm chứng bằng `dumpsys window`), vì vậy KAV phải bật cho cả Android
-         và dùng `height` theo khuyến nghị của React Native. */
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      /* F-21: offset đo từ cửa sổ thay vì hardcode 88 — đổi header/máy vẫn đúng. */
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : windowTopOffset}
-    >
-      <ScrollView
-        ref={scrollViewRef}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        scrollEventThrottle={16}
-        onScroll={(event) => {
-          scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
-        }}
-        onLayout={measureWindowTopOffset}
+    <View ref={shellRef} testID="inventory-form-shell" style={styles.screen} onLayout={measureWindowTopOffset}>
+      <KeyboardAvoidingView
+        style={styles.screen}
+        /* Lỗi #2: trước đây `enabled={Platform.OS === 'ios'}` làm KAV vô hiệu trên
+           Android. Máy chạy edge-to-edge nên `adjustResize` không còn co cửa sổ
+           (đã kiểm chứng bằng `dumpsys window`), vì vậy KAV phải bật cho cả Android
+           và dùng `height` theo khuyến nghị của React Native. */
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        /* F-21: offset đo từ cửa sổ thay vì hardcode 88 — đổi header/máy vẫn đúng. */
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : windowTopOffset}
       >
+        <ScrollView
+          ref={scrollViewRef}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={(event) => {
+            scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+          }}
+        >
         <View style={styles.leadStrip}>
           <Text style={styles.leadText}>
             {mode === 'edit'
@@ -740,7 +755,8 @@ export default function InventoryFormScreen() {
           onPress={requestClose}
         />
       </View>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 

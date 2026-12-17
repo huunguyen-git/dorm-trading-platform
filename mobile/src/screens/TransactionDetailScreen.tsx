@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -11,7 +12,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
 import { buildMediaImageSource } from '../api/client';
@@ -237,6 +238,24 @@ export default function TransactionDetailScreen() {
     }, 30000);
     return () => clearInterval(interval);
   }, [detail?.autoEscalateAt, detail?.autoEscalateRemainingSeconds, detail?.clockOffsetMs, detail?.status]);
+
+  // Live auto-sync while CHO_XAC_NHAN so Seller OTP reissue / Buyer completion reflects automatically
+  useFocusEffect(
+    useCallback(() => {
+      if (
+        process.env.NODE_ENV === 'test' ||
+        !transactionId ||
+        detail?.status !== 'CHO_XAC_NHAN'
+      ) {
+        return;
+      }
+      const interval = setInterval(() => {
+        if (AppState.currentState !== 'active' || submitting || submitGuardRef.current) return;
+        void loadDetail(transactionId).catch(() => {});
+      }, 8000);
+      return () => clearInterval(interval);
+    }, [detail?.status, loadDetail, submitting, transactionId]),
+  );
 
   const handleRefresh = useCallback(
     async (withToast = false) => {
@@ -906,123 +925,6 @@ export default function TransactionDetailScreen() {
               nameTestID="tx-counterparty-name"
             />
           )}
-
-          {/* Practical Dorm Combo & Item Inspection Checklist */}
-          {detail.items.length > 0 ? (
-            <>
-              <HairlineDivider />
-              <View style={styles.itemsList} testID="tx-items-section">
-                <View style={styles.itemsHeaderRow}>
-                  <Text style={styles.subLabel}>
-                    {canInspectChecklist
-                      ? `Kiểm tra đồ bàn giao (${detail.items.length})`
-                      : `Đồ vật trong giao dịch (${detail.items.length})`}
-                  </Text>
-                  {canInspectChecklist ? (
-                    <View style={styles.checklistHeaderRight}>
-                      <View
-                        testID="item-checklist-progress"
-                        style={[
-                          styles.checkProgressPill,
-                          allItemsChecked && styles.checkProgressPillDone,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.checkProgressText,
-                            allItemsChecked && styles.checkProgressTextDone,
-                          ]}
-                        >
-                          Đã kiểm tra {checkedCount}/{detail.items.length} món
-                        </Text>
-                      </View>
-                      {detail.items.length > 1 && !allItemsChecked ? (
-                        <Pressable
-                          testID="item-checklist-check-all"
-                          onPress={() => checkAllItems(detail.items.map((entry) => entry.id))}
-                          hitSlop={6}
-                          accessibilityRole="button"
-                          accessibilityLabel="Đánh dấu đã kiểm tra đủ tất cả đồ vật"
-                          style={({ pressed }) => [styles.checkAllBtn, pressed && styles.pressed]}
-                        >
-                          <Text style={styles.checkAllText}>Đánh dấu đủ</Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
-                  ) : null}
-                </View>
-
-                {detail.items.map((item, idx) => {
-                  const meta = getItemStatusMeta(item.status);
-                  const isChecked = Boolean(checkedItemIds[item.id]);
-
-                  if (canInspectChecklist) {
-                    return (
-                      <Fragment key={item.id}>
-                        {idx > 0 ? <HairlineDivider /> : null}
-                        <Pressable
-                          testID={`tx-item-${item.id}`}
-                          onPress={() => toggleCheckedItem(item.id)}
-                          accessibilityRole="checkbox"
-                          accessibilityLabel={`Kiểm tra ${item.name}`}
-                          accessibilityState={{ checked: isChecked }}
-                          style={({ pressed }) => [
-                            styles.checkItemRow,
-                            isChecked && styles.checkItemRowDone,
-                            pressed && styles.pressed,
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.checkSquare,
-                              isChecked && styles.checkSquareDone,
-                            ]}
-                          >
-                            {isChecked ? (
-                              <Icon name="check" size={13} color={semantic.color.textInverse} />
-                            ) : null}
-                          </View>
-                          <View style={styles.itemTextWrap}>
-                            <Text
-                              style={[styles.itemName, isChecked && styles.itemNameChecked]}
-                              numberOfLines={1}
-                            >
-                              {item.name}
-                            </Text>
-                            {item.condition ? (
-                              <Text style={styles.captionText} numberOfLines={1}>
-                                {item.condition}
-                              </Text>
-                            ) : null}
-                          </View>
-                          <StatusIndicator variant="dot" tone={meta.tone} label={meta.label} />
-                        </Pressable>
-                      </Fragment>
-                    );
-                  }
-
-                  return (
-                    <Fragment key={item.id}>
-                      {idx > 0 ? <HairlineDivider /> : null}
-                      <View style={styles.itemRow} testID={`tx-item-${item.id}`}>
-                        <View style={styles.itemTextWrap}>
-                          <Text style={styles.itemName} numberOfLines={1}>
-                            {item.name}
-                          </Text>
-                          {item.condition ? (
-                            <Text style={styles.captionText} numberOfLines={1}>
-                              {item.condition}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <StatusIndicator variant="dot" tone={meta.tone} label={meta.label} />
-                      </View>
-                    </Fragment>
-                  );
-                })}
-              </View>
-            </>
-          ) : null}
         </View>
 
         <View style={styles.sectionGap} />
@@ -1180,6 +1082,125 @@ export default function TransactionDetailScreen() {
                 externalLightboxOpen={externalLightboxOpen}
                 onExternalLightboxClose={() => setExternalLightboxOpen(false)}
               />
+            </View>
+            <View style={styles.sectionGap} />
+          </>
+        ) : null}
+
+        {/* 8b. Practical Dorm Combo & Item Inspection Checklist */}
+        {detail.items.length > 0 ? (
+          <>
+            <View style={styles.section} testID="tx-items-section">
+              <View style={styles.itemsList}>
+                <View style={styles.itemsHeaderRow}>
+                  <Text style={styles.subLabel}>
+                    {canInspectChecklist
+                      ? `Kiểm tra đồ bàn giao (${detail.items.length})`
+                      : `Đồ vật trong giao dịch (${detail.items.length})`}
+                  </Text>
+                  {canInspectChecklist ? (
+                    <View style={styles.checklistHeaderRight}>
+                      <View
+                        testID="item-checklist-progress"
+                        style={[
+                          styles.checkProgressPill,
+                          allItemsChecked && styles.checkProgressPillDone,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.checkProgressText,
+                            allItemsChecked && styles.checkProgressTextDone,
+                          ]}
+                        >
+                          Đã kiểm tra {checkedCount}/{detail.items.length} món
+                        </Text>
+                      </View>
+                      {detail.items.length > 1 && !allItemsChecked ? (
+                        <Pressable
+                          testID="item-checklist-check-all"
+                          onPress={() => checkAllItems(detail.items.map((entry) => entry.id))}
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel="Đánh dấu đã kiểm tra đủ tất cả đồ vật"
+                          style={({ pressed }) => [styles.checkAllBtn, pressed && styles.pressed]}
+                        >
+                          <Text style={styles.checkAllText}>Đánh dấu đủ</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+
+                {detail.items.map((item, idx) => {
+                  const meta = getItemStatusMeta(item.status);
+                  const isChecked = Boolean(checkedItemIds[item.id]);
+
+                  if (canInspectChecklist) {
+                    return (
+                      <Fragment key={item.id}>
+                        {idx > 0 ? <HairlineDivider /> : null}
+                        <Pressable
+                          testID={`tx-item-${item.id}`}
+                          onPress={() => toggleCheckedItem(item.id)}
+                          accessibilityRole="checkbox"
+                          accessibilityLabel={`Kiểm tra ${item.name}`}
+                          accessibilityState={{ checked: isChecked }}
+                          style={({ pressed }) => [
+                            styles.checkItemRow,
+                            isChecked && styles.checkItemRowDone,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.checkSquare,
+                              isChecked && styles.checkSquareDone,
+                            ]}
+                          >
+                            {isChecked ? (
+                              <Icon name="check" size={13} color={semantic.color.textInverse} />
+                            ) : null}
+                          </View>
+                          <View style={styles.itemTextWrap}>
+                            <Text
+                              style={[styles.itemName, isChecked && styles.itemNameChecked]}
+                              numberOfLines={1}
+                            >
+                              {item.name}
+                            </Text>
+                            {item.condition ? (
+                              <Text style={styles.captionText} numberOfLines={1}>
+                                {item.condition}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <StatusIndicator variant="dot" tone={meta.tone} label={meta.label} />
+                        </Pressable>
+                      </Fragment>
+                    );
+                  }
+
+                  return (
+                    <Fragment key={item.id}>
+                      {idx > 0 ? <HairlineDivider /> : null}
+                      <View style={styles.itemRow} testID={`tx-item-${item.id}`}>
+                        <View style={styles.itemTextWrap}>
+                          <Text style={styles.itemName} numberOfLines={1}>
+                            {item.name}
+                          </Text>
+                          {item.condition ? (
+                            <Text style={styles.captionText} numberOfLines={1}>
+                              {item.condition}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <StatusIndicator variant="dot" tone={meta.tone} label={meta.label} />
+                      </View>
+                    </Fragment>
+                  );
+                })}
+              </View>
             </View>
             <View style={styles.sectionGap} />
           </>
@@ -1482,39 +1503,23 @@ export default function TransactionDetailScreen() {
                 />
               ) : null}
 
-              {/* Seller In-App Confirmation Code (given to buyer after inspecting item) */}
+              {/* Seller In-App Confirmation Code Pass Card (given to buyer after inspecting item) */}
               {otp && isOtpActive && otp.inAppCode ? (
-                <View style={styles.codeStrip} testID="seller-inapp-otp-card">
-                  <View style={styles.codeStripLeft}>
-                    <View style={styles.codeStripIconWrap}>
-                      <Icon name="key" size={14} color={semantic.color.accent} />
-                    </View>
-                    <View style={styles.codeStripTextCol}>
-                      <View style={styles.codeStripLabelRow}>
-                        <Text style={styles.codeStripLabel} numberOfLines={1}>
-                          Mã giao hàng cho người mua
-                        </Text>
-                        {otp.reissueCount > 0 ? (
-                          <View style={styles.reissueCountPill} testID="otp-reissue-count-badge">
-                            <Text style={styles.reissueCountText}>Lần {otp.reissueCount}</Text>
-                          </View>
-                        ) : null}
+                <View style={styles.sellerOtpPassCard} testID="seller-inapp-otp-card">
+                  <View style={styles.sellerOtpPassTop}>
+                    <View style={styles.codeStripLabelRow}>
+                      <View style={styles.codeStripIconWrap}>
+                        <Icon name="key" size={14} color={semantic.color.accent} />
                       </View>
-                      <Text
-                        selectable
-                        testID="seller-inapp-otp-code"
-                        style={styles.codeStripDigits}
-                        numberOfLines={1}
-                      >
-                        {hideInAppCode ? '••• · •••' : formatOtpDisplay(otp.inAppCode)}
+                      <Text style={styles.sellerOtpEyebrow} numberOfLines={1}>
+                        MÃ XÁC NHẬN GIAO HÀNG
                       </Text>
-                      <Text style={styles.otpHintText}>
-                        Đưa mã này cho người mua nhập sau khi đã kiểm tra và nhận đủ đồ.
-                      </Text>
+                      {otp.reissueCount > 0 ? (
+                        <View style={styles.reissueCountPill} testID="otp-reissue-count-badge">
+                          <Text style={styles.reissueCountText}>Lần {otp.reissueCount}</Text>
+                        </View>
+                      ) : null}
                     </View>
-                  </View>
-
-                  <View style={styles.codeStripActions}>
                     <Pressable
                       testID="toggle-inapp-otp-visibility"
                       onPress={() => setHideInAppCode((prev) => !prev)}
@@ -1530,7 +1535,33 @@ export default function TransactionDetailScreen() {
                       />
                     </Pressable>
                   </View>
+
+                  <Text
+                    selectable
+                    testID="seller-inapp-otp-code"
+                    style={styles.sellerOtpPassDigits}
+                    numberOfLines={1}
+                  >
+                    {hideInAppCode ? '••• · •••' : formatOtpDisplay(otp.inAppCode)}
+                  </Text>
+                  <Text style={styles.sellerOtpHelper}>
+                    Đọc hoặc đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.
+                  </Text>
                 </View>
+              ) : null}
+
+              {isWaitingConfirm && isOtpExhausted ? (
+                <InlineBanner
+                  testID="seller-otp-exhausted-banner"
+                  tone="danger"
+                  message="Người mua đã nhập sai hết 5/5 lượt. Bấm Gửi lại mã mới để tiếp tục xác nhận."
+                />
+              ) : isWaitingConfirm && isOtpExpired ? (
+                <InlineBanner
+                  testID="seller-otp-expired-banner"
+                  tone="warning"
+                  message="Mã xác nhận đã hết hạn. Bấm Gửi lại mã mới để cấp mã khác cho người mua."
+                />
               ) : null}
 
               {/* Concise 1-Line 24h Auto-Escalation Note */}
@@ -1554,16 +1585,31 @@ export default function TransactionDetailScreen() {
                   disabled={submitting}
                   onPress={() => void handleReissueOtp()}
                   accessibilityRole="button"
-                  accessibilityLabel="Gửi lại mã"
+                  accessibilityLabel="Gửi lại mã mới"
                   style={({ pressed }) => [
-                    styles.secondaryBtn,
+                    isOtpExpired || isOtpExhausted ? styles.primaryBtn : styles.secondaryBtn,
                     submitting && styles.disabled,
-                    pressed && !submitting && styles.pressed,
+                    pressed && !submitting && (isOtpExpired || isOtpExhausted ? styles.primaryBtnPressed : styles.pressed),
                   ]}
                 >
-                  <Icon name="refresh-cw" size={15} color={semantic.color.textPrimary} />
-                  <Text style={styles.secondaryBtnText} numberOfLines={1}>
-                    {submitting ? 'Đang gửi…' : 'Gửi lại mã'}
+                  <Icon
+                    name="refresh-cw"
+                    size={15}
+                    color={
+                      isOtpExpired || isOtpExhausted
+                        ? component.button.primaryFg
+                        : semantic.color.textPrimary
+                    }
+                  />
+                  <Text
+                    style={
+                      isOtpExpired || isOtpExhausted
+                        ? styles.primaryBtnText
+                        : styles.secondaryBtnText
+                    }
+                    numberOfLines={1}
+                  >
+                    {submitting ? 'Đang gửi…' : 'Gửi lại mã mới'}
                   </Text>
                 </Pressable>
               ) : null}
@@ -1675,7 +1721,7 @@ export default function TransactionDetailScreen() {
         <View style={styles.sheetBody}>
           <InlineBanner
             tone="warning"
-            message="Hệ thống sẽ gửi mã xác nhận cho người mua. Muốn hủy sau bước này cần hai bên đồng ý."
+            message="Mã xác nhận sẽ hiện ngay trên màn hình của bạn để đưa cho người mua nhập sau khi kiểm tra đồ. Muốn hủy sau bước này cần hai bên đồng ý."
           />
           {handoverNote.trim() ? (
             <View style={styles.confirmNotePreview}>
@@ -1730,16 +1776,16 @@ const styles = StyleSheet.create({
   heroPass: {
     backgroundColor: semantic.color.bgSurface,
     paddingHorizontal: semantic.spacing.pageX,
-    paddingVertical: primitive.space[4],
-    gap: primitive.space[3],
+    paddingVertical: primitive.space[3.5 as keyof typeof primitive.space] ?? 14,
+    gap: primitive.space[2.5],
     borderBottomWidth: 1,
     borderBottomColor: semantic.color.borderHairline,
   },
   section: {
     backgroundColor: semantic.color.bgSurface,
     paddingHorizontal: semantic.spacing.pageX,
-    paddingVertical: primitive.space[4],
-    gap: primitive.space[3],
+    paddingVertical: primitive.space[3.5 as keyof typeof primitive.space] ?? 14,
+    gap: primitive.space[2.5],
   },
   otpWorkbenchSection: {
     backgroundColor: semantic.color.bgSurface,
@@ -1876,16 +1922,16 @@ const styles = StyleSheet.create({
     gap: primitive.space[3],
   },
   listingThumb: {
-    width: 64,
-    height: 64,
+    width: 52,
+    height: 52,
     borderRadius: primitive.radius.md,
     backgroundColor: semantic.color.bgTrack,
     borderWidth: 1,
     borderColor: semantic.color.borderHairline,
   },
   listingThumbPlaceholder: {
-    width: 64,
-    height: 64,
+    width: 52,
+    height: 52,
     borderRadius: primitive.radius.md,
     backgroundColor: semantic.color.bgSubtle,
     alignItems: 'center',
@@ -2117,6 +2163,45 @@ const styles = StyleSheet.create({
   verifyHeaderTitle: {
     ...semantic.type.sectionTitle,
     flex: 1,
+  },
+  sellerOtpPassCard: {
+    backgroundColor: semantic.color.bgWarmTint,
+    borderWidth: 1.5,
+    borderColor: semantic.color.accentBorder,
+    borderRadius: primitive.radius.lg,
+    paddingHorizontal: primitive.space[4],
+    paddingVertical: primitive.space[3.5 as keyof typeof primitive.space] ?? 14,
+    gap: primitive.space[2],
+    alignItems: 'center',
+  },
+  sellerOtpPassTop: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
+  },
+  sellerOtpEyebrow: {
+    fontSize: 11,
+    lineHeight: 15,
+    letterSpacing: 0.7,
+    fontWeight: primitive.fontWeight.bold,
+    color: semantic.color.accent,
+  },
+  sellerOtpPassDigits: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: primitive.fontWeight.bold,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 4,
+    color: semantic.color.textPrimary,
+    textAlign: 'center',
+    paddingVertical: primitive.space[1],
+  },
+  sellerOtpHelper: {
+    ...semantic.type.caption,
+    color: semantic.color.textSecondary,
+    textAlign: 'center',
   },
   codeStrip: {
     flexDirection: 'row',

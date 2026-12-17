@@ -26,6 +26,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -65,6 +67,25 @@ public class OrderService {
     private final Clock clock;
     private final ReputationLedgerService reputationLedger;
     private final OrderNotificationService notificationService;
+    private final HandoverOtpCrypto otpCrypto;
+    private final int otpTtlSeconds;
+
+    @Autowired
+    public OrderService(
+            JdbcTemplate db,
+            Clock clock,
+            ReputationLedgerService reputationLedger,
+            OrderNotificationService notificationService,
+            HandoverOtpCrypto otpCrypto,
+            @Value("${app.order.otp-ttl-seconds:600}") int otpTtlSeconds
+    ) {
+        this.db = db;
+        this.clock = clock != null ? clock : Clock.systemUTC();
+        this.reputationLedger = reputationLedger;
+        this.notificationService = notificationService;
+        this.otpCrypto = otpCrypto;
+        this.otpTtlSeconds = otpTtlSeconds > 0 ? otpTtlSeconds : TransactionHandoverService.DEFAULT_OTP_TTL_SECONDS;
+    }
 
     public OrderService(
             JdbcTemplate db,
@@ -72,10 +93,14 @@ public class OrderService {
             ReputationLedgerService reputationLedger,
             OrderNotificationService notificationService
     ) {
-        this.db = db;
-        this.clock = clock != null ? clock : Clock.systemUTC();
-        this.reputationLedger = reputationLedger;
-        this.notificationService = notificationService;
+        this(
+                db,
+                clock,
+                reputationLedger,
+                notificationService,
+                null,
+                TransactionHandoverService.DEFAULT_OTP_TTL_SECONDS
+        );
     }
 
     private Instant now() {
@@ -1352,6 +1377,9 @@ public class OrderService {
         boolean isCombo = ListingDtos.ListingType.BAN_COMBO.name().equals(row.listingType()) || items.size() >= 2;
         boolean isFree = row.listedPriceVnd() == 0;
         OrderDtos.OrderReviewSummaryDto reviewSummary = loadOrderReviewSummary(row, isBuyer);
+        TransactionDtos.HandoverOtpDto handoverOtp = (isPostDeliveryPending && otpCrypto != null)
+                ? loadOrderHandoverOtp(orderId, isSeller, viewerMutable)
+                : null;
 
         return new OrderDtos.OrderDetailDto(
                 row.id(),
@@ -1390,7 +1418,8 @@ public class OrderService {
                 row.updatedAt(),
                 row.version(),
                 viewer,
-                reviewSummary
+                reviewSummary,
+                handoverOtp
         );
     }
 
@@ -2152,5 +2181,96 @@ public class OrderService {
             return List.copyOf(result);
         }
         return List.of();
+    }
+
+    private TransactionDtos.HandoverOtpDto loadOrderHandoverOtp(
+            UUID orderId,
+            boolean isSeller,
+            boolean viewerMutable
+    ) {
+        List<OrderOtpRow> rows = db.query(
+                """
+                SELECT id, otp_ciphertext, thoi_diem_phat, thoi_diem_het_han,
+                       so_lan_thu_sai, so_lan_thu_toi_da, da_dung, bi_vo_hieu, ly_do_vo_hieu
+                FROM ma_xac_nhan_otp
+                WHERE ma_giao_dich = ?
+                ORDER BY (NOT da_dung AND NOT bi_vo_hieu) DESC, thoi_diem_phat DESC, id DESC
+                LIMIT 1
+                """,
+                (rs, rowNum) -> new OrderOtpRow(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("otp_ciphertext"),
+                        rs.getTimestamp("thoi_diem_phat").toInstant(),
+                        rs.getTimestamp("thoi_diem_het_han").toInstant(),
+                        rs.getInt("so_lan_thu_sai"),
+                        rs.getInt("so_lan_thu_toi_da"),
+                        rs.getBoolean("da_dung"),
+                        rs.getBoolean("bi_vo_hieu"),
+                        rs.getString("ly_do_vo_hieu")
+                ),
+                orderId
+        );
+        if (rows.isEmpty()) {
+            return null;
+        }
+        OrderOtpRow latest = rows.getFirst();
+        Integer totalOtpObj = db.queryForObject(
+                "SELECT COUNT(*) FROM ma_xac_nhan_otp WHERE ma_giao_dich = ?",
+                Integer.class,
+                orderId
+        );
+        int reissueCount = Math.max(0, (totalOtpObj != null ? totalOtpObj : 0) - 1);
+        Instant current = now();
+        String otpStatus;
+        if (latest.used()) {
+            otpStatus = "USED";
+        } else if (latest.attemptsUsed() >= latest.maxAttempts()
+                || "VUOT_SO_LAN_SAI".equals(latest.invalidationReason())) {
+            otpStatus = "EXHAUSTED";
+        } else if ("HET_HAN".equals(latest.invalidationReason())) {
+            otpStatus = "EXPIRED";
+        } else if (latest.invalidated()) {
+            otpStatus = "INVALIDATED";
+        } else if (!latest.expiresAt().isAfter(current)) {
+            otpStatus = "EXPIRED";
+        } else {
+            otpStatus = "ACTIVE";
+        }
+        boolean otpIsActive = "ACTIVE".equals(otpStatus);
+        long remainingSeconds = otpIsActive && latest.expiresAt().isAfter(current)
+                ? (long) Math.ceil(java.time.Duration.between(current, latest.expiresAt()).toMillis() / 1000.0)
+                : 0L;
+        int remainingAttempts = Math.max(0, latest.maxAttempts() - latest.attemptsUsed());
+        // STRICTLY Seller + active mutable account + ACTIVE OTP only; Buyer NEVER sees inAppCode.
+        String inAppCode = (isSeller && viewerMutable && otpIsActive)
+                ? otpCrypto.decryptCode(latest.id(), orderId, latest.otpCiphertext())
+                : null;
+
+        return new TransactionDtos.HandoverOtpDto(
+                latest.id(),
+                otpStatus,
+                latest.issuedAt(),
+                latest.expiresAt(),
+                remainingSeconds,
+                otpTtlSeconds,
+                reissueCount,
+                latest.attemptsUsed(),
+                latest.maxAttempts(),
+                remainingAttempts,
+                inAppCode
+        );
+    }
+
+    private record OrderOtpRow(
+            UUID id,
+            String otpCiphertext,
+            Instant issuedAt,
+            Instant expiresAt,
+            int attemptsUsed,
+            int maxAttempts,
+            boolean used,
+            boolean invalidated,
+            String invalidationReason
+    ) {
     }
 }

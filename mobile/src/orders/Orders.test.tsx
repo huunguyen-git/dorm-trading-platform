@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { api } from '../api/client';
@@ -2055,5 +2055,227 @@ describe('P2-04 & P2-05 Mobile Orders, Reservation, Scheduling & Start Delivery'
 
     fireEvent.press(screen.getByTestId('reservation-open-existing-order'));
     expect(mockReplace).toHaveBeenCalledWith('OrderDetail', { id: 'order-existing-88' });
+  });
+
+  test('UC-27: OrderDetailScreen surfaces active 6-digit OTP to Seller only and provides handover dock CTAs', async () => {
+    useSession.setState({ token: 'seller-jwt', user: sellerUser, loading: false });
+    mockRouteParams = { id: 'order-otp-1' };
+
+    mockedApi.mockResolvedValueOnce(
+      makeOrderDetail({
+        id: 'order-otp-1',
+        status: 'CHO_XAC_NHAN',
+        reportedDeliveredAt: '2026-12-02T11:30:00Z',
+        viewer: {
+          isBuyer: false,
+          isSeller: true,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: true,
+        },
+        handoverOtp: {
+          id: 'otp-order-1',
+          status: 'ACTIVE',
+          issuedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 9 * 60 * 1000).toISOString(),
+          remainingSeconds: 540,
+          ttlSeconds: 600,
+          reissueCount: 0,
+          attemptsUsed: 0,
+          maxAttempts: 5,
+          remainingAttempts: 5,
+          inAppCode: '482915',
+        },
+      }),
+    );
+
+    const { unmount } = render(<OrderDetailScreen />);
+    expect(await screen.findByTestId('order-seller-otp-card')).toBeTruthy();
+    expect(screen.getByTestId('order-seller-otp-code').props.children).toBe('482 · 915');
+    fireEvent.press(screen.getByTestId('order-seller-otp-open-handover'));
+    expect(mockNavigate).toHaveBeenCalledWith('TransactionDetail', { id: 'order-otp-1' });
+    unmount();
+
+    // Buyer NEVER sees Seller OTP card on OrderDetailScreen, gets OTP entry CTA
+    mockNavigate.mockClear();
+    useOrders.getState().reset();
+    useSession.setState({ token: 'buyer-jwt', user: buyerUser, loading: false });
+    mockedApi.mockResolvedValueOnce(
+      makeOrderDetail({
+        id: 'order-otp-1',
+        status: 'CHO_XAC_NHAN',
+        reportedDeliveredAt: '2026-12-02T11:30:00Z',
+        viewer: {
+          isBuyer: true,
+          isSeller: false,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: true,
+        },
+        handoverOtp: {
+          id: 'otp-order-1',
+          status: 'ACTIVE',
+          issuedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 9 * 60 * 1000).toISOString(),
+          remainingSeconds: 540,
+          ttlSeconds: 600,
+          reissueCount: 0,
+          attemptsUsed: 0,
+          maxAttempts: 5,
+          remainingAttempts: 5,
+          inAppCode: null,
+        },
+      }),
+    );
+
+    render(<OrderDetailScreen />);
+    expect(await screen.findByTestId('order-buyer-handover-card')).toBeTruthy();
+    expect(screen.queryByTestId('order-seller-otp-card')).toBeNull();
+    expect(screen.queryByText(/482/)).toBeNull();
+    fireEvent.press(screen.getByTestId('dock-post-delivery-handover-button'));
+    expect(mockNavigate).toHaveBeenCalledWith('TransactionDetail', { id: 'order-otp-1' });
+  });
+
+  test('UC-27: OrderDetailScreen expires Seller OTP live on countdown and syncs status changes every 8s while CHO_XAC_NHAN', async () => {
+    jest.useFakeTimers();
+    const origAppStateDesc = Object.getOwnPropertyDescriptor(AppState, 'currentState');
+    try {
+      Object.defineProperty(AppState, 'currentState', {
+        configurable: true,
+        writable: true,
+        value: 'active',
+      });
+      useSession.setState({ token: 'seller-jwt', user: sellerUser, loading: false });
+      mockRouteParams = { id: 'order-otp-live' };
+
+      const issuedAt = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 3000).toISOString();
+
+      const activePayload = makeOrderDetail({
+        id: 'order-otp-live',
+        status: 'CHO_XAC_NHAN',
+        reportedDeliveredAt: issuedAt,
+        viewer: {
+          isBuyer: false,
+          isSeller: true,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: true,
+        },
+        handoverOtp: {
+          id: 'otp-live-1',
+          status: 'ACTIVE',
+          issuedAt,
+          expiresAt,
+          remainingSeconds: 3,
+          ttlSeconds: 600,
+          reissueCount: 0,
+          attemptsUsed: 0,
+          maxAttempts: 5,
+          remainingAttempts: 5,
+          inAppCode: '615902',
+        },
+      });
+
+      const expiredServerPayload = makeOrderDetail({
+        id: 'order-otp-live',
+        status: 'CHO_XAC_NHAN',
+        reportedDeliveredAt: issuedAt,
+        viewer: {
+          isBuyer: false,
+          isSeller: true,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: true,
+        },
+        handoverOtp: {
+          id: 'otp-live-1',
+          status: 'EXPIRED',
+          issuedAt,
+          expiresAt,
+          remainingSeconds: 0,
+          ttlSeconds: 600,
+          reissueCount: 0,
+          attemptsUsed: 0,
+          maxAttempts: 5,
+          remainingAttempts: 5,
+          inAppCode: null,
+        },
+      });
+
+      const completedPayload = makeOrderDetail({
+        id: 'order-otp-live',
+        status: 'HOAN_TAT',
+        reportedDeliveredAt: issuedAt,
+        completedAt: new Date(Date.now() + 12000).toISOString(),
+        viewer: {
+          isBuyer: false,
+          isSeller: true,
+          canAccept: false,
+          canReject: false,
+          canCancel: false,
+          canProposeSchedule: false,
+          canStartDelivery: false,
+          requiresPostDeliveryCancel: false,
+        },
+        handoverOtp: null,
+      });
+
+      mockedApi
+        .mockResolvedValueOnce(activePayload)
+        .mockResolvedValueOnce(expiredServerPayload)
+        .mockResolvedValueOnce(completedPayload)
+        .mockResolvedValue(completedPayload);
+
+      render(<OrderDetailScreen />);
+
+      expect(await screen.findByTestId('order-seller-otp-code')).toBeTruthy();
+      expect(screen.getByTestId('order-seller-otp-code').props.children).toBe('615 · 902');
+
+      // Advance 4s past 3s OTP expiry -> CountdownPill hits 0, hides code immediately & syncs
+      await act(async () => {
+        jest.advanceTimersByTime(4000);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('order-seller-otp-code')).toBeNull();
+        expect(screen.getByTestId('order-seller-otp-inactive-banner')).toBeTruthy();
+        expect(screen.getByText('00:00 · Hết hạn')).toBeTruthy();
+      });
+      const syncCallsAfterExpiry = mockedApi.mock.calls.filter(
+        (call) => call[0] === '/orders/order-otp-live',
+      ).length;
+      expect(syncCallsAfterExpiry).toBeGreaterThanOrEqual(2);
+
+      // Advance 8s while CHO_XAC_NHAN -> live auto-sync fetches HOAN_TAT and removes OTP card
+      await act(async () => {
+        jest.advanceTimersByTime(8000);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('order-seller-otp-card')).toBeNull();
+        expect(mockedApi.mock.calls.filter((call) => call[0] === '/orders/order-otp-live').length)
+          .toBeGreaterThan(syncCallsAfterExpiry);
+      });
+    } finally {
+      if (origAppStateDesc) {
+        Object.defineProperty(AppState, 'currentState', origAppStateDesc);
+      }
+      jest.useRealTimers();
+    }
   });
 });
