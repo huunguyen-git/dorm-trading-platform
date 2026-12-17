@@ -403,12 +403,75 @@ public class OrderNotificationService {
                 userId
         );
 
+        long unreadNotifications = unreadNotificationsObj != null ? unreadNotificationsObj : 0L;
+        long unreadMessages = unreadMessagesObj != null ? unreadMessagesObj : 0L;
+
+        OrderDtos.LatestNotificationHint latestNotification = null;
+        if (unreadNotifications > 0) {
+            List<OrderDtos.LatestNotificationHint> latestRows = db.query(
+                    """
+                    SELECT id, loai, tieu_de, noi_dung, ma_tin, ma_giao_dich, created_at
+                    FROM thong_baos
+                    WHERE nguoi_nhan_id = ? AND da_doc = FALSE
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (rs, rowNum) -> new OrderDtos.LatestNotificationHint(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("loai"),
+                            rs.getString("tieu_de"),
+                            rs.getString("noi_dung"),
+                            rs.getObject("ma_tin", UUID.class),
+                            rs.getObject("ma_giao_dich", UUID.class),
+                            rs.getTimestamp("created_at").toInstant()
+                    ),
+                    userId
+            );
+            if (!latestRows.isEmpty()) {
+                latestNotification = latestRows.getFirst();
+            }
+        }
+
+        OrderDtos.LatestMessageHint latestUnreadMessage = null;
+        if (unreadMessages > 0) {
+            List<OrderDtos.LatestMessageHint> msgRows = db.query(
+                    """
+                    SELECT m.ma_tin_nhan, m.ma_hoi_thoai, h.ma_tin, m.thoi_diem_gui
+                    FROM tin_nhans m
+                    JOIN hoi_thoais h ON h.ma_hoi_thoai = m.ma_hoi_thoai
+                    WHERE (h.nguoi_mua_id = ? OR h.nguoi_ban_id = ?)
+                      AND m.nguoi_gui_id <> ?
+                      AND m.thoi_diem_gui > CASE
+                          WHEN h.nguoi_mua_id = ? THEN h.buyer_last_read_at
+                          ELSE h.seller_last_read_at
+                      END
+                    ORDER BY m.thoi_diem_gui DESC, m.sequence_no DESC, m.ma_tin_nhan DESC
+                    LIMIT 1
+                    """,
+                    (rs, rowNum) -> new OrderDtos.LatestMessageHint(
+                            rs.getObject("ma_tin_nhan", UUID.class),
+                            rs.getObject("ma_hoi_thoai", UUID.class),
+                            rs.getObject("ma_tin", UUID.class),
+                            rs.getTimestamp("thoi_diem_gui").toInstant()
+                    ),
+                    userId,
+                    userId,
+                    userId,
+                    userId
+            );
+            if (!msgRows.isEmpty()) {
+                latestUnreadMessage = msgRows.getFirst();
+            }
+        }
+
         return new OrderDtos.BadgeSummaryDto(
-                unreadNotificationsObj != null ? unreadNotificationsObj : 0L,
-                unreadMessagesObj != null ? unreadMessagesObj : 0L,
+                unreadNotifications,
+                unreadMessages,
                 pendingOrdersObj != null ? pendingOrdersObj : 0L,
                 pendingTransactionsObj != null ? pendingTransactionsObj : 0L,
-                pendingSellerRequestsObj != null ? pendingSellerRequestsObj : 0L
+                pendingSellerRequestsObj != null ? pendingSellerRequestsObj : 0L,
+                latestNotification,
+                latestUnreadMessage
         );
     }
 

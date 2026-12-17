@@ -39,6 +39,7 @@ public class ExpoPushSender {
     private final ObjectMapper json;
     private final Clock clock;
     private final boolean enabled;
+    private final String expoAccessToken;
     private final HttpClient http;
     private final AtomicBoolean processing = new AtomicBoolean();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
@@ -49,15 +50,22 @@ public class ExpoPushSender {
 
     @Autowired
     public ExpoPushSender(JdbcTemplate db, ObjectMapper json, Clock clock,
-            @Value("${app.notifications.expo-push-enabled:true}") boolean enabled) {
-        this(db, json, clock, enabled, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build());
+            @Value("${app.notifications.expo-push-enabled:true}") boolean enabled,
+            @Value("${app.notifications.expo-access-token:}") String expoAccessToken) {
+        this(db, json, clock, enabled, expoAccessToken,
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build());
     }
 
     ExpoPushSender(JdbcTemplate db, ObjectMapper json, Clock clock, boolean enabled, HttpClient http) {
+        this(db, json, clock, enabled, "", http);
+    }
+
+    ExpoPushSender(JdbcTemplate db, ObjectMapper json, Clock clock, boolean enabled, String expoAccessToken, HttpClient http) {
         this.db = db;
         this.json = json;
         this.clock = clock;
         this.enabled = enabled;
+        this.expoAccessToken = expoAccessToken != null ? expoAccessToken.strip() : "";
         this.http = http;
     }
 
@@ -205,19 +213,21 @@ public class ExpoPushSender {
 
     private void handleRejection(Delivery job, UUID deviceId, JsonNode result) {
         String code = result.path("details").path("error").asText();
+        log.warn("Expo push rejected event {} ({})", job.eventId(), code.isBlank() ? "UnknownError" : code);
         switch (code) {
             case "DeviceNotRegistered" -> {
                 db.update("DELETE FROM thiet_bi_thong_bao WHERE id = ? AND session_id = ?", deviceId, job.sessionId());
                 finish(job, "FAILED", code);
             }
             case "MessageRateExceeded" -> retrySend(job, code);
-            default -> finish(job, "FAILED", "ExpoRejected");
+            default -> finish(job, "FAILED", code.isBlank() ? "ExpoRejected" : code);
         }
     }
 
     private boolean checkHttp(Delivery job, HttpResponse<?> response) {
         int status = response.statusCode();
         if (status >= 200 && status < 300) return true;
+        log.warn("Expo push API returned HTTP {} for event {}", status, job.eventId());
         if (status == 408 || status == 429 || status >= 500) retry(job, "ExpoHttp" + status);
         else finish(job, "FAILED", "ExpoHttp" + status);
         return false;
@@ -258,9 +268,13 @@ public class ExpoPushSender {
     }
 
     private HttpResponse<String> post(URI url, Object payload) throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(4))
-                .header("Content-Type", "application/json").header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
+        var builder = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(4))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json");
+        if (!expoAccessToken.isEmpty()) {
+            builder.header("Authorization", "Bearer " + expoAccessToken);
+        }
+        var request = builder.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
         return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
