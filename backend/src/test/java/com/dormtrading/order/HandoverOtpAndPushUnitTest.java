@@ -30,6 +30,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 class HandoverOtpAndPushUnitTest {
 
@@ -147,14 +150,30 @@ class HandoverOtpAndPushUnitTest {
         );
 
         OrderDtos.OrderDetailDto sellerView = service.getOrderDetail(sellerId, orderId);
+        assertThat(sellerView.serverNow()).isEqualTo(Instant.parse("2026-12-17T08:00:00Z"));
         assertThat(sellerView.handoverOtp()).isNotNull();
         assertThat(sellerView.handoverOtp().status()).isEqualTo("ACTIVE");
+        assertThat(sellerView.handoverOtp().remainingSeconds()).isEqualTo(300L);
         assertThat(sellerView.handoverOtp().inAppCode()).isEqualTo("739204");
 
         OrderDtos.OrderDetailDto buyerView = service.getOrderDetail(buyerId, orderId);
+        assertThat(buyerView.serverNow()).isEqualTo(Instant.parse("2026-12-17T08:00:00Z"));
         assertThat(buyerView.handoverOtp()).isNotNull();
         assertThat(buyerView.handoverOtp().status()).isEqualTo("ACTIVE");
         assertThat(buyerView.handoverOtp().inAppCode()).isNull();
+
+        OrderController controller = new OrderController(service);
+        Jwt sellerJwt = Jwt.withTokenValue("tok")
+                .header("alg", "HS256")
+                .subject(sellerId.toString())
+                .build();
+        ResponseEntity<OrderDtos.OrderDetailDto> controllerResp = controller.getOrderDetail(sellerJwt, orderId);
+        assertThat(controllerResp.getStatusCode().value()).isEqualTo(200);
+        assertThat(controllerResp.getHeaders().getCacheControl()).contains("private").contains("no-store");
+        assertThat(controllerResp.getHeaders().getPragma()).isEqualTo("no-cache");
+        assertThat(controllerResp.getHeaders().getVary()).contains(HttpHeaders.AUTHORIZATION);
+        assertThat(controllerResp.getBody()).isNotNull();
+        assertThat(controllerResp.getBody().handoverOtp().inAppCode()).isEqualTo("739204");
     }
 
     @Test

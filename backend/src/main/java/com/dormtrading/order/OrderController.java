@@ -2,6 +2,8 @@ package com.dormtrading.order;
 
 import com.dormtrading.catalog.ListingValidation;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,6 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/orders")
 public class OrderController {
+
+    private static final CacheControl PRIVATE_NO_STORE = CacheControl.noStore().cachePrivate();
 
     private final OrderService orderService;
 
@@ -52,12 +56,17 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
-    public OrderDtos.OrderDetailDto getOrderDetail(
+    public ResponseEntity<OrderDtos.OrderDetailDto> getOrderDetail(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id
     ) {
         UUID userId = ListingValidation.requireUserId(jwt);
-        return orderService.getOrderDetail(userId, id);
+        OrderDtos.OrderDetailDto detail = orderService.getOrderDetail(userId, id);
+        return ResponseEntity.ok()
+                .cacheControl(PRIVATE_NO_STORE)
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .varyBy(HttpHeaders.AUTHORIZATION)
+                .body(detail);
     }
 
     @PostMapping("/{id}/accept")

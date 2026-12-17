@@ -1376,9 +1376,10 @@ public class OrderService {
 
         boolean isCombo = ListingDtos.ListingType.BAN_COMBO.name().equals(row.listingType()) || items.size() >= 2;
         boolean isFree = row.listedPriceVnd() == 0;
+        Instant current = now();
         OrderDtos.OrderReviewSummaryDto reviewSummary = loadOrderReviewSummary(row, isBuyer);
         TransactionDtos.HandoverOtpDto handoverOtp = (isPostDeliveryPending && otpCrypto != null)
-                ? loadOrderHandoverOtp(orderId, isSeller, viewerMutable)
+                ? loadOrderHandoverOtp(orderId, isSeller, viewerMutable, current)
                 : null;
 
         return new OrderDtos.OrderDetailDto(
@@ -1419,7 +1420,8 @@ public class OrderService {
                 row.version(),
                 viewer,
                 reviewSummary,
-                handoverOtp
+                handoverOtp,
+                current
         );
     }
 
@@ -2186,7 +2188,8 @@ public class OrderService {
     private TransactionDtos.HandoverOtpDto loadOrderHandoverOtp(
             UUID orderId,
             boolean isSeller,
-            boolean viewerMutable
+            boolean viewerMutable,
+            Instant current
     ) {
         List<OrderOtpRow> rows = db.query(
                 """
@@ -2220,7 +2223,6 @@ public class OrderService {
                 orderId
         );
         int reissueCount = Math.max(0, (totalOtpObj != null ? totalOtpObj : 0) - 1);
-        Instant current = now();
         String otpStatus;
         if (latest.used()) {
             otpStatus = "USED";
