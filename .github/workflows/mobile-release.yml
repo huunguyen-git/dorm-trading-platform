@@ -198,6 +198,7 @@ jobs:
           EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EXPO_PUBLIC_EAS_PROJECT_ID }}
         run: |
           set -euo pipefail
+          trap 'rm -f google-services.json' EXIT
 
           fcm_enabled="false"
           if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
@@ -414,7 +415,7 @@ jobs:
             echo "| **Version** | \`${APP_VERSION}\` (\`versionCode: ${VERSION_CODE}\`) |"
             echo "| **Tag** | \`${RELEASE_TAG}\` |"
             echo "| **API URL** | \`${API_URL}\` |"
-            echo "| **Remote FCM Push (`google-services.json`)** | \`${FCM_CONFIGURED:-false}\` |"
+            echo "| **Remote FCM Push (\`google-services.json\`)** | \`${FCM_CONFIGURED:-false}\` |"
             echo "| **APK** | \`${APK_NAME}\` (${APK_SIZE}) |"
             echo "| **SHA-256** | \`${APK_SHA256}\` |"
             echo "| **Published to GitHub Releases** | \`${PUBLISH_RELEASE}\` (pre-release: \`${PRERELEASE}\`) |"
