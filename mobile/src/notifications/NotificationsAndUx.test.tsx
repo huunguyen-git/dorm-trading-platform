@@ -1,6 +1,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { api } from '../api/client';
 import { useSession, type User } from '../auth/session';
@@ -333,5 +334,37 @@ describe('UX Upgrade: Badges, Notifications, Chat Cleanup, Default Photos & Goog
     });
     expect(screen.getByTestId('listing-form-use-current-location')).toBeTruthy();
     expect(screen.getByTestId('listing-form-google-map')).toBeTruthy();
+  });
+
+  test('NotificationsScreen shows open-settings banner when push permission is denied', async () => {
+    const openSettingsSpy = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    act(() => {
+      useNotificationsHub.setState({ pushRegistration: 'denied' });
+    });
+    mockedApi.mockResolvedValue({
+      items: [],
+      unreadCount: 0,
+      unreadNotifications: 0,
+      unreadMessages: 0,
+      pendingOrdersCount: 0,
+      pendingTransactionsCount: 0,
+      pendingSellerRequestsCount: 0,
+      page: 0,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0,
+    });
+
+    render(
+      <NotificationsScreen
+        navigation={mockNavigation as never}
+        route={{ key: 'Notifications', name: 'Notifications', params: undefined }}
+      />,
+    );
+
+    expect(await screen.findByTestId('notifications-permission-denied-banner')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('notifications-open-settings-btn'));
+    expect(openSettingsSpy).toHaveBeenCalledTimes(1);
+    openSettingsSpy.mockRestore();
   });
 });

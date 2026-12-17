@@ -186,7 +186,7 @@ jobs:
           npm run lint
           npm test
 
-      - name: Inject Android versionCode and run Expo prebuild
+      - name: Inject Android versionCode, optional FCM/EAS config, and run Expo prebuild
         working-directory: mobile
         shell: bash
         env:
@@ -194,8 +194,20 @@ jobs:
           EXPO_PUBLIC_API_URL: ${{ steps.meta.outputs.api_url }}
           EXPO_ALLOW_CLEARTEXT: "false"
           ANDROID_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EXPO_PUBLIC_EAS_PROJECT_ID }}
         run: |
           set -euo pipefail
+          trap 'rm -f google-services.json' EXIT
+
+          fcm_enabled="false"
+          if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > google-services.json
+            chmod 600 google-services.json
+            fcm_enabled="true"
+          fi
+          echo "FCM_CONFIGURED=${fcm_enabled}" >> "$GITHUB_ENV"
+
           node - <<'JS'
           const fs = require("fs");
           const path = "app.json";
@@ -203,10 +215,20 @@ jobs:
           config.expo = config.expo || {};
           config.expo.android = config.expo.android || {};
           config.expo.android.versionCode = Number(process.env.ANDROID_VERSION_CODE);
+          if (fs.existsSync("google-services.json")) {
+            config.expo.android.googleServicesFile = "./google-services.json";
+          }
+          const easProjectId = (process.env.EXPO_PUBLIC_EAS_PROJECT_ID || "").trim();
+          if (easProjectId) {
+            config.expo.extra = config.expo.extra || {};
+            config.expo.extra.eas = config.expo.extra.eas || {};
+            config.expo.extra.eas.projectId = easProjectId;
+          }
           fs.writeFileSync(path, JSON.stringify(config, null, 2) + "\n", "utf8");
           JS
 
           npx expo prebuild --platform android --clean --no-install
+          rm -f google-services.json
 
       - name: Assert release manifest forbids cleartext traffic (NFR-01)
         working-directory: mobile/android
@@ -393,6 +415,7 @@ jobs:
             echo "| **Version** | \`${APP_VERSION}\` (\`versionCode: ${VERSION_CODE}\`) |"
             echo "| **Tag** | \`${RELEASE_TAG}\` |"
             echo "| **API URL** | \`${API_URL}\` |"
+            echo "| **Remote FCM Push (\`google-services.json\`)** | \`${FCM_CONFIGURED:-false}\` |"
             echo "| **APK** | \`${APK_NAME}\` (${APK_SIZE}) |"
             echo "| **SHA-256** | \`${APK_SHA256}\` |"
             echo "| **Published to GitHub Releases** | \`${PUBLISH_RELEASE}\` (pre-release: \`${PRERELEASE}\`) |"

@@ -242,9 +242,16 @@ export default function ListingFormContent({
   const focusedFieldRef = useRef<ComponentRef<typeof View> | null>(null);
 
   const measureWindowTopOffset = useCallback(() => {
-    shellRef.current?.measureInWindow((_x: number, y: number) => {
-      setWindowTopOffset((previous) => (Math.abs(previous - y) < 0.5 ? previous : y));
-    });
+    const shell = shellRef.current;
+    if (!shell || typeof shell.measureInWindow !== 'function') return;
+    try {
+      shell.measureInWindow((_x: number, y: number) => {
+        if (typeof y !== 'number' || !Number.isFinite(y) || y < 0) return;
+        setWindowTopOffset((previous) => (Math.abs(previous - y) < 0.5 ? previous : y));
+      });
+    } catch {
+      // Ignore native measurement errors on unmounted or transitional views.
+    }
   }, []);
 
   /* Lỗi #2 (phần 3): Android chỉ cuộn "vừa đủ lọt" ô nhập vào khung cuộn, không
@@ -255,19 +262,32 @@ export default function ListingFormContent({
   const realignFocusedInput = useCallback((animated: boolean) => {
     /* F-11: không còn ô nào đang focus thì `focusedFieldRef` là dữ liệu cũ — bỏ qua
        để `onLayout` (đổi preset, hiện banner, gõ chip) không kéo khung cuộn vô cớ. */
-    const focusedInput = TextInput.State.currentlyFocusedInput();
+    const focusedInput = TextInput.State?.currentlyFocusedInput?.();
     if (!focusedInput) return;
     const focused = focusedFieldRef.current ?? focusedInput;
     const scroller = scrollViewRef.current;
-    if (!focused || !scroller) return;
-    scroller.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
-      const viewportBottom = sy + sh;
-      focused.measureInWindow((_fx: number, fy: number, _fw: number, fh: number) => {
-        const deficit = fy + fh + primitive.space[3] - viewportBottom;
-        if (deficit <= 0) return;
-        scroller.scrollTo({ y: scrollOffsetRef.current + deficit, animated });
+    if (
+      !focused ||
+      !scroller ||
+      typeof scroller.measureInWindow !== 'function' ||
+      typeof focused.measureInWindow !== 'function'
+    ) {
+      return;
+    }
+    try {
+      scroller.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
+        if (!Number.isFinite(sy) || !Number.isFinite(sh)) return;
+        const viewportBottom = sy + sh;
+        focused.measureInWindow((_fx: number, fy: number, _fw: number, fh: number) => {
+          if (!Number.isFinite(fy) || !Number.isFinite(fh)) return;
+          const deficit = fy + fh + primitive.space[3] - viewportBottom;
+          if (deficit <= 0) return;
+          scroller.scrollTo({ y: scrollOffsetRef.current + deficit, animated });
+        });
       });
-    });
+    } catch {
+      // Ignore native measurement errors when keyboard/input transitions rapidly.
+    }
   }, []);
 
   /* F-10: giữ handle để huỷ nhịp đo cũ — gọi lại liên tiếp không chồng timer. */

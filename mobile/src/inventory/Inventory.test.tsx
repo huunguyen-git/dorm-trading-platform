@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView } from 'react-native';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 import { useInventory } from './store';
@@ -743,6 +743,36 @@ describe('Screen: InventoryFormScreen (Add & Edit)', () => {
     fireEvent.press(screen.getByTestId('cancel-inventory-form'));
     expect(useInventory.getState().error).toBeNull();
     expect(mockGoBack).toHaveBeenCalled();
+  });
+
+  test('mounts host View shell and handles layout/keyboard events safely without crashing', () => {
+    const listeners: Record<string, Array<(event: any) => void>> = {};
+    const addListenerSpy = jest
+      .spyOn(Keyboard, 'addListener')
+      .mockImplementation(((eventName: string, handler: (event: any) => void) => {
+        (listeners[eventName] ||= []).push(handler);
+        return { remove: jest.fn() };
+      }) as typeof Keyboard.addListener);
+
+    mockRouteParams.mode = 'create';
+    render(<InventoryFormScreen />);
+
+    const shell = screen.getByTestId('inventory-form-shell');
+    expect(shell.type).toBe('View');
+    const kav = screen.UNSAFE_getByType(KeyboardAvoidingView);
+    expect(kav.props.onLayout).toBeUndefined();
+
+    expect(() => {
+      fireEvent(shell, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } } });
+      fireEvent(screen.getByTestId('input-item-name'), 'focus');
+      act(() => {
+        for (const cb of listeners.keyboardDidShow ?? listeners.keyboardWillShow ?? []) {
+          cb({ endCoordinates: { screenY: 500, height: 300, width: 390, screenX: 0 } });
+        }
+      });
+    }).not.toThrow();
+
+    addListenerSpy.mockRestore();
   });
 });
 

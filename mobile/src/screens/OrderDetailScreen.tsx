@@ -2,6 +2,7 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -21,6 +22,13 @@ import { formatReputationSummary } from '../listings/types';
 import { useOrders } from '../orders/store';
 import { useReviews } from '../reviews/store';
 import type { CreateReviewPayload, UpdateReviewPayload } from '../reviews/types';
+import { fetchTransactionDetail } from '../transactions/api';
+import {
+  computeRemainingSeconds,
+  formatOtpDisplay,
+  type HandoverOtpInfo,
+} from '../transactions/types';
+import { CountdownPill } from '../components/transactions/CountdownPill';
 import {
   DeleteReviewSheet,
   OrderReviewSection,
@@ -123,6 +131,12 @@ export default function OrderDetailScreen() {
 
   const [rejectProposalId, setRejectProposalId] = useState<string | null>(null);
   const [scheduleRejectReason, setScheduleRejectReason] = useState('');
+  const [fallbackOtp, setFallbackOtp] = useState<HandoverOtpInfo | null>(null);
+  const [fallbackClockOffsetMs, setFallbackClockOffsetMs] = useState<number | null>(null);
+  const [otpClientExpired, setOtpClientExpired] = useState(false);
+  const [hideOrderOtp, setHideOrderOtp] = useState(false);
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const expiredSyncedOtpIdRef = useRef<string | null>(null);
 
   const timePresets = useMemo(
     () => [
@@ -173,6 +187,114 @@ export default function OrderDetailScreen() {
 
   const order = selectedOrder?.id === orderId ? selectedOrder : null;
   const orderReviewState = orderReviewByOrderId[orderId] ?? null;
+
+  useEffect(() => {
+    setFallbackOtp(null);
+    setFallbackClockOffsetMs(null);
+    setOtpClientExpired(false);
+    setHideOrderOtp(false);
+    expiredSyncedOtpIdRef.current = null;
+  }, [orderId]);
+
+  useEffect(() => {
+    if (order?.handoverOtp) {
+      setFallbackOtp(order.handoverOtp);
+      setFallbackClockOffsetMs(null);
+      return;
+    }
+    if (
+      !order ||
+      (order.status !== 'CHO_XAC_NHAN' && order.status !== 'CHO_XU_LY')
+    ) {
+      setFallbackOtp(null);
+      setFallbackClockOffsetMs(null);
+      return;
+    }
+    if (!order.viewer.isSeller || isRestricted) {
+      return;
+    }
+    let cancelled = false;
+    void fetchTransactionDetail(order.id)
+      .then((tx) => {
+        if (!cancelled && tx) {
+          if (tx.otp) {
+            setFallbackOtp(tx.otp);
+          }
+          setFallbackClockOffsetMs(tx.clockOffsetMs);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isRestricted, order?.handoverOtp, order?.id, order?.status, order?.viewer.isSeller]);
+
+  const activeSellerOtpId = order?.viewer.isSeller ? (order.handoverOtp ?? fallbackOtp)?.id : null;
+  const activeSellerOtpExpiresAt = order?.viewer.isSeller
+    ? (order.handoverOtp ?? fallbackOtp)?.expiresAt
+    : null;
+  const activeSellerOtpStatus = order?.viewer.isSeller
+    ? (order.handoverOtp ?? fallbackOtp)?.status
+    : null;
+
+  useEffect(() => {
+    setOtpClientExpired(false);
+    setHideOrderOtp(false);
+    if (activeSellerOtpStatus === 'ACTIVE') {
+      expiredSyncedOtpIdRef.current = null;
+    }
+  }, [activeSellerOtpId, activeSellerOtpExpiresAt, activeSellerOtpStatus]);
+
+  useEffect(() => {
+    if (typeof navigation?.addListener !== 'function') return;
+    const unsubFocus = navigation.addListener('focus', () => setIsScreenFocused(true));
+    const unsubBlur = navigation.addListener('blur', () => setIsScreenFocused(false));
+    return () => {
+      unsubFocus?.();
+      unsubBlur?.();
+    };
+  }, [navigation]);
+
+  useEffect(() => {
+    if (!orderId || !isScreenFocused || order?.status !== 'CHO_XAC_NHAN') {
+      return;
+    }
+    const interval = setInterval(() => {
+      if (AppState.currentState !== 'active' || submitting) return;
+      void loadOrderDetail(orderId);
+    }, 8000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && !submitting) {
+        void loadOrderDetail(orderId);
+      }
+    });
+    return () => {
+      clearInterval(interval);
+      appStateSub.remove();
+    };
+  }, [isScreenFocused, loadOrderDetail, order?.status, orderId, submitting]);
+
+  const sellerOtpClockOffsetMs = useMemo(() => {
+    if (!order?.handoverOtp && fallbackClockOffsetMs !== null) {
+      return fallbackClockOffsetMs;
+    }
+    const otpSnap = order?.handoverOtp;
+    if (otpSnap && otpSnap.status === 'ACTIVE' && otpSnap.expiresAt && otpSnap.remainingSeconds > 0) {
+      const expiresMs = new Date(otpSnap.expiresAt).getTime();
+      if (!Number.isNaN(expiresMs)) {
+        const derivedServerNowMs = expiresMs - otpSnap.remainingSeconds * 1000;
+        const offset = derivedServerNowMs - Date.now();
+        return Math.abs(offset) < 2000 ? 0 : offset;
+      }
+    }
+    return 0;
+  }, [
+    fallbackClockOffsetMs,
+    order?.handoverOtp?.expiresAt,
+    order?.handoverOtp?.id,
+    order?.handoverOtp?.remainingSeconds,
+    order?.handoverOtp?.status,
+  ]);
 
   useEffect(() => {
     if (order?.status === 'HOAN_TAT') {
@@ -463,10 +585,31 @@ export default function OrderDetailScreen() {
       ? `Đã bắt đầu giao hàng lúc ${formatOrderDateTime(order.deliveryStartedAt)} (chưa báo đã giao)`
       : 'Chưa bắt đầu giao hàng';
 
+  const sellerOtp = order.viewer.isSeller ? (order.handoverOtp ?? fallbackOtp) : null;
+  const sellerOtpExhausted = Boolean(
+    sellerOtp && (sellerOtp.status === 'EXHAUSTED' || sellerOtp.remainingAttempts === 0),
+  );
+  const sellerOtpExpired = Boolean(
+    sellerOtp &&
+      (sellerOtp.status === 'EXPIRED' ||
+        (sellerOtp.status === 'ACTIVE' &&
+          (otpClientExpired ||
+            computeRemainingSeconds(sellerOtp.expiresAt, sellerOtpClockOffsetMs) <= 0))),
+  );
+  const sellerOtpActive = Boolean(
+    sellerOtp &&
+      sellerOtp.status === 'ACTIVE' &&
+      !sellerOtpExpired &&
+      !sellerOtpExhausted &&
+      sellerOtp.inAppCode,
+  );
+
   const hasStickyDock =
     order.viewer.canAccept ||
     order.viewer.canReject ||
     (order.viewer.isSeller && order.status === 'GIU_CHO') ||
+    (order.viewer.isSeller && order.status === 'DANG_GIAO') ||
+    order.status === 'CHO_XAC_NHAN' ||
     (!order.viewer.requiresPostDeliveryCancel && order.viewer.canCancel);
 
   return (
@@ -529,38 +672,21 @@ export default function OrderDetailScreen() {
               statusNote={stepper.statusNote}
             />
 
-            <View style={styles.timestampsRow}>
-              <View style={styles.timestampItem}>
-                <Text style={styles.timestampLabel}>Tạo yêu cầu</Text>
-                <Text style={styles.timestampValue}>{formatOrderDateTime(order.createdAt)}</Text>
-              </View>
-              {order.reservedAt ? (
-                <View style={styles.timestampItem}>
-                  <Text style={styles.timestampLabel}>Giữ chỗ lúc</Text>
-                  <Text style={styles.timestampValue}>{formatOrderDateTime(order.reservedAt)}</Text>
-                </View>
-              ) : null}
-              {order.completedAt ? (
-                <View style={styles.timestampItem}>
-                  <Text style={styles.timestampLabel}>Hoàn tất lúc</Text>
-                  <Text style={styles.timestampValue}>{formatOrderDateTime(order.completedAt)}</Text>
-                </View>
-              ) : null}
-            </View>
+            <Text style={styles.timestampsLine}>
+              {`Tạo ${formatOrderDateTime(order.createdAt)}${
+                order.reservedAt ? ` · Giữ chỗ ${formatOrderDateTime(order.reservedAt)}` : ''
+              }${order.completedAt ? ` · Hoàn tất ${formatOrderDateTime(order.completedAt)}` : ''}`}
+            </Text>
 
-            {order.deliveryStartedAt ? (
+            {order.deliveryStartedAt && order.status === 'DANG_GIAO' ? (
               <InlineBanner
                 testID="delivery-started-banner"
                 tone="success"
                 icon="navigation"
                 title="Đã bắt đầu giao hàng"
-                message={`Bắt đầu lúc ${formatOrderDateTime(order.deliveryStartedAt)}. Ảnh bàn giao và mã hoàn tất 6 số thực hiện sau khi gặp mặt.`}
+                message={`Bắt đầu lúc ${formatOrderDateTime(order.deliveryStartedAt)}. Chụp ảnh bàn giao và xác nhận khi gặp mặt.`}
                 actionLabel={
-                  order.status === 'DANG_GIAO'
-                    ? order.viewer.isSeller
-                      ? 'Gửi ảnh & báo đã giao'
-                      : 'Mở màn hình bàn giao'
-                    : 'Xem chi tiết bàn giao'
+                  order.viewer.isSeller ? 'Gửi ảnh & báo đã giao' : 'Mở màn hình bàn giao'
                 }
                 actionTestID="order-open-handover-button"
                 onActionPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
@@ -581,7 +707,7 @@ export default function OrderDetailScreen() {
                 testID="post-delivery-cancel-notice"
                 tone="warning"
                 title="Đã ghi nhận báo đã giao"
-                message="Không thể tự hủy giữ chỗ sau khi người bán đã báo đã giao kèm bằng chứng. Vui lòng sử dụng luồng Yêu cầu hủy sau báo giao."
+                message="Đã báo giao kèm ảnh. Muốn hủy cần hai bên đồng ý trên màn hình bàn giao."
                 actionLabel="Mở bàn giao & yêu cầu hủy"
                 actionTestID="order-open-post-delivery-handover-button"
                 onActionPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
@@ -597,6 +723,133 @@ export default function OrderDetailScreen() {
               />
             ) : null}
           </View>
+
+          {order.viewer.isSeller &&
+          (order.status === 'CHO_XAC_NHAN' || order.status === 'CHO_XU_LY') &&
+          sellerOtp ? (
+            <>
+              <View style={styles.sectionGap} />
+              <View style={styles.section} testID="order-seller-otp-card">
+                <View style={styles.sellerOtpHeader}>
+                  <View style={styles.sellerOtpTitleRow}>
+                    <View style={styles.sellerOtpIconBadge}>
+                      <Icon name="key" size={14} color={semantic.color.accent} />
+                    </View>
+                    <Text style={styles.sellerOtpTitle}>Mã xác nhận giao hàng</Text>
+                  </View>
+                  {sellerOtpActive ? (
+                    <Pressable
+                      testID="order-toggle-otp-visibility"
+                      onPress={() => setHideOrderOtp((prev) => !prev)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={hideOrderOtp ? 'Hiện mã xác nhận' : 'Ẩn mã xác nhận'}
+                      style={({ pressed }) => [styles.otpEyeBtn, pressed && styles.pressed]}
+                    >
+                      <Icon
+                        name={hideOrderOtp ? 'eye' : 'eye-off'}
+                        size={15}
+                        color={semantic.color.textSecondary}
+                      />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                <CountdownPill
+                  expiresAt={sellerOtp.expiresAt}
+                  clockOffsetMs={sellerOtpClockOffsetMs}
+                  ttlSeconds={sellerOtp.ttlSeconds}
+                  showProgressBar
+                  inactiveLabel={
+                    sellerOtpExhausted
+                      ? 'Đã khóa (5/5 lượt)'
+                      : sellerOtpExpired
+                        ? '00:00 · Hết hạn'
+                        : sellerOtp.status === 'USED'
+                          ? 'Đã xác nhận'
+                          : sellerOtp.status === 'INVALIDATED'
+                            ? 'Đã đổi mã'
+                            : undefined
+                  }
+                  inactiveTone={
+                    sellerOtpExhausted || sellerOtpExpired ? 'danger' : 'neutral'
+                  }
+                  onExpired={() => {
+                    setOtpClientExpired(true);
+                    if (
+                      order.id &&
+                      !submitting &&
+                      sellerOtp.status === 'ACTIVE' &&
+                      expiredSyncedOtpIdRef.current !== sellerOtp.id
+                    ) {
+                      expiredSyncedOtpIdRef.current = sellerOtp.id;
+                      void loadOrderDetail(order.id);
+                    }
+                  }}
+                />
+
+                {sellerOtpActive && sellerOtp.inAppCode ? (
+                  <View style={styles.sellerOtpCodeBox}>
+                    <Text
+                      selectable
+                      testID="order-seller-otp-code"
+                      style={styles.sellerOtpCodeText}
+                    >
+                      {hideOrderOtp ? '••• · •••' : formatOtpDisplay(sellerOtp.inAppCode)}
+                    </Text>
+                    <Text style={styles.sellerOtpCodeHint}>
+                      Đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.
+                    </Text>
+                  </View>
+                ) : (
+                  <InlineBanner
+                    testID="order-seller-otp-inactive-banner"
+                    tone={sellerOtpExhausted ? 'danger' : 'warning'}
+                    message={
+                      sellerOtpExhausted
+                        ? 'Người mua đã nhập sai 5/5 lượt. Mở màn hình bàn giao để cấp lại mã mới.'
+                        : sellerOtpExpired
+                          ? 'Mã xác nhận đã hết hạn sau 10 phút. Mở màn hình bàn giao để cấp mã mới.'
+                          : 'Mã xác nhận hiện không còn hiệu lực. Mở màn hình bàn giao để cấp mã mới.'
+                    }
+                  />
+                )}
+
+                <Pressable
+                  testID="order-seller-otp-open-handover"
+                  accessibilityRole="button"
+                  accessibilityLabel="Mở màn hình bàn giao"
+                  onPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
+                  style={({ pressed }) => [styles.scheduleTriggerBtn, pressed && styles.pressed]}
+                >
+                  <Icon name="truck" size={16} color={semantic.color.accent} />
+                  <Text style={styles.scheduleTriggerText}>Mở màn hình bàn giao</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
+
+          {order.viewer.isBuyer && order.status === 'CHO_XAC_NHAN' ? (
+            <>
+              <View style={styles.sectionGap} />
+              <View style={styles.section} testID="order-buyer-handover-card">
+                <SectionHeading
+                  title="Xác nhận nhận hàng"
+                  subtitle="Kiểm tra đồ thực tế và hỏi người bán mã xác nhận để hoàn tất đơn."
+                />
+                <Pressable
+                  testID="order-buyer-enter-otp-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="Nhập mã xác nhận nhận hàng"
+                  onPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
+                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed]}
+                >
+                  <Icon name="check-circle" size={16} color={component.button.primaryFg} />
+                  <Text style={styles.primaryBtnText}>Nhập mã xác nhận nhận hàng</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
 
           {order.status === 'CHO_XU_LY' ||
           order.status === 'HOAN_TAT' ||
@@ -792,7 +1045,7 @@ export default function OrderDetailScreen() {
               <View style={styles.section} testID="schedule-section">
                 <SectionHeading
                   title="Lịch hẹn giao nhận"
-                  subtitle="Cần cả hai bên xác nhận trước khi người bán bắt đầu giao hàng."
+                  subtitle="Hai bên xác nhận lịch trước khi bắt đầu giao hàng."
                 />
 
                 {order.scheduleConfirmed && order.meetingTime && order.meetingLocation ? (
@@ -801,14 +1054,14 @@ export default function OrderDetailScreen() {
                     tone="success"
                     icon="check-circle"
                     title="Lịch hẹn đã thống nhất"
-                    message={`${formatOrderDateTime(order.meetingTime)} tại ${order.meetingLocation}. (Việc hẹn chưa chứng minh đã bàn giao hay thanh toán.)`}
+                    message={`${formatOrderDateTime(order.meetingTime)} tại ${order.meetingLocation}.`}
                   />
                 ) : (
                   <InlineBanner
                     testID="unconfirmed-schedule-banner"
                     tone="neutral"
                     icon="clock"
-                    message="Chưa có lịch hẹn chung được hai bên xác nhận. Đề xuất một phía chưa được tính là lịch đã thống nhất."
+                    message="Chưa có lịch hẹn chung được hai bên xác nhận."
                   />
                 )}
 
@@ -1093,6 +1346,73 @@ export default function OrderDetailScreen() {
                     <Text style={styles.primaryBtnText}>Bắt đầu giao hàng</Text>
                   </Pressable>
                 </View>
+              </View>
+            ) : order.viewer.isSeller && order.status === 'DANG_GIAO' ? (
+              <View style={styles.dockColumn} testID="seller-handover-dock">
+                <View style={styles.rowActions}>
+                  {order.viewer.canCancel ? (
+                    <Pressable
+                      testID="cancel-reservation-button"
+                      disabled={submitting}
+                      accessibilityRole="button"
+                      accessibilityLabel="Hủy giữ chỗ"
+                      onPress={() => {
+                        setActionError('');
+                        setReasonText('');
+                        setCancelSheetOpen(true);
+                      }}
+                      style={({ pressed }) => [
+                        styles.dangerSoftBtn,
+                        submitting && styles.disabledBtn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.dangerSoftBtnText}>Hủy giữ chỗ</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    testID="dock-open-handover-button"
+                    accessibilityRole="button"
+                    accessibilityLabel="Chụp ảnh và báo đã giao"
+                    onPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      styles.flex,
+                      pressed && styles.primaryBtnPressed,
+                    ]}
+                  >
+                    <Icon name="camera" size={16} color={component.button.primaryFg} />
+                    <Text style={styles.primaryBtnText}>Chụp ảnh & báo đã giao</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : order.status === 'CHO_XAC_NHAN' ? (
+              <View style={styles.dockColumn} testID="post-delivery-dock">
+                <Pressable
+                  testID="dock-post-delivery-handover-button"
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    order.viewer.isBuyer ? 'Nhập mã xác nhận nhận hàng' : 'Mở chi tiết bàn giao'
+                  }
+                  onPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
+                  style={({ pressed }) => [
+                    order.viewer.isBuyer ? styles.primaryBtn : styles.secondaryBtn,
+                    pressed && (order.viewer.isBuyer ? styles.primaryBtnPressed : styles.pressed),
+                  ]}
+                >
+                  <Icon
+                    name={order.viewer.isBuyer ? 'check-circle' : 'truck'}
+                    size={16}
+                    color={order.viewer.isBuyer ? component.button.primaryFg : semantic.color.textPrimary}
+                  />
+                  <Text
+                    style={
+                      order.viewer.isBuyer ? styles.primaryBtnText : styles.secondaryBtnText
+                    }
+                  >
+                    {order.viewer.isBuyer ? 'Nhập mã xác nhận nhận hàng' : 'Mở chi tiết bàn giao'}
+                  </Text>
+                </Pressable>
               </View>
             ) : order.viewer.canCancel ? (
               <View style={styles.dockColumn} testID="cancel-reservation-section">
@@ -1534,8 +1854,8 @@ const styles = StyleSheet.create({
   section: {
     backgroundColor: semantic.color.bgSurface,
     paddingHorizontal: semantic.spacing.pageX,
-    paddingVertical: primitive.space[4],
-    gap: primitive.space[3],
+    paddingVertical: primitive.space[3.5 as keyof typeof primitive.space] ?? 14,
+    gap: primitive.space[2.5],
   },
   sectionGap: {
     height: primitive.space[2],
@@ -1558,28 +1878,9 @@ const styles = StyleSheet.create({
     color: semantic.color.textPrimary,
     fontWeight: primitive.fontWeight.semibold,
   },
-  timestampsRow: {
-    flexDirection: 'row',
-    gap: primitive.space[2],
-  },
-  timestampItem: {
-    flex: 1,
-    backgroundColor: semantic.color.bgSubtle,
-    borderRadius: primitive.radius.md,
-    paddingHorizontal: primitive.space[3],
-    paddingVertical: primitive.space[2],
-    gap: 2,
-  },
-  timestampLabel: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: primitive.fontWeight.medium,
-    color: semantic.color.textSecondary,
-  },
-  timestampValue: {
+  timestampsLine: {
     ...semantic.type.micro,
-    color: semantic.color.textPrimary,
-    fontWeight: primitive.fontWeight.semibold,
+    color: semantic.color.textSecondary,
     fontVariant: ['tabular-nums'],
   },
   listingRow: {
@@ -1708,14 +2009,14 @@ const styles = StyleSheet.create({
     paddingVertical: primitive.space[2.5],
   },
   itemThumb: {
-    width: 52,
-    height: 52,
+    width: 44,
+    height: 44,
     borderRadius: 8,
     backgroundColor: semantic.color.bgSubtle,
   },
   itemThumbPlaceholder: {
-    width: 52,
-    height: 52,
+    width: 44,
+    height: 44,
     borderRadius: 8,
     backgroundColor: semantic.color.bgSubtle,
     alignItems: 'center',
@@ -1824,8 +2125,10 @@ const styles = StyleSheet.create({
     color: component.button.primaryFg,
   },
   secondaryBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: primitive.space[2],
     minHeight: component.button.minHeight,
     borderRadius: component.button.radius,
     borderWidth: 1,
@@ -1901,6 +2204,61 @@ const styles = StyleSheet.create({
   chipTextActive: {
     color: component.chip.activeFg,
     fontWeight: primitive.fontWeight.semibold,
+  },
+  sellerOtpHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: primitive.space[2],
+  },
+  sellerOtpTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: primitive.space[2],
+  },
+  sellerOtpIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sellerOtpTitle: {
+    ...semantic.type.sectionTitle,
+  },
+  otpEyeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: primitive.radius.full,
+    backgroundColor: semantic.color.bgSubtle,
+    borderWidth: 1,
+    borderColor: semantic.color.borderHairline,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sellerOtpCodeBox: {
+    backgroundColor: semantic.color.bgWarmTint,
+    borderWidth: 1.5,
+    borderColor: semantic.color.accentBorder,
+    borderRadius: primitive.radius.lg,
+    paddingHorizontal: primitive.space[4],
+    paddingVertical: primitive.space[3],
+    alignItems: 'center',
+    gap: primitive.space[1],
+  },
+  sellerOtpCodeText: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: primitive.fontWeight.bold,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 4,
+    color: semantic.color.textPrimary,
+  },
+  sellerOtpCodeHint: {
+    ...semantic.type.caption,
+    color: semantic.color.textSecondary,
+    textAlign: 'center',
   },
   disabledBtn: {
     opacity: primitive.opacity.disabled,
