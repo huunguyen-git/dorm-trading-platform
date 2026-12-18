@@ -14,7 +14,7 @@
     <properties>
         <java.version>21</java.version>
         <testcontainers.version>1.21.3</testcontainers.version>
-        <rest-assured.version>5.4.0</rest-assured.version>
+        <rest-assured.version>7.0.0</rest-assured.version>
         <minio.version>8.5.17</minio.version>
     </properties>
     <dependencies>
