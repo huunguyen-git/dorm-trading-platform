@@ -363,4 +363,31 @@ public final class TransactionDtos {
             boolean created
     ) {
     }
+
+    public record AdminTransactionItemDto(
+            UUID id,
+            UUID listingId,
+            String listingTitle,
+            UUID buyerId,
+            String buyerName,
+            UUID sellerId,
+            String sellerName,
+            int agreedPriceVnd,
+            String status,
+            Instant appointmentAt,
+            Instant completedAt,
+            Instant cancelledAt,
+            Instant createdAt
+    ) {
+    }
+
+    public record AdminTransactionPageDto(
+            List<AdminTransactionItemDto> items,
+            TransactionStatusCountsDto counts,
+            int page,
+            int size,
+            long totalElements,
+            int totalPages
+    ) {
+    }
 }
