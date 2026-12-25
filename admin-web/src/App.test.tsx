@@ -60,8 +60,8 @@ describe('role-based session', () => {
 
   it('loads authorized page data through API', async () => {
     render(<MemoryRouter initialEntries={['/listings']}><App /></MemoryRouter>);
-    await waitFor(() => expect(request).toHaveBeenCalledWith('/listings'));
-    expect(screen.getByText('listings')).toBeInTheDocument();
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining('/listings?'), expect.anything()));
+    expect(await screen.findByRole('heading', { name: 'Tin đăng' })).toBeInTheDocument();
   });
 
   it('shows operations queues, retries after an error and filters the funnel by campus', async () => {

@@ -467,6 +467,168 @@ public class TransactionHandoverService {
     }
 
     @Transactional(readOnly = true)
+    public TransactionDtos.AdminTransactionPageDto listAdminTransactions(
+            String statusParam,
+            String qParam,
+            int page,
+            int size
+    ) {
+        int validPage = ListingValidation.validatePage(page);
+        int validSize = ListingValidation.validateSize(size);
+        String statusFilter = normalizeStatusFilter(statusParam);
+        String searchQuery = ListingValidation.optionalText(
+                qParam,
+                ListingValidation.MAX_SEARCH_QUERY_LENGTH,
+                "Từ khóa tìm kiếm không được vượt quá " + ListingValidation.MAX_SEARCH_QUERY_LENGTH + " ký tự."
+        );
+
+        Instant current = now();
+        Timestamp overdueCutoff = Timestamp.from(current.minus(confirmEscalationHours, ChronoUnit.HOURS));
+        String effectiveStatusExpr = """
+                CASE
+                    WHEN g.trang_thai = 'CHO_XAC_NHAN'
+                     AND g.thoi_diem_bao_giao IS NOT NULL
+                     AND g.thoi_diem_bao_giao <= ?
+                    THEN 'CHO_XU_LY'
+                    ELSE g.trang_thai
+                END
+                """;
+
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        List<Object> whereParams = new ArrayList<>();
+        if (statusFilter != null) {
+            where.append(" AND (").append(effectiveStatusExpr).append(") = ?");
+            whereParams.add(overdueCutoff);
+            whereParams.add(statusFilter);
+        }
+        if (searchQuery != null) {
+            String pattern = toContainsPattern(searchQuery);
+            where.append("""
+                     AND (t.tieu_de ILIKE ? ESCAPE '\\' OR b.ho_ten ILIKE ? ESCAPE '\\' OR s.ho_ten ILIKE ? ESCAPE '\\')
+                    """);
+            whereParams.add(pattern);
+            whereParams.add(pattern);
+            whereParams.add(pattern);
+        }
+
+        List<Object> countsParams = new ArrayList<>();
+        countsParams.add(overdueCutoff);
+
+        TransactionDtos.TransactionStatusCountsDto counts;
+        if (statusFilter != null || searchQuery != null) {
+            StringBuilder countsWhere = new StringBuilder(" WHERE 1 = 1");
+            List<Object> countsWhereParams = new ArrayList<>();
+            countsWhereParams.add(overdueCutoff);
+            if (statusFilter != null) {
+                countsWhere.append(" AND (").append(effectiveStatusExpr).append(") = ?");
+                countsWhereParams.add(overdueCutoff);
+                countsWhereParams.add(statusFilter);
+            }
+            if (searchQuery != null) {
+                String pattern = toContainsPattern(searchQuery);
+                countsWhere.append(" AND (t.tieu_de ILIKE ? ESCAPE '\\' OR b.ho_ten ILIKE ? ESCAPE '\\' OR s.ho_ten ILIKE ? ESCAPE '\\')");
+                countsWhereParams.add(pattern);
+                countsWhereParams.add(pattern);
+                countsWhereParams.add(pattern);
+            }
+            String countsSql = """
+                    SELECT
+                        COUNT(*) AS cnt_all,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'YEU_CAU') AS cnt_yeu_cau,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'GIU_CHO') AS cnt_giu_cho,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'DANG_GIAO') AS cnt_dang_giao,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'CHO_XAC_NHAN') AS cnt_cho_xac_nhan,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'CHO_XU_LY') AS cnt_cho_xu_ly,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'HOAN_TAT') AS cnt_hoan_tat,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'HUY') AS cnt_huy
+                    FROM (
+                        SELECT
+                    """ + "(" + effectiveStatusExpr + ") AS eff_status\n" + """
+                        FROM giao_dichs g
+                        JOIN tin_dangs t ON t.ma_tin = g.ma_tin
+                        JOIN thanh_viens s ON s.user_id = g.nguoi_ban_id
+                        JOIN thanh_viens b ON b.user_id = g.nguoi_mua_id
+                    """ + countsWhere + ") scoped";
+            counts = db.queryForObject(countsSql, (rs, rowNum) -> new TransactionDtos.TransactionStatusCountsDto(
+                    rs.getLong("cnt_all"), 0L,
+                    rs.getLong("cnt_yeu_cau"), rs.getLong("cnt_giu_cho"), rs.getLong("cnt_dang_giao"),
+                    rs.getLong("cnt_cho_xac_nhan"), rs.getLong("cnt_cho_xu_ly"),
+                    rs.getLong("cnt_hoan_tat"), rs.getLong("cnt_huy")
+            ), countsWhereParams.toArray());
+        } else {
+            String countsSql = """
+                    SELECT
+                        COUNT(*) AS cnt_all,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'YEU_CAU') AS cnt_yeu_cau,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'GIU_CHO') AS cnt_giu_cho,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'DANG_GIAO') AS cnt_dang_giao,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'CHO_XAC_NHAN') AS cnt_cho_xac_nhan,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'CHO_XU_LY') AS cnt_cho_xu_ly,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'HOAN_TAT') AS cnt_hoan_tat,
+                        COUNT(*) FILTER (WHERE scoped.eff_status = 'HUY') AS cnt_huy
+                    FROM (
+                        SELECT
+                    """ + "(" + effectiveStatusExpr + ") AS eff_status\n" + """
+                        FROM giao_dichs g
+                        JOIN tin_dangs t ON t.ma_tin = g.ma_tin
+                        JOIN thanh_viens s ON s.user_id = g.nguoi_ban_id
+                        JOIN thanh_viens b ON b.user_id = g.nguoi_mua_id
+                    ) scoped
+                    """;
+            counts = db.queryForObject(countsSql, (rs, rowNum) -> new TransactionDtos.TransactionStatusCountsDto(
+                    rs.getLong("cnt_all"), 0L,
+                    rs.getLong("cnt_yeu_cau"), rs.getLong("cnt_giu_cho"), rs.getLong("cnt_dang_giao"),
+                    rs.getLong("cnt_cho_xac_nhan"), rs.getLong("cnt_cho_xu_ly"),
+                    rs.getLong("cnt_hoan_tat"), rs.getLong("cnt_huy")
+            ), countsParams.toArray());
+        }
+        if (counts == null) {
+            counts = TransactionDtos.TransactionStatusCountsDto.zero();
+        }
+        long totalElements = resolveTotalElementsFromCounts(counts, statusFilter);
+        if (totalElements == 0L) {
+            return new TransactionDtos.AdminTransactionPageDto(List.of(), counts, validPage, validSize, 0L, 0);
+        }
+
+        List<Object> dataParams = new ArrayList<>();
+        dataParams.add(overdueCutoff);
+        dataParams.addAll(whereParams);
+        dataParams.add(validSize);
+        dataParams.add((long) validPage * validSize);
+
+        String selectSql = """
+                SELECT g.ma_giao_dich, g.ma_tin, g.nguoi_ban_id, g.nguoi_mua_id, g.gia_thoa_thuan,
+                       g.thoi_gian_hen, g.thoi_diem_hoan_tat, g.thoi_diem_huy, g.thoi_diem_tao,
+                       t.tieu_de, s.ho_ten AS seller_name, b.ho_ten AS buyer_name,
+                """ + "(" + effectiveStatusExpr + ") AS effective_status\n" + """
+                FROM giao_dichs g
+                JOIN tin_dangs t ON t.ma_tin = g.ma_tin
+                JOIN thanh_viens s ON s.user_id = g.nguoi_ban_id
+                JOIN thanh_viens b ON b.user_id = g.nguoi_mua_id
+                """ + where + " ORDER BY g.thoi_diem_tao DESC, g.ma_giao_dich DESC LIMIT ? OFFSET ?";
+
+        List<TransactionDtos.AdminTransactionItemDto> items = db.query(selectSql, (rs, rowNum) ->
+                new TransactionDtos.AdminTransactionItemDto(
+                        rs.getObject("ma_giao_dich", UUID.class),
+                        rs.getObject("ma_tin", UUID.class),
+                        rs.getString("tieu_de"),
+                        rs.getObject("nguoi_mua_id", UUID.class),
+                        rs.getString("buyer_name"),
+                        rs.getObject("nguoi_ban_id", UUID.class),
+                        rs.getString("seller_name"),
+                        rs.getInt("gia_thoa_thuan"),
+                        rs.getString("effective_status"),
+                        toInstant(rs.getTimestamp("thoi_gian_hen")),
+                        toInstant(rs.getTimestamp("thoi_diem_hoan_tat")),
+                        toInstant(rs.getTimestamp("thoi_diem_huy")),
+                        toInstant(rs.getTimestamp("thoi_diem_tao"))
+                ), dataParams.toArray());
+
+        int totalPages = ListingValidation.calculateTotalPages(totalElements, validSize);
+        return new TransactionDtos.AdminTransactionPageDto(List.copyOf(items), counts, validPage, validSize, totalElements, totalPages);
+    }
+
+    @Transactional(readOnly = true)
     public TransactionDtos.TransactionDetailDto getTransactionDetail(
             UUID viewerId,
             boolean isModeratorOrAdmin,

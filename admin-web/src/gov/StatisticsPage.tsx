@@ -44,44 +44,69 @@ function MonthlyDisputesPanel({ tick, reload }: { tick: number; reload: () => vo
   if (month) query.set('month', month);
   const report = useData<MonthlyDisputes>(`${statisticsApi}/monthly-disputes?${query}`, tick);
   const data = report.data;
-  return <section className="panel stack" id="monthly-disputes">
-    <h2>Tranh chấp theo tháng</h2>
-    <div className="field">
-      <label htmlFor="stats-dispute-month">Tháng báo cáo</label>
-      <input id="stats-dispute-month" type="month" value={month || data?.month || ''}
-        onChange={(event) => { setMonth(event.target.value); setPage(0); }} />
+  return <section className="gov-card" id="monthly-disputes" aria-labelledby="stats-monthly-disputes">
+    <header className="gov-section-heading">
+      <h2 id="stats-monthly-disputes">Tranh chấp theo tháng</h2>
+    </header>
+    <div className="gov-toolbar">
+      <label htmlFor="stats-dispute-month">
+        Tháng báo cáo
+        <input id="stats-dispute-month" type="month" value={month || data?.month || ''}
+          onChange={(event) => { setMonth(event.target.value); setPage(0); }} />
+      </label>
     </div>
     <LoadState {...report} empty={false} emptyText="" reload={reload} />
     {data?.totals && <>
-      <div className="account-grid">
-        <div className="account-card"><h3>Mở trong tháng</h3><strong>{data.totals.opened}</strong></div>
+      <div className="stat-grid">
         <div className="account-card">
-          <h3>Kết thúc trong tháng</h3>
-          <strong>{data.totals.closed}</strong>
-          <p>{data.totals.completed} hoàn tất · {data.totals.cancelled} hủy</p>
+          <strong>{data.totals.opened}</strong>
+          <p>Mở trong tháng</p>
         </div>
-        <div className="account-card"><h3>Thời gian xử lý trung bình</h3>
+        <div className="account-card">
+          <strong>{data.totals.closed}</strong>
+          <p>Kết thúc trong tháng ({data.totals.completed} hoàn tất, {data.totals.cancelled} hủy)</p>
+        </div>
+        <div className="account-card">
           <strong>{data.totals.closed > 0 ? `${data.totals.meanHours.toLocaleString('vi-VN')} giờ` : '—'}</strong>
+          <p>Thời gian xử lý trung bình</p>
         </div>
       </div>
-      {data.cases.length === 0 ? <p className="notice">Không có hồ sơ mở hoặc kết thúc trong tháng này.</p> :
-        <div style={{ overflowX: 'auto' }}>
-          <table className="data-table">
-            <thead><tr><th>Giao dịch</th><th>Người mua</th><th>Người bán</th><th>Mở lúc</th><th>Kết thúc lúc</th><th>Kết quả hiện tại</th></tr></thead>
-            <tbody>{data.cases.map((item) => <tr key={item.orderId}>
-              <td><Link to={`/disputes/${item.orderId}`}>{item.orderId.slice(0, 8)}</Link></td>
-              <td>{item.buyer}</td><td>{item.seller}</td>
-              <td>{disputeDate.format(new Date(item.openedAt))}</td>
-              <td>{item.closedAt ? disputeDate.format(new Date(item.closedAt)) : '—'}</td>
-              <td>{outcomeLabels[item.outcome] ?? item.outcome}</td>
-            </tr>)}</tbody>
+      {data.cases.length === 0 ? <p className="gov-empty">Không có hồ sơ mở hoặc kết thúc trong tháng này.</p> :
+        <div className="gov-table-wrap">
+          <table className="gov-table">
+            <caption className="gov-sr-only">Hồ sơ tranh chấp theo tháng</caption>
+            <thead>
+              <tr>
+                <th scope="col">Giao dịch</th>
+                <th scope="col">Người mua</th>
+                <th scope="col">Người bán</th>
+                <th scope="col">Mở lúc</th>
+                <th scope="col">Kết thúc lúc</th>
+                <th scope="col">Kết quả hiện tại</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.cases.map((item) => (
+                <tr key={item.orderId}>
+                  <td data-label="Giao dịch"><Link to={`/disputes/${item.orderId}`}>{item.orderId.slice(0, 8)}</Link></td>
+                  <td data-label="Người mua">{item.buyer}</td>
+                  <td data-label="Người bán">{item.seller}</td>
+                  <td data-label="Mở lúc">{disputeDate.format(new Date(item.openedAt))}</td>
+                  <td data-label="Kết thúc lúc">{item.closedAt ? disputeDate.format(new Date(item.closedAt)) : '—'}</td>
+                  <td data-label="Kết quả hiện tại">{outcomeLabels[item.outcome] ?? item.outcome}</td>
+                </tr>
+              ))}
+            </tbody>
           </table>
         </div>}
     </>}
-    <div className="pager">
-      <button className="button" disabled={page === 0 || report.loading} onClick={() => setPage(page - 1)}>Trang trước</button>
-      <button className="button" disabled={!data?.hasNext || report.loading} onClick={() => setPage(page + 1)}>Trang sau</button>
-    </div>
+    <nav className="gov-pagination" aria-label="Phân trang hồ sơ tranh chấp theo tháng">
+      <span>Trang {page + 1}</span>
+      <div className="gov-actions">
+        <button className="button" type="button" disabled={page === 0 || report.loading} onClick={() => setPage(page - 1)}>Trang trước</button>
+        <button className="button" type="button" disabled={!data?.hasNext || report.loading} onClick={() => setPage(page + 1)}>Trang sau</button>
+      </div>
+    </nav>
   </section>;
 }
 
@@ -139,71 +164,77 @@ export default function StatisticsPage() {
   }, [maxScore, minDisputes]);
 
   return (
-    <section className="page-content">
+    <section className="page-content gov-page">
       <header className="page-heading">
         <h1>Thống kê hệ thống</h1>
       </header>
 
-      <div className="toolbar">
-        <div className="field">
-          <label htmlFor="stats-semester">Học kỳ</label>
-          <select
-            id="stats-semester"
-            value={semester}
-            onChange={(e) => setSemester(e.target.value)}
-          >
-            {semesters.length === 0 ? (
-              <option value="">Học kỳ hiện tại</option>
-            ) : (
-              semesters.map((opt) => (
-                <option key={opt.code} value={opt.code}>
-                  {opt.label}
-                </option>
-              ))
-            )}
-          </select>
+      <section className="gov-card">
+        <div className="gov-toolbar">
+          <label htmlFor="stats-semester">
+            Học kỳ
+            <select
+              id="stats-semester"
+              value={semester}
+              onChange={(e) => setSemester(e.target.value)}
+            >
+              {semesters.length === 0 ? (
+                <option value="">Học kỳ hiện tại</option>
+              ) : (
+                semesters.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+
+          <button type="button" className="button" onClick={() => setTick((t) => t + 1)}>
+            Làm mới
+          </button>
         </div>
 
-        <button type="button" className="button" onClick={() => setTick((t) => t + 1)}>
-          Làm mới
-        </button>
-      </div>
-
-      {/* FR-18: Tỷ trọng 0đ */}
-      <section className="panel stack">
-        <h2>Tỷ trọng tài liệu 0đ / tặng miễn phí</h2>
-        <LoadState
-          loading={zeroPrice.loading}
-          error={zeroPrice.error}
-          empty={false}
-          emptyText=""
-          reload={() => setTick((t) => t + 1)}
-        />
-        {zeroPrice.data && (
-          <div className="account-grid">
-            <div className="account-card">
-              <strong>{zeroPrice.data.zeroPricePercentage.toFixed(2)}%</strong>
-              <p>
-                {zeroPrice.data.zeroPriceCount} / {zeroPrice.data.totalCompleted} giao dịch hoàn tất là 0đ
-              </p>
+        {/* FR-18: Tỷ trọng 0đ */}
+        <section aria-labelledby="stats-zero-price">
+          <header className="gov-section-heading">
+            <h2 id="stats-zero-price">Tỷ trọng tài liệu 0đ / tặng miễn phí</h2>
+          </header>
+          <LoadState
+            loading={zeroPrice.loading}
+            error={zeroPrice.error}
+            empty={false}
+            emptyText=""
+            reload={() => setTick((t) => t + 1)}
+          />
+          {zeroPrice.data && (
+            <div className="stat-grid">
+              <div className="account-card">
+                <strong>{zeroPrice.data.zeroPricePercentage.toFixed(2)}%</strong>
+                <p>
+                  {zeroPrice.data.zeroPriceCount} / {zeroPrice.data.totalCompleted} giao dịch hoàn tất là 0đ
+                </p>
+              </div>
+              <div className="account-card">
+                <strong>{zeroPrice.data.paidCount}</strong>
+                <p>Giao dịch có thu phí trong kỳ</p>
+              </div>
+              <div className="account-card">
+                <strong>
+                  {zeroPrice.data.zeroPriceActiveListings} / {zeroPrice.data.totalActiveListings}
+                </strong>
+                <p>Tin đăng đang bán có giá 0đ</p>
+              </div>
             </div>
-            <div className="account-card">
-              <strong>{zeroPrice.data.paidCount}</strong>
-              <p>Giao dịch có thu phí trong kỳ</p>
-            </div>
-            <div className="account-card">
-              <strong>
-                {zeroPrice.data.zeroPriceActiveListings} / {zeroPrice.data.totalActiveListings}
-              </strong>
-              <p>Tin đăng đang bán có giá 0đ</p>
-            </div>
-          </div>
-        )}
+          )}
+        </section>
       </section>
 
       {/* FR-15: Top môn học */}
-      <section className="panel stack">
-        <h2>Top môn học theo học kỳ</h2>
+      <section className="gov-card" aria-labelledby="stats-top-subjects">
+        <header className="gov-section-heading">
+          <h2 id="stats-top-subjects">Top môn học theo học kỳ</h2>
+        </header>
         <LoadState
           loading={topSubjects.loading}
           error={topSubjects.error}
@@ -221,38 +252,43 @@ export default function StatisticsPage() {
                 <p className="notice">Có dữ liệu tìm kiếm từ {disputeDate.format(new Date(topSubjects.data.searchTrackingSince))}.</p>
               )}
             {topSubjects.data.items.length === 0 ? (
-              <p className="notice">Chưa có dữ liệu môn học trong kỳ này.</p>
+              <p className="gov-empty">Chưa có dữ liệu môn học trong kỳ này.</p>
             ) : (
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Mã môn</th>
-                    <th>Tên môn học</th>
-                    <th>Giao dịch hoàn tất</th>
-                    <th>Tin đang bán</th>
-                    <th>Lượt tìm kiếm</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {topSubjects.data.items.map((item) => (
-                    <tr key={`${item.subjectCode}-${item.subjectName}`}>
-                      <td>{item.subjectCode}</td>
-                      <td>{item.subjectName}</td>
-                      <td>{item.exchangedCount}</td>
-                      <td>{item.activeListingCount}</td>
-                      <td>{topSubjects.data?.searchTrackingActive ? item.searchCount : 'Chưa thu thập'}</td>
+              <div className="gov-table-wrap">
+                <table className="gov-table">
+                  <caption className="gov-sr-only">Top môn học theo học kỳ</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Mã môn</th>
+                      <th scope="col">Tên môn học</th>
+                      <th scope="col">Giao dịch hoàn tất</th>
+                      <th scope="col">Tin đang bán</th>
+                      <th scope="col">Lượt tìm kiếm</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {topSubjects.data.items.map((item) => (
+                      <tr key={`${item.subjectCode}-${item.subjectName}`}>
+                        <td data-label="Mã môn">{item.subjectCode}</td>
+                        <td data-label="Tên môn học">{item.subjectName}</td>
+                        <td data-label="Giao dịch hoàn tất">{item.exchangedCount}</td>
+                        <td data-label="Tin đang bán">{item.activeListingCount}</td>
+                        <td data-label="Lượt tìm kiếm">{topSubjects.data?.searchTrackingActive ? item.searchCount : 'Chưa thu thập'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </>
         )}
       </section>
 
       {/* FR-17: Tỷ trọng theo danh mục & khu vực */}
-      <section className="panel stack">
-        <h2>Tỷ trọng giao dịch theo danh mục và khu vực ĐHQG-HCM</h2>
+      <section className="gov-card" aria-labelledby="stats-category-location">
+        <header className="gov-section-heading">
+          <h2 id="stats-category-location">Tỷ trọng giao dịch theo danh mục và khu vực ĐHQG-HCM</h2>
+        </header>
         <LoadState
           loading={categoryLocation.loading}
           error={categoryLocation.error}
@@ -264,57 +300,65 @@ export default function StatisticsPage() {
           <div className="account-grid">
             <div>
               <h3>Theo danh mục ({categoryLocation.data.totalCompleted} giao dịch)</h3>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Danh mục</th>
-                    <th>Số lượng</th>
-                    <th>Tỷ trọng</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categoryLocation.data.byCategory.map((row) => (
-                    <tr key={row.code}>
-                      <td>{row.name}</td>
-                      <td>{row.count}</td>
-                      <td>{row.percentage.toFixed(2)}%</td>
+              <div className="gov-table-wrap">
+                <table className="gov-table">
+                  <caption className="gov-sr-only">Tỷ trọng giao dịch theo danh mục</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Danh mục</th>
+                      <th scope="col">Số lượng</th>
+                      <th scope="col">Tỷ trọng</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {categoryLocation.data.byCategory.map((row) => (
+                      <tr key={row.code}>
+                        <td data-label="Danh mục">{row.name}</td>
+                        <td data-label="Số lượng">{row.count}</td>
+                        <td data-label="Tỷ trọng">{row.percentage.toFixed(2)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <div>
               <h3>Theo khu vực ĐHQG-HCM</h3>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Khu vực</th>
-                    <th>Số lượng</th>
-                    <th>Tỷ trọng</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categoryLocation.data.byLocation.map((row) => (
-                    <tr key={row.code}>
-                      <td>{row.name}</td>
-                      <td>{row.count}</td>
-                      <td>{row.percentage.toFixed(2)}%</td>
+              <div className="gov-table-wrap">
+                <table className="gov-table">
+                  <caption className="gov-sr-only">Tỷ trọng giao dịch theo khu vực</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Khu vực</th>
+                      <th scope="col">Số lượng</th>
+                      <th scope="col">Tỷ trọng</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {categoryLocation.data.byLocation.map((row) => (
+                      <tr key={row.code}>
+                        <td data-label="Khu vực">{row.name}</td>
+                        <td data-label="Số lượng">{row.count}</td>
+                        <td data-label="Tỷ trọng">{row.percentage.toFixed(2)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
       </section>
 
       {/* FR-16: Người dùng uy tín thấp & tranh chấp */}
-      <section className="panel stack">
-        <h2>Người dùng điểm uy tín thấp hoặc nhiều tranh chấp</h2>
-        <div className="toolbar">
-          <div className="field">
-            <label htmlFor="stats-max-score">Điểm uy tín tối đa</label>
+      <section className="gov-card" aria-labelledby="stats-low-reputation">
+        <header className="gov-section-heading">
+          <h2 id="stats-low-reputation">Người dùng điểm uy tín thấp hoặc nhiều tranh chấp</h2>
+        </header>
+        <div className="gov-toolbar">
+          <label htmlFor="stats-max-score">
+            Điểm uy tín tối đa
             <input
               id="stats-max-score"
               type="number"
@@ -323,9 +367,9 @@ export default function StatisticsPage() {
               value={maxScore}
               onChange={(e) => setMaxScore(Number(e.target.value) || 0)}
             />
-          </div>
-          <div className="field">
-            <label htmlFor="stats-min-disputes">Số tranh chấp tối thiểu</label>
+          </label>
+          <label htmlFor="stats-min-disputes">
+            Số tranh chấp tối thiểu
             <input
               id="stats-min-disputes"
               type="number"
@@ -334,7 +378,7 @@ export default function StatisticsPage() {
               value={minDisputes}
               onChange={(e) => setMinDisputes(Number(e.target.value) || 0)}
             />
-          </div>
+          </label>
         </div>
 
         <LoadState
@@ -346,30 +390,33 @@ export default function StatisticsPage() {
         />
         {lowRep.data && lowRep.data.items.length > 0 && (
           <>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Thành viên</th>
-                  <th>MSSV</th>
-                  <th>Điểm uy tín</th>
-                  <th>Tranh chấp</th>
-                  <th>Vi phạm</th>
-                  <th>Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lowRep.data.items.map((u) => (
-                  <tr key={u.userId}>
-                    <td>{u.fullName}</td>
-                    <td>{u.studentId}</td>
-                    <td>{u.reputationScore}</td>
-                    <td>{u.disputeCount}</td>
-                    <td>{u.violationCount}</td>
-                    <td>{u.accountStatus}</td>
+            <div className="gov-table-wrap">
+              <table className="gov-table">
+                <caption className="gov-sr-only">Người dùng điểm uy tín thấp hoặc nhiều tranh chấp</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Thành viên</th>
+                    <th scope="col">MSSV</th>
+                    <th scope="col">Điểm uy tín</th>
+                    <th scope="col">Tranh chấp</th>
+                    <th scope="col">Vi phạm</th>
+                    <th scope="col">Trạng thái</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {lowRep.data.items.map((u) => (
+                    <tr key={u.userId}>
+                      <td data-label="Thành viên"><strong>{u.fullName}</strong></td>
+                      <td data-label="MSSV">{u.studentId}</td>
+                      <td data-label="Điểm uy tín"><span className="gov-points">{u.reputationScore}</span></td>
+                      <td data-label="Tranh chấp">{u.disputeCount}</td>
+                      <td data-label="Vi phạm">{u.violationCount}</td>
+                      <td data-label="Trạng thái">{u.accountStatus}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <Pagination
               page={userPage}
               data={lowRep.data}
