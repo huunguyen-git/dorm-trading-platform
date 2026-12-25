@@ -107,6 +107,7 @@ export function UniPassLogo({
               fontWeight: 800,
               letterSpacing: '0.06em',
               color: textColor,
+              whiteSpace: 'nowrap',
             }}
           >
             UNIPASS
@@ -119,6 +120,7 @@ export function UniPassLogo({
                 letterSpacing: '0.14em',
                 color: subtitleColor,
                 marginTop: 4,
+                whiteSpace: 'nowrap',
               }}
             >
               {subtitle}
