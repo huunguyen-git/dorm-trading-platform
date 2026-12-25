@@ -25,6 +25,5 @@ export const rolePages: Record<Role, { path: string; label: string }[]> = {
   ],
   member: [
     { path: 'overview', label: 'Tổng quan' },
-    { path: 'my-listings', label: 'Tin đăng của tôi' },
   ],
 };

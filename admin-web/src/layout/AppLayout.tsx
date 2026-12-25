@@ -12,13 +12,15 @@ import ModeratorsPage from '../gov/ModeratorsPage';
 import PenaltiesPage from '../gov/PenaltiesPage';
 import ReportsModerationPage from '../gov/ReportsModerationPage';
 import StatisticsPage from '../gov/StatisticsPage';
-import RolePage from '../pages/RolePage';
+import CategoriesPage from '../categories/CategoriesPage';
+import ListingsPage from '../listings/ListingsPage';
 import OperationsDashboard from '../pages/OperationsDashboard';
 import PendingProfilesPage from '../profiles/PendingProfilesPage';
 import ProfileDetailPage from '../profiles/ProfileDetailPage';
 import ReviewModerationPage from '../reviews/ReviewModerationPage';
+import TransactionsPage from '../transactions/TransactionsPage';
 import UsersManagementPage from '../users/UsersManagementPage';
-const PLACEHOLDER_ROUTES = new Set(['transactions', 'categories', 'listings', 'my-listings']);
+const PLACEHOLDER_ROUTES = new Set(['my-listings']);
 function ProtectedPage({ user, permission, detail = false }: { user: User; permission: string; detail?: boolean }) {
   const allowed = rolePages[user.role].some((page) => page.path === permission);
   if (!allowed) return <Navigate to="/account" replace />;
@@ -31,7 +33,10 @@ function ProtectedPage({ user, permission, detail = false }: { user: User; permi
   if (permission === 'penalties') return <PenaltiesPage />;
   if (permission === 'reports') return <ReportsModerationPage />;
   if (permission === 'statistics') return <StatisticsPage />;
-  return <RolePage permission={permission} role={user.role} />;
+  if (permission === 'categories') return <CategoriesPage />;
+  if (permission === 'listings') return <ListingsPage />;
+  if (permission === 'transactions') return <TransactionsPage />;
+  return null;
 }
 export default function AppLayout() {
   const [change, setChange] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState('');

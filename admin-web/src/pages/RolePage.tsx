@@ -3,8 +3,7 @@ import { ApiError, api } from '../api/client';
 import type { Role } from '../auth/session';
 
 const endpoints: Record<string, string> = {
-  overview: '/dashboard', users: '/users', transactions: '/transactions', categories: '/categories',
-  listings: '/listings', 'my-listings': '/listings/mine', reports: '/reports',
+  overview: '/dashboard', users: '/users', reports: '/reports',
 };
 
 export default function RolePage({ permission, role }: { permission: string; role: Role }) {
