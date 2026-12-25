@@ -64,9 +64,10 @@ class AdminTransactionApiTest extends BaseIntegrationTest {
         grantRole(modId, "KIEM_DUYET_VIEN");
         grantRole(seniorId, "QUAN_TRI_VIEN_CAP_CAO");
 
-        modToken = login("mod.p303." + suffix + "@gm.uit.edu.vn", modId);
-        seniorToken = login("senior.p303." + suffix + "@gm.uit.edu.vn", seniorId);
-        memberToken = login("member.p303." + suffix + "@gm.uit.edu.vn", memberId);
+        modToken = login("mod.p303." + suffix + "@gm.uit.edu.vn", modId, "admin-web");
+        seniorToken = login("senior.p303." + suffix + "@gm.uit.edu.vn", seniorId, "admin-web");
+        // Thành viên thường phải login client mobile vì admin-web chặn ADMIN_REQUIRED
+        memberToken = login("member.p303." + suffix + "@gm.uit.edu.vn", memberId, "mobile");
 
         // 3 giao dịch cùng từ khóa tìm kiếm, trạng thái khác nhau
         seedDeal(searchKey + " Giáo trình giải tích", 50000, "DANG_GIAO");
@@ -192,8 +193,8 @@ class AdminTransactionApiTest extends BaseIntegrationTest {
                 userId, role, Timestamp.from(Instant.now().minusSeconds(60)));
     }
 
-    private String login(String email, UUID id) {
-        return auth.login(email, PASSWORD, "admin-web", id.toString()).token();
+    private String login(String email, UUID id, String client) {
+        return auth.login(email, PASSWORD, client, id.toString()).token();
     }
 
     private UUID seedDeal(String listingTitle, int priceVnd, String status) {
