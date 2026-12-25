@@ -134,7 +134,7 @@ class AdminTransactionApiTest extends BaseIntegrationTest {
                 .body("counts.all", equalTo(1));
 
         given().auth().oauth2(modToken)
-                .queryParam("q", searchKey + " OOP")
+                .queryParam("q", searchKey + " Giáo trình OOP")
                 .when().get("/api/v1/admin/transactions")
                 .then().statusCode(200)
                 .body("items", hasSize(1))
