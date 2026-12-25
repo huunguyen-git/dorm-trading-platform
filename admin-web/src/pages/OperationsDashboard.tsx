@@ -62,24 +62,34 @@ export default function OperationsDashboard({ senior }: { senior: boolean }) {
   const dashboard = state.data;
   const stages = new Map(dashboard?.funnel.map((stage) => [stage.type, stage]));
   const searches = stages.get('SEARCH');
-  return <section className="page-content">
-    <header className="page-heading"><h1>Tổng quan vận hành</h1></header>
-    <div className="toolbar">
-      <div className="field">
-        <label htmlFor="dashboard-zone">Khu vực thống kê</label>
-        <select id="dashboard-zone" value={zone} onChange={(event) => setZone(event.target.value)}>
-          <option value="">Toàn bộ khu vực</option>
-          {zones.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
-        </select>
+  return <section className="page-content gov-page">
+    <header className="page-heading gov-page-heading">
+      <div>
+        <p className="eyebrow">VẬN HÀNH</p>
+        <h1>Tổng quan vận hành</h1>
+        <p>Theo dõi hàng đợi cần xử lý và hoạt động trong tuần của hệ thống.</p>
       </div>
-      <button className="button" onClick={reload} disabled={state.loading}>Làm mới</button>
-      {senior && <Link to="/statistics#monthly-disputes">Báo cáo tranh chấp theo tháng</Link>}
-    </div>
-    <LoadState {...state} empty={false} emptyText="" reload={reload} />
+    </header>
+    <section className="gov-card" aria-label="Bộ lọc tổng quan">
+      <div className="gov-toolbar">
+        <label htmlFor="dashboard-zone">
+          Khu vực thống kê
+          <select id="dashboard-zone" value={zone} onChange={(event) => setZone(event.target.value)}>
+            <option value="">Toàn bộ khu vực</option>
+            {zones.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+          </select>
+        </label>
+        <button type="button" className="button" onClick={reload} disabled={state.loading}>Làm mới</button>
+        {senior && <Link className="button" to="/statistics#monthly-disputes">Báo cáo tranh chấp theo tháng</Link>}
+      </div>
+      <LoadState {...state} empty={false} emptyText="" reload={reload} />
+    </section>
     {dashboard && <>
-      <section className="panel stack">
-        <h2>Hàng đợi cần xử lý</h2>
-        <div className="account-grid">
+      <section className="gov-card" aria-labelledby="dashboard-queues">
+        <header className="gov-section-heading">
+          <h2 id="dashboard-queues">Hàng đợi cần xử lý</h2>
+        </header>
+        <div className="gov-queue-grid">
           {dashboard.queues.map((queue) => QUEUES[queue.code] && (
             <Link className="account-card" key={queue.code} to={`/${queue.code}`}>
               <h3>{QUEUES[queue.code]}</h3>
@@ -89,15 +99,31 @@ export default function OperationsDashboard({ senior }: { senior: boolean }) {
           ))}
         </div>
       </section>
-      <section className="panel stack">
-        <h2>Hoạt động từ {dashboard.weekStart.split('-').reverse().join('/')}</h2>
-        {dashboard.hasEvents ? <table className="data-table">
-          <thead><tr><th>Hoạt động</th><th>Số lượt</th></tr></thead>
-          <tbody>{STAGES.map(([type, title]) => <tr key={type}>
-            <td>{title}</td><td>{stages.get(type)?.count ?? 0}</td>
-          </tr>)}</tbody>
-        </table> : <p className="notice">Chưa có sự kiện được ghi nhận trong kỳ.</p>}
-        {searches && <p>
+      <section className="gov-card" aria-labelledby="dashboard-activity">
+        <header className="gov-section-heading">
+          <h2 id="dashboard-activity">Hoạt động từ {dashboard.weekStart.split('-').reverse().join('/')}</h2>
+        </header>
+        {!dashboard.hasEvents && <p className="gov-muted">Chưa có sự kiện được ghi nhận trong kỳ.</p>}
+        <div className="gov-table-wrap">
+          <table className="gov-table">
+            <caption className="gov-sr-only">Hoạt động theo tuần</caption>
+            <thead>
+              <tr>
+                <th scope="col">Hoạt động</th>
+                <th scope="col" style={{ width: 120 }}>Số lượt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {STAGES.map(([type, title]) => (
+                <tr key={type}>
+                  <td data-label="Hoạt động">{title}</td>
+                  <td data-label="Số lượt"><span className="gov-points">{stages.get(type)?.count ?? 0}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {searches && <p className="gov-muted">
           {searches.zeroResults} lượt tìm không có kết quả.
           {' '}{searches.returnedCards} thẻ tin được trả về ở trang đầu.
         </p>}
