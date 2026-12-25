@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { api as request } from '../api/client';
 import { errorMessage, LoadState } from '../gov/shared';
 
-type Category = { id: string; name: string; parentId: string | null; description: string | null };
-type CategoryTree = { id: string; name: string; parentId?: string | null; description?: string | null; children: CategoryTree[] };
-type CategoriesResponse = { items: Category[]; tree: CategoryTree[] };
+type CategoryTree = { id: string; name: string; parentId?: string | null; description?: string | null; children?: CategoryTree[] };
+type CategoriesResponse = { tree?: CategoryTree[] };
 
 function treeRows(nodes: CategoryTree[], depth = 0): { node: CategoryTree; depth: number }[] {
   return nodes.flatMap((node) => [{ node, depth }, ...treeRows(node.children ?? [], depth + 1)]);
@@ -24,7 +23,7 @@ export default function CategoriesPage() {
   }, [tick]);
 
   const reload = () => setTick((value) => value + 1);
-  const rows = state.data ? treeRows(state.data.tree) : [];
+  const rows = state.data ? treeRows(state.data.tree ?? []) : [];
 
   return <section className="page-content gov-page">
     <header className="page-heading gov-page-heading">
