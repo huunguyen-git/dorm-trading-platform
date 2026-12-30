@@ -266,11 +266,11 @@ export default function ReviewModerationPage() {
   return (
     <section className="page-content">
       <header className="page-heading">
-        <p className="eyebrow">KIỂM DUYỆT ĐÁNH GIÁ · UC-34</p>
+        <p className="eyebrow">KIỂM DUYỆT ĐÁNH GIÁ</p>
         <h1>Kiểm duyệt đánh giá &amp; khiếu nại</h1>
         <p>
           Xét duyệt đánh giá 1–3 sao đang chờ và giải quyết khiếu nại của người bán kèm áp dụng hoặc
-          đảo tác động điểm uy tín theo FR-10/FR-12.
+          đảo tác động điểm uy tín.
         </p>
       </header>
 
@@ -422,8 +422,8 @@ export default function ReviewModerationPage() {
                   }`}
                 >
                   {detail.caseType === 'COMPLAINT'
-                    ? 'Khiếu nại đánh giá (UC-33)'
-                    : 'Đánh giá 1–3 sao chờ xét (UC-30)'}
+                    ? 'Khiếu nại đánh giá'
+                    : 'Đánh giá 1–3 sao chờ xét'}
                 </span>
                 <h2 style={{ marginTop: 8, marginBottom: 4 }}>{detail.listingTitle}</h2>
                 <p className="form-help">
@@ -579,7 +579,7 @@ export default function ReviewModerationPage() {
                     <>
                       {detail.singleModeratorOverride ? (
                         <p className="notice" role="status">
-                          Lưu ý (UC-34 §4): Bạn là kiểm duyệt viên hiệu lực duy nhất nên hệ thống sẽ
+                          Lưu ý: Bạn là kiểm duyệt viên hiệu lực duy nhất nên hệ thống sẽ
                           ghi nhận tình huống này vào căn cứ quyết định.
                         </p>
                       ) : null}
