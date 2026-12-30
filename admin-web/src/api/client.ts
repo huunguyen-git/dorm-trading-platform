@@ -72,12 +72,17 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     if (refreshError) throw refreshError;
     const raw = await response.text();
-    let message = raw || `API ${response.status}`;
+    const fallbackMessage = response.status === 404
+      ? 'Không tìm thấy dữ liệu hoặc chức năng chưa sẵn sàng trên máy chủ.'
+      : `Yêu cầu không thành công (HTTP ${response.status}).`;
+    let message = raw || fallbackMessage;
     let code: string | undefined;
     try {
       const parsed = JSON.parse(raw) as { code?: string; message?: string };
       code = parsed?.code;
-      message = parsed?.message ?? message;
+      message = typeof parsed?.message === 'string' && parsed.message.trim()
+        ? parsed.message
+        : fallbackMessage;
     } catch { /* plain response */ }
     if (response.status === 403 && code === 'ACCOUNT_RESTRICTED' && !publicCall) {
       setAccessToken(null);

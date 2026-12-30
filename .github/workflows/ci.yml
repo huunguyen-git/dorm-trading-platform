@@ -76,7 +76,21 @@ jobs:
 
       - name: Build and verify backend with Maven
         working-directory: backend
-        run: ./mvnw --batch-mode --no-transfer-progress clean verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ./mvnw --batch-mode --version; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Failed to bootstrap Maven wrapper after 3 attempts." >&2
+              exit 1
+            fi
+            echo "Maven wrapper download failed (attempt $attempt/3); retrying in 5s..." >&2
+            sleep 5
+          done
+          ./mvnw --batch-mode --no-transfer-progress clean verify
 
       - name: Upload Surefire test reports
         if: always()

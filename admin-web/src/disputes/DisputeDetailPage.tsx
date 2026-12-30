@@ -675,7 +675,7 @@ export default function DisputeDetailPage() {
           <Link className="dispute-back-link" to="/disputes">
             ← Quay lại danh sách tranh chấp
           </Link>
-          <p className="eyebrow">KIỂM DUYỆT GIAO DỊCH · UC-29</p>
+          <p className="eyebrow">KIỂM DUYỆT GIAO DỊCH</p>
           <h1>
             {isSelfDispute
               ? 'Không thể xem hoặc xử lý giao dịch của chính bạn'
@@ -690,7 +690,7 @@ export default function DisputeDetailPage() {
         <section className="disputes-card">
           <p className="notice notice-error" role="alert">
             {isSelfDispute
-              ? 'Theo quy định tránh xung đột lợi ích (UC-29), kiểm duyệt viên không được xem hồ sơ hay ra quyết định đối với giao dịch mà mình là người mua hoặc người bán. Vui lòng chuyển hồ sơ cho kiểm duyệt viên khác xử lý.'
+              ? 'Theo quy định tránh xung đột lợi ích, kiểm duyệt viên không được xem hồ sơ hay ra quyết định đối với giao dịch mà mình là người mua hoặc người bán. Vui lòng chuyển hồ sơ cho kiểm duyệt viên khác xử lý.'
               : isForbidden
                 ? 'Tài khoản của bạn không có quyền xem hoặc xử lý hồ sơ tranh chấp này.'
                 : isNotFound
@@ -750,7 +750,7 @@ export default function DisputeDetailPage() {
           >
             ← Quay lại hàng đợi tranh chấp
           </button>
-          <p className="eyebrow">HỒ SƠ TRANH CHẤP GIAO DỊCH · UC-29</p>
+          <p className="eyebrow">HỒ SƠ TRANH CHẤP GIAO DỊCH</p>
           <h1>
             {formatShortOrderId(detail.orderId)} — {detail.listing.title}
           </h1>
