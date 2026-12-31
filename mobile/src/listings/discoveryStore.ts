@@ -1,3 +1,4 @@
+import { systemText, translate } from '../i18n';
 import { create } from 'zustand';
 import { RestrictedAccountError } from '../api/client';
 import { useSession } from '../auth/session';
@@ -90,7 +91,7 @@ function formatDiscoveryError(err: unknown, fallback: string): string {
     return fallback;
   }
   if (trimmed.startsWith('API ')) {
-    return NETWORK_ERROR_MESSAGE;
+    return systemText(NETWORK_ERROR_MESSAGE);
   }
   return trimmed;
 }
@@ -237,7 +238,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
       }
       const message = formatDiscoveryError(
         err,
-        'Không thể tải danh sách tin đăng. Vui lòng thử lại.',
+        translate('Không thể tải danh sách tin đăng. Vui lòng thử lại.'),
       );
       set({ error: message });
       return null;
@@ -284,7 +285,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
       if (syncRestrictedError(err)) return;
       const message = formatDiscoveryError(
         err,
-        'Không thể tải thêm tin đăng. Vui lòng thử lại.',
+        translate('Không thể tải thêm tin đăng. Vui lòng thử lại.'),
       );
       set({ error: message });
     } finally {
@@ -384,7 +385,7 @@ export const useDiscovery = create<DiscoveryState>((set, get) => ({
       }
       const message = formatDiscoveryError(
         err,
-        'Không thể tải chi tiết tin đăng. Vui lòng thử lại.',
+        translate('Không thể tải chi tiết tin đăng. Vui lòng thử lại.'),
       );
       set({
         detailLoading: false,

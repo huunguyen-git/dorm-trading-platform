@@ -51,10 +51,7 @@ describe('HelpCenterScreen', () => {
   test('hiển thị đầy đủ danh mục, tìm kiếm không dấu chính xác và mở câu trả lời', () => {
     render(<HelpCenterScreen />);
 
-    expect(screen.getByTestId('help-result-count').props.children).toEqual([
-      HELP_ARTICLES.length,
-      ' hướng dẫn',
-    ]);
+    expect(screen.getByTestId('help-result-count')).toHaveTextContent(`${HELP_ARTICLES.length} hướng dẫn`);
     for (const cat of HELP_CATEGORIES) {
       expect(screen.getByTestId(`help-cat-${cat.id}`)).toBeTruthy();
     }

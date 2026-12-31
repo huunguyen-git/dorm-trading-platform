@@ -1,3 +1,4 @@
+import { systemText, translate } from '../i18n';
 import { create } from 'zustand';
 import { useSession } from '../auth/session';
 import * as inventoryApi from './api';
@@ -8,7 +9,7 @@ const GENERIC_SERVER_ERROR = 'Không thể kết nối máy chủ. Vui lòng th�
 function sanitizeInventoryError(rawMessage: unknown, fallback: string): string {
   const trimmed = typeof rawMessage === 'string' ? rawMessage.trim() : '';
   if (!trimmed) return fallback;
-  if (trimmed.startsWith('API ')) return GENERIC_SERVER_ERROR;
+  if (trimmed.startsWith('API ')) return systemText(GENERIC_SERVER_ERROR);
   return trimmed;
 }
 
@@ -41,7 +42,7 @@ export const useInventory = create<InventoryState>((set, get) => ({
       const items = await inventoryApi.fetchInventoryItems();
       set({ items });
     } catch (err: any) {
-      const message = sanitizeInventoryError(err?.message, 'Không thể tải danh sách kho đồ.');
+      const message = sanitizeInventoryError(err?.message, translate('Không thể tải danh sách kho đồ.'));
       set({ error: message });
       throw new Error(message);
     } finally {
@@ -59,7 +60,7 @@ export const useInventory = create<InventoryState>((set, get) => ({
       });
       return item;
     } catch (err: any) {
-      const message = sanitizeInventoryError(err?.message, 'Không thể tải chi tiết đồ vật.');
+      const message = sanitizeInventoryError(err?.message, translate('Không thể tải chi tiết đồ vật.'));
       set({ error: message });
       throw new Error(message);
     } finally {
@@ -74,7 +75,7 @@ export const useInventory = create<InventoryState>((set, get) => ({
       set({ items: [created, ...get().items] });
       return created;
     } catch (err: any) {
-      const message = sanitizeInventoryError(err?.message, 'Không thể tạo đồ vật mới.');
+      const message = sanitizeInventoryError(err?.message, translate('Không thể tạo đồ vật mới.'));
       set({ error: message });
       throw new Error(message);
     } finally {
@@ -85,7 +86,7 @@ export const useInventory = create<InventoryState>((set, get) => ({
   updateItem: async (id: string, input: UpdateInventoryItemInput) => {
     const existing = get().items.find((i) => i.id === id);
     if (existing && (!existing.canEdit || existing.trangThai !== 'KHA_DUNG' || existing.linkedListingCount > 0)) {
-      const message = 'Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.';
+      const message = translate('Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.');
       set({ error: message });
       throw new Error(message);
     }
@@ -107,8 +108,8 @@ export const useInventory = create<InventoryState>((set, get) => ({
       const rawMessage = err?.message || '';
       const isConflict = err?.status === 409 || err?.code === 'VERSION_CONFLICT' || err?.code === 'ITEM_LINKED_TO_LISTING' || err?.code === 'ITEM_STATUS_CONFLICT' || rawMessage.includes('409');
       const message = isConflict
-        ? 'Xung đột dữ liệu hoặc đồ vật đã gắn vào tin đăng khác.'
-        : sanitizeInventoryError(rawMessage, 'Không thể cập nhật đồ vật.');
+        ? translate('Xung đột dữ liệu hoặc đồ vật đã gắn vào tin đăng khác.')
+        : sanitizeInventoryError(rawMessage, translate('Không thể cập nhật đồ vật.'));
       set({ error: message });
       throw new Error(message);
     } finally {
@@ -119,7 +120,7 @@ export const useInventory = create<InventoryState>((set, get) => ({
   deleteItem: async (id: string, version?: number) => {
     const existing = get().items.find((i) => i.id === id);
     if (existing && (!existing.canDelete || existing.trangThai !== 'KHA_DUNG' || existing.linkedListingCount > 0)) {
-      const message = 'Không thể xóa đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng.';
+      const message = translate('Không thể xóa đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng.');
       set({ error: message });
       throw new Error(message);
     }
@@ -138,8 +139,8 @@ export const useInventory = create<InventoryState>((set, get) => ({
       const rawMessage = err?.message || '';
       const isConflict = err?.status === 409 || err?.code === 'VERSION_CONFLICT' || err?.code === 'ITEM_LINKED_TO_LISTING' || err?.code === 'ITEM_STATUS_CONFLICT' || rawMessage.includes('409');
       const message = isConflict
-        ? 'Không thể xóa đồ vật đang gắn với tin đăng hoặc đang xử lý giao dịch.'
-        : sanitizeInventoryError(rawMessage, 'Không thể xóa đồ vật.');
+        ? translate('Không thể xóa đồ vật đang gắn với tin đăng hoặc đang xử lý giao dịch.')
+        : sanitizeInventoryError(rawMessage, translate('Không thể xóa đồ vật.'));
       set({ error: message });
       throw new Error(message);
     } finally {

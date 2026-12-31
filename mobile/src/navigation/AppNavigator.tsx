@@ -1,3 +1,4 @@
+import { systemText, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
@@ -71,6 +72,7 @@ function getActiveRouteInfo(state: NavigationState | undefined): {
 }
 
 export default function AppNavigator() {
+  const t = useTranslation();
   const [activeRoute, setActiveRoute] = useState<string>('Listings');
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const insets = useContext(SafeAreaInsetsContext);
@@ -223,7 +225,7 @@ export default function AppNavigator() {
         <Stack.Screen
           name="Listings"
           component={ListingsScreen}
-          options={{ title: 'Khám phá', headerShown: false }}
+          options={{ title: t('Khám phá'), headerShown: false }}
         />
         <Stack.Screen
           name="AuthFlow"
@@ -231,112 +233,112 @@ export default function AppNavigator() {
           options={({ route }) => ({
             title:
               route.params?.mode === 'register'
-                ? 'Đăng ký'
+                ? t('Đăng ký')
                 : route.params?.mode === 'verify'
-                  ? 'Xác minh email'
+                  ? t('Xác minh email')
                   : route.params?.mode === 'reset'
-                    ? 'Quên mật khẩu'
-                    : 'Đổi mật khẩu',
+                    ? t('Quên mật khẩu')
+                    : t('Đổi mật khẩu'),
           })}
         />
         <Stack.Screen
           name="Login"
           component={LoginScreen}
-          options={{ title: 'Đăng nhập', headerShown: false }}
+          options={{ title: t('Đăng nhập'), headerShown: false }}
         />
-        <Stack.Screen name="Listing" component={ListingScreen} options={{ title: 'Chi tiết tin' }} />
+        <Stack.Screen name="Listing" component={ListingScreen} options={{ title: t('Chi tiết tin') }} />
         <Stack.Screen
           name="CreateListing"
           component={CreateListingScreen}
-          options={{ title: 'Đăng tin mới' }}
+          options={{ title: t('Đăng tin mới') }}
         />
         <Stack.Screen
           name="MyListings"
           component={MyListingsScreen}
-          options={{ title: 'Tin của tôi', headerShown: false }}
+          options={{ title: t('Tin của tôi'), headerShown: false }}
         />
         <Stack.Screen
           name="EditListing"
           component={EditListingScreen}
-          options={{ title: 'Chỉnh sửa tin' }}
+          options={{ title: t('Chỉnh sửa tin') }}
         />
         <Stack.Screen
           name="Profile"
           component={ProfileScreen}
-          options={{ title: 'Hồ sơ', headerShown: false }}
+          options={{ title: t('Hồ sơ'), headerShown: false }}
         />
         <Stack.Screen
           name="Settings"
           component={SettingsScreen}
-          options={{ title: 'Cài đặt tài khoản', headerShown: false }}
+          options={{ title: t('Cài đặt tài khoản'), headerShown: false }}
         />
         <Stack.Screen
           name="HelpCenter"
           component={HelpCenterScreen}
-          options={{ title: 'Trung tâm trợ giúp', headerShown: false }}
+          options={{ title: t('Trung tâm trợ giúp'), headerShown: false }}
         />
         <Stack.Screen
           name="InventoryList"
           component={InventoryListScreen}
-          options={{ title: 'Kho đồ cá nhân', headerShown: false }}
+          options={{ title: t('Kho đồ cá nhân'), headerShown: false }}
         />
         <Stack.Screen
           name="InventoryDetail"
           component={InventoryDetailScreen}
-          options={{ title: 'Chi tiết đồ vật' }}
+          options={{ title: t('Chi tiết đồ vật') }}
         />
         <Stack.Screen
           name="InventoryForm"
           component={InventoryFormScreen}
           options={({ route }) => ({
-            title: route.params?.mode === 'edit' ? 'Sửa đồ vật' : 'Thêm đồ vật',
+            title: route.params?.mode === 'edit' ? t('Sửa đồ vật') : t('Thêm đồ vật'),
           })}
         />
         <Stack.Screen
           name="Transactions"
           component={TransactionsScreen}
-          options={{ title: 'Giao dịch của tôi', headerShown: false }}
+          options={{ title: t('Giao dịch của tôi'), headerShown: false }}
         />
         <Stack.Screen
           name="TransactionDetail"
           component={TransactionDetailScreen}
-          options={{ title: 'Chi tiết giao dịch' }}
+          options={{ title: t('Chi tiết giao dịch') }}
         />
         <Stack.Screen
           name="ReservationRequest"
           component={ReservationRequestScreen}
-          options={{ title: 'Gửi yêu cầu giữ chỗ' }}
+          options={{ title: t('Gửi yêu cầu giữ chỗ') }}
         />
         <Stack.Screen
           name="Orders"
           component={OrdersScreen}
-          options={{ title: 'Giao dịch của tôi', headerShown: false }}
+          options={{ title: t('Giao dịch của tôi'), headerShown: false }}
         />
         <Stack.Screen
           name="OrderDetail"
           component={OrderDetailScreen}
-          options={{ title: 'Chi tiết giao dịch' }}
+          options={{ title: t('Chi tiết giao dịch') }}
         />
         <Stack.Screen
           name="Notifications"
           component={NotificationsScreen}
-          options={{ title: 'Thông báo', headerShown: false }}
+          options={{ title: t('Thông báo'), headerShown: false }}
         />
         <Stack.Screen
           name="Conversations"
           component={ConversationsScreen}
-          options={{ title: 'Hộp thư cá nhân' }}
+          options={{ title: t('Hộp thư cá nhân') }}
         />
         <Stack.Screen
           name="Chat"
           component={ChatScreen}
-          options={{ title: 'Trò chuyện & Thương lượng' }}
+          options={{ title: t('Trò chuyện & Thương lượng') }}
         />
         <Stack.Screen
           name="SellerReviews"
           component={SellerReviewsScreen}
           options={({ route }) => ({
-            title: route.params?.isOwnProfile ? 'Đánh giá nhận được' : 'Đánh giá người bán',
+            title: route.params?.isOwnProfile ? t('Đánh giá nhận được') : t('Đánh giá người bán'),
           })}
         />
         <Stack.Screen
@@ -345,19 +347,19 @@ export default function AppNavigator() {
           options={({ route }) => ({
             title:
               route.params?.targetType === 'NGUOI_DUNG'
-                ? 'Báo cáo người dùng'
-                : 'Báo cáo tin đăng',
+                ? t('Báo cáo người dùng')
+                : t('Báo cáo tin đăng'),
           })}
         />
         <Stack.Screen
           name="MyReviews"
           component={MyReviewsScreen}
-          options={{ title: 'Đánh giá & Khiếu nại' }}
+          options={{ title: t('Đánh giá & Khiếu nại') }}
         />
         <Stack.Screen
           name="ReviewComplaint"
           component={ReviewComplaintScreen}
-          options={{ title: 'Khiếu nại đánh giá' }}
+          options={{ title: t('Khiếu nại đánh giá') }}
         />
       </Stack.Navigator>
     </NavigationContainer>
@@ -369,7 +371,7 @@ export default function AppNavigator() {
         <Pressable
           testID="in-app-notification-banner"
           accessibilityRole="button"
-          accessibilityLabel={`${inAppBanner.title}. ${inAppBanner.body}`}
+          accessibilityLabel={`${systemText(inAppBanner.title)}. ${systemText(inAppBanner.body)}`}
           onPress={() => {
             const target = inAppBanner.target;
             dismissInAppBanner();
@@ -382,17 +384,17 @@ export default function AppNavigator() {
           </View>
           <View style={navStyles.bannerTextCol}>
             <Text style={navStyles.bannerTitle} numberOfLines={1}>
-              {inAppBanner.title}
+              {systemText(inAppBanner.title)}
             </Text>
             <Text style={navStyles.bannerBody} numberOfLines={2}>
-              {inAppBanner.body}
+              {systemText(inAppBanner.body)}
             </Text>
           </View>
           <Pressable
             testID="in-app-notification-dismiss"
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Đóng thông báo"
+            accessibilityLabel={t('Đóng thông báo')}
             onPress={dismissInAppBanner}
             style={navStyles.bannerCloseBtn}
           >

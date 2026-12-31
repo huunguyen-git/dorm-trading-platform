@@ -1,3 +1,4 @@
+import { locale, systemText, translate, useTranslation } from '../i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api as request } from '../api/client';
 import { dateTime, errorMessage, LoadState } from '../gov/shared';
@@ -38,10 +39,10 @@ type ListingPage = {
 
 const PAGE_SIZE = 20;
 const STATUS_LABEL: Record<string, string> = {
-  NHAP: 'Nháp', CHO_DUYET: 'Chờ duyệt', CONG_KHAI: 'Công khai', GIU_CHO: 'Giữ chỗ',
-  DA_RUT: 'Đã rút', HET_HAN: 'Hết hạn', AN: 'Đã ẩn', KET_THUC: 'Kết thúc',
+  get NHAP() { return translate('Nháp'); }, get CHO_DUYET() { return translate('Chờ duyệt'); }, get CONG_KHAI() { return translate('Công khai'); }, get GIU_CHO() { return translate('Giữ chỗ'); },
+  get DA_RUT() { return translate('Đã rút'); }, get HET_HAN() { return translate('Hết hạn'); }, get AN() { return translate('Đã ẩn'); }, get KET_THUC() { return translate('Kết thúc'); },
 };
-const price = (value: number) => `${value.toLocaleString('vi-VN')}đ`;
+const price = (value: number) => translate('{0}đ', value.toLocaleString(locale()));
 
 function initialQuery(search: string) {
   const params = new URLSearchParams(search);
@@ -49,6 +50,7 @@ function initialQuery(search: string) {
 }
 
 export default function ListingsPage({ search = '' }: { search?: string }) {
+  const t = useTranslation();
   const [input, setInput] = useState('');
   const [q, setQ] = useState(() => initialQuery(search));
   const [page, setPage] = useState(0);
@@ -85,47 +87,47 @@ export default function ListingsPage({ search = '' }: { search?: string }) {
   return <section className="page-content gov-page">
     <header className="page-heading gov-page-heading">
       <div>
-        <p className="eyebrow">TIN ĐĂNG CÔNG KHAI</p>
-        <h1>Tin đăng</h1>
-        <p>Tra cứu tin đăng công khai trên hệ thống. Duyệt tin tự động theo bộ kiểm tra trước khi hiển thị.</p>
+        <p className="eyebrow">{t('TIN ĐĂNG CÔNG KHAI')}</p>
+        <h1>{t('Tin đăng')}</h1>
+        <p>{t('Tra cứu tin đăng công khai trên hệ thống. Duyệt tin tự động theo bộ kiểm tra trước khi hiển thị.')}</p>
       </div>
     </header>
-    <section className="gov-card" aria-label="Danh sách tin đăng">
+    <section className="gov-card" aria-label={t('Danh sách tin đăng')}>
       <form className="gov-toolbar" onSubmit={submit}>
-        <label className="gov-search" htmlFor="listing-search">Tìm tin đăng
+        <label className="gov-search" htmlFor="listing-search">{t('Tìm tin đăng')}
           <input id="listing-search" type="search" value={input} onChange={(event) => setInput(event.target.value)}
-            placeholder="Tiêu đề, mô tả hoặc mã học phần" />
+            placeholder={t('Tiêu đề, mô tả hoặc mã học phần')} />
         </label>
-        <button type="submit" className="button">Tìm kiếm</button>
-        <button type="button" className="button" disabled={state.loading} onClick={reload}>Tải lại</button>
+        <button type="submit" className="button">{t('Tìm kiếm')}</button>
+        <button type="button" className="button" disabled={state.loading} onClick={reload}>{t('Tải lại')}</button>
       </form>
       <LoadState loading={state.loading} error={state.error} empty={data !== undefined && items.length === 0}
-        emptyText={q ? 'Không có tin đăng phù hợp. Hãy đổi từ khóa tìm kiếm.' : 'Chưa có tin đăng công khai.'} reload={reload} />
+        emptyText={q ? t('Không có tin đăng phù hợp. Hãy đổi từ khóa tìm kiếm.') : t('Chưa có tin đăng công khai.')} reload={reload} />
       {items.length > 0 && <div className="gov-table-wrap">
         <table className="gov-table">
-          <caption className="gov-sr-only">Danh sách tin đăng công khai</caption>
+          <caption className="gov-sr-only">{t('Danh sách tin đăng công khai')}</caption>
           <thead><tr>
-            <th scope="col">Tin đăng</th><th scope="col">Danh mục</th><th scope="col">Giá</th>
-            <th scope="col">Người bán</th><th scope="col">Vị trí</th><th scope="col">Trạng thái</th>
+            <th scope="col">{t('Tin đăng')}</th><th scope="col">{t('Danh mục')}</th><th scope="col">{t('Giá')}</th>
+            <th scope="col">{t('Người bán')}</th><th scope="col">{t('Vị trí')}</th><th scope="col">{t('Trạng thái')}</th>
           </tr></thead>
           <tbody>{items.map((item) => <tr key={item.id}>
-            <td data-label="Tin đăng">
+            <td data-label={t('Tin đăng')}>
               <strong>{item.title}</strong>
               {item.courseCode && <span className="gov-cell-line gov-muted">{item.courseCode}{item.courseName ? ` · ${item.courseName}` : ''}</span>}
             </td>
-            <td data-label="Danh mục">{item.categoryName}</td>
-            <td data-label="Giá"><span className="gov-points">{item.isFree ? 'Miễn phí' : price(item.priceVnd)}</span></td>
-            <td data-label="Người bán">{item.seller?.displayName ?? '—'}</td>
-            <td data-label="Vị trí">{item.locationName || item.locationText || '—'}</td>
-            <td data-label="Trạng thái"><span className={`status-badge ${item.status === 'CONG_KHAI' ? 'gov-badge-active' : ''}`}>{STATUS_LABEL[item.status] ?? item.status}</span></td>
+            <td data-label={t('Danh mục')}>{systemText(item.categoryName)}</td>
+            <td data-label={t('Giá')}><span className="gov-points">{item.isFree ? t('Miễn phí') : price(item.priceVnd)}</span></td>
+            <td data-label={t('Người bán')}>{item.seller?.displayName ?? '—'}</td>
+            <td data-label={t('Vị trí')}>{systemText(item.locationName) || item.locationText || '—'}</td>
+            <td data-label={t('Trạng thái')}><span className={`status-badge ${item.status === 'CONG_KHAI' ? 'gov-badge-active' : ''}`}>{STATUS_LABEL[item.status] ?? item.status}</span></td>
           </tr>)}</tbody>
         </table>
       </div>}
-      <nav className="gov-pagination" aria-label="Phân trang tin đăng">
-        <span>{data ? `${data.totalElements} kết quả · Trang ${page + 1}/${Math.max(1, data.totalPages)}` : state.loading ? 'Đang tải phân trang…' : 'Không có dữ liệu phân trang.'}</span>
+      <nav className="gov-pagination" aria-label={t('Phân trang tin đăng')}>
+        <span>{data ? t('{0} kết quả · Trang {1}/{2}', data.totalElements, page + 1, Math.max(1, data.totalPages)) : state.loading ? t('Đang tải phân trang…') : t('Không có dữ liệu phân trang.')}</span>
         <div className="gov-actions">
-          <button type="button" className="button" disabled={state.loading || page === 0} onClick={() => setPage(page - 1)}>Trước</button>
-          <button type="button" className="button" disabled={state.loading || !data?.hasNext} onClick={() => setPage(page + 1)}>Sau</button>
+          <button type="button" className="button" disabled={state.loading || page === 0} onClick={() => setPage(page - 1)}>{t('Trước')}</button>
+          <button type="button" className="button" disabled={state.loading || !data?.hasNext} onClick={() => setPage(page + 1)}>{t('Sau')}</button>
         </div>
       </nav>
     </section>

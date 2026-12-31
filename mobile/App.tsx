@@ -1,3 +1,4 @@
+import { useTranslation } from './src/i18n';
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import {
@@ -9,6 +10,7 @@ import {
 import AppNavigator from './src/navigation/AppNavigator';
 import { useSession } from './src/auth/session';
 import { usePreferences } from './src/preferences/store';
+import { restoreLanguage } from './src/i18n/language';
 import { Icon } from './src/components/ui';
 import { primitive, semantic } from './src/theme';
 
@@ -18,9 +20,11 @@ const FALLBACK_SAFE_AREA_METRICS: Metrics = {
 };
 
 export default function App() {
+  const t = useTranslation();
   const restore = useSession((state) => state.restore);
   const loading = useSession((state) => state.loading);
   useEffect(() => {
+    void restoreLanguage();
     void usePreferences.getState().hydrate();
     void restore();
   }, [restore]);
@@ -31,10 +35,10 @@ export default function App() {
           <View style={styles.brandBadge}>
             <Icon name="shopping-bag" size={26} color={semantic.color.textInverse} />
           </View>
-          <Text style={styles.brandName}>UniPass · ĐHQG-HCM</Text>
+          <Text style={styles.brandName}>{t('UniPass · ĐHQG-HCM')}</Text>
           <View style={styles.loadingRow}>
             <ActivityIndicator size="small" color={semantic.color.accent} />
-            <Text style={styles.loadingText}>Đang khôi phục phiên…</Text>
+            <Text style={styles.loadingText}>{t('Đang khôi phục phiên…')}</Text>
           </View>
         </SafeAreaView>
       ) : (

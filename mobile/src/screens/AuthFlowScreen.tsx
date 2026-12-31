@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -20,12 +21,13 @@ function sanitizeAuthError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const trimmed = raw.trim();
   if (!trimmed || trimmed.startsWith('API ')) {
-    return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    return translate('Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   return trimmed;
 }
 
 export default function AuthFlowScreen() {
+  const t = useTranslation();
   const nav = useNavigation<Nav>();
   const { mode } = useRoute<RouteProp<RootStack, 'AuthFlow'>>().params;
   const user = useSession((s) => s.user);
@@ -72,10 +74,10 @@ export default function AuthFlowScreen() {
 
   function validatePassword() {
     if (passwordLen < 8 || passwordLen > 128) {
-      throw new Error('Mật khẩu mới cần từ 8 đến 128 ký tự.');
+      throw new Error(t('Mật khẩu mới cần từ 8 đến 128 ký tự.'));
     }
     if (password !== confirmation) {
-      throw new Error('Mật khẩu xác nhận chưa khớp.');
+      throw new Error(t('Mật khẩu xác nhận chưa khớp.'));
     }
   }
 
@@ -96,11 +98,11 @@ export default function AuthFlowScreen() {
 
   async function send() {
     if (!/^[^\s@]+@[^\s@]+\.edu\.vn$/i.test(email.trim())) {
-      throw new Error('Nhập email sinh viên thuộc miền .edu.vn.');
+      throw new Error(t('Nhập email sinh viên thuộc miền .edu.vn.'));
     }
     if (mode === 'register' && !registered) {
       if (!name.trim() || !studentId.trim()) {
-        throw new Error('Nhập họ tên và MSSV.');
+        throw new Error(t('Nhập họ tên và MSSV.'));
       }
       validatePassword();
     }
@@ -129,7 +131,7 @@ export default function AuthFlowScreen() {
   async function submit() {
     if (mode === 'change' || grant) validatePassword();
     if (mode === 'change') {
-      if (!currentPassword) throw new Error('Nhập mật khẩu hiện tại.');
+      if (!currentPassword) throw new Error(t('Nhập mật khẩu hiện tại.'));
       await post<void>('/auth/password/change', { currentPassword, password });
       await tokenStore.clear();
       useSession.setState({
@@ -139,9 +141,9 @@ export default function AuthFlowScreen() {
         restriction: null,
         restrictionDismissed: false,
       });
-      setMessage('Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.');
+      setMessage(t('Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.'));
     } else if (grant) {
-      if (!remaining) throw new Error('Quyền đặt lại mật khẩu đã hết hạn. Hãy yêu cầu mã mới.');
+      if (!remaining) throw new Error(t('Quyền đặt lại mật khẩu đã hết hạn. Hãy yêu cầu mã mới.'));
       await post('/auth/password/reset', { resetToken: grant, password });
       await tokenStore.clear();
       useSession.setState({
@@ -151,13 +153,13 @@ export default function AuthFlowScreen() {
         restriction: null,
         restrictionDismissed: false,
       });
-      setMessage('Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.');
+      setMessage(t('Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.'));
     } else if (!challenge) {
       await send();
       return;
     } else {
-      if (!/^[0-9]{6}$/.test(code)) throw new Error('Nhập đủ mã xác minh.');
-      if (!remaining) throw new Error('Mã đã hết hạn. Hãy gửi lại mã.');
+      if (!/^[0-9]{6}$/.test(code)) throw new Error(t('Nhập đủ mã xác minh.'));
+      if (!remaining) throw new Error(t('Mã đã hết hạn. Hãy gửi lại mã.'));
       const result = await post<{ resetToken: string | null }>('/auth/otp/verify', {
         challengeId: challenge.challengeId,
         email: email.trim(),
@@ -168,11 +170,11 @@ export default function AuthFlowScreen() {
         setGrant(result.resetToken);
         setCode('');
         setExpiresAt(Date.now() + 300000);
-        setMessage('Đã xác minh. Bạn có thể đặt mật khẩu mới.');
+        setMessage(t('Đã xác minh. Bạn có thể đặt mật khẩu mới.'));
         return;
       }
       if (user) useSession.setState({ user: { ...user, emailVerified: true } });
-      setMessage('Đã xác minh email. Bạn có thể xem mặt hàng và quản lý hồ sơ trong khi chờ duyệt.');
+      setMessage(t('Đã xác minh email. Bạn có thể xem mặt hàng và quản lý hồ sơ trong khi chờ duyệt.'));
     }
     setCurrent('');
     setPassword('');
@@ -194,18 +196,18 @@ export default function AuthFlowScreen() {
 
   const title =
     mode === 'register'
-      ? 'Tạo tài khoản'
+      ? t('Tạo tài khoản')
       : mode === 'change'
-        ? 'Cập nhật mật khẩu'
+        ? t('Cập nhật mật khẩu')
         : mode === 'verify'
-          ? 'Xác minh email'
-          : 'Khôi phục tài khoản';
+          ? t('Xác minh email')
+          : t('Khôi phục tài khoản');
 
   const subtitle = done
-    ? 'Thông tin tài khoản của bạn đã được cập nhật.'
+    ? t('Thông tin tài khoản của bạn đã được cập nhật.')
     : mode === 'change'
-      ? 'Đổi mật khẩu sẽ đăng xuất các phiên khác để bảo vệ tài khoản.'
-      : 'Bảo vệ tài khoản để an tâm trao đổi cùng cộng đồng.';
+      ? t('Đổi mật khẩu sẽ đăng xuất các phiên khác để bảo vệ tài khoản.')
+      : t('Bảo vệ tài khoản để an tâm trao đổi cùng cộng đồng.');
 
   const returnToProfile = ((mode === 'change' && !done) || mode === 'verify') && Boolean(user);
 
@@ -221,13 +223,13 @@ export default function AuthFlowScreen() {
     nav.replace('Login');
   };
 
-  const labels = mode === 'reset' ? ['Email', 'Xác minh', 'Mật khẩu mới'] : ['Thông tin', 'Xác minh'];
+  const labels = mode === 'reset' ? ['Email', t('Xác minh'), t('Mật khẩu mới')] : [t('Thông tin'), t('Xác minh')];
   const stage = grant ? 2 : challenge ? 1 : 0;
   const showPasswordInputs = (mode === 'register' && !challenge) || mode === 'change' || Boolean(grant);
 
   return (
     <AuthScreen
-      title={done ? 'Hoàn tất' : title}
+      title={done ? t('Hoàn tất') : title}
       subtitle={subtitle}
     >
       {done ? (
@@ -237,7 +239,7 @@ export default function AuthFlowScreen() {
           </View>
           <Notice message={message} tone="success" />
           <Action
-            title={mode === 'verify' && user ? 'Về hồ sơ' : 'Đăng nhập'}
+            title={mode === 'verify' && user ? t('Về hồ sơ') : t('Đăng nhập')}
             onPress={back}
             testID="auth-success-continue"
           />
@@ -271,9 +273,9 @@ export default function AuthFlowScreen() {
           {mode === 'register' && !challenge ? (
             <>
               <Field
-                label="Họ tên"
+                label={t('Họ tên')}
                 inputRef={nameRef}
-                placeholder="VD: Nguyễn Minh An"
+                placeholder={t('VD: Nguyễn Minh An')}
                 maxLength={150}
                 returnKeyType="next"
                 value={name}
@@ -282,9 +284,9 @@ export default function AuthFlowScreen() {
                 editable={!busy}
               />
               <Field
-                label="MSSV"
+                label={t('MSSV')}
                 inputRef={studentIdRef}
-                placeholder="VD: 22520001"
+                placeholder={t('VD: 22520001')}
                 maxLength={20}
                 returnKeyType="next"
                 value={studentId}
@@ -297,8 +299,8 @@ export default function AuthFlowScreen() {
 
           {mode === 'change' ? (
             <PasswordField
-              label="Mật khẩu hiện tại"
-              placeholder="Nhập mật khẩu hiện tại"
+              label={t('Mật khẩu hiện tại')}
+              placeholder={t('Nhập mật khẩu hiện tại')}
               value={currentPassword}
               onChangeText={setCurrent}
               editable={!busy}
@@ -311,9 +313,9 @@ export default function AuthFlowScreen() {
           {showPasswordInputs ? (
             <>
               <PasswordField
-                label="Mật khẩu mới"
+                label={t('Mật khẩu mới')}
                 inputRef={passwordRef}
-                placeholder="Tối thiểu 8 ký tự"
+                placeholder={t('Tối thiểu 8 ký tự')}
                 value={password}
                 onChangeText={setPassword}
                 editable={!busy}
@@ -322,9 +324,9 @@ export default function AuthFlowScreen() {
                 onSubmitEditing={() => confirmRef.current?.focus()}
               />
               <PasswordField
-                label="Xác nhận mật khẩu mới"
+                label={t('Xác nhận mật khẩu mới')}
                 inputRef={confirmRef}
-                placeholder="Nhập lại mật khẩu mới"
+                placeholder={t('Nhập lại mật khẩu mới')}
                 value={confirmation}
                 onChangeText={setConfirmation}
                 editable={!busy}
@@ -342,7 +344,7 @@ export default function AuthFlowScreen() {
                     color={lengthValid ? semantic.color.success : semantic.color.textSecondary}
                   />
                   <Text style={[styles.ruleText, lengthValid && styles.ruleTextValid]}>
-                    8–128 ký tự (có thể dùng cụm từ có khoảng trắng)
+                    {t('8–128 ký tự (có thể dùng cụm từ có khoảng trắng)')}
                   </Text>
                 </View>
                 <View style={styles.ruleRow}>
@@ -352,7 +354,7 @@ export default function AuthFlowScreen() {
                     color={matchValid ? semantic.color.success : semantic.color.textSecondary}
                   />
                   <Text style={[styles.ruleText, matchValid && styles.ruleTextValid]}>
-                    Mật khẩu xác nhận khớp
+                    {t('Mật khẩu xác nhận khớp')}
                   </Text>
                 </View>
               </View>
@@ -362,11 +364,11 @@ export default function AuthFlowScreen() {
           {challenge && !grant ? (
             <View style={styles.otpGroup}>
               <Text style={styles.otpPrompt}>
-                Nhập mã 6 chữ số đã gửi tới <Text style={styles.otpEmail}>{email.trim()}</Text>
+                {t('Nhập mã 6 chữ số đã gửi tới')} <Text style={styles.otpEmail}>{email.trim()}</Text>
               </Text>
               <OtpCodeInput
                 testID="auth-otp"
-                accessibilityLabel="Mã xác minh"
+                accessibilityLabel={t('Mã xác minh')}
                 value={code}
                 onChange={(next) => {
                   setCode(next);
@@ -385,12 +387,12 @@ export default function AuthFlowScreen() {
                   />
                   <Text style={[styles.timerText, !remaining && styles.timerTextExpired]}>
                     {remaining
-                      ? `Hiệu lực ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
-                      : 'Mã đã hết hạn'}
+                      ? t('Hiệu lực {0}:{1}', Math.floor(remaining / 60), String(remaining % 60).padStart(2, '0'))
+                      : t('Mã đã hết hạn')}
                   </Text>
                 </View>
                 <Action
-                  title={wait ? `Gửi lại sau ${wait}s` : 'Gửi lại mã'}
+                  title={wait ? t('Gửi lại sau {0}s', wait) : t('Gửi lại mã')}
                   variant="secondary"
                   compact
                   disabled={busy || wait > 0}
@@ -409,8 +411,8 @@ export default function AuthFlowScreen() {
               />
               <Text style={[styles.timerText, !remaining && styles.timerTextExpired]}>
                 {remaining
-                  ? `Đặt mật khẩu trong ${Math.ceil(remaining / 60)} phút còn lại.`
-                  : 'Quyền đặt lại mật khẩu đã hết hạn.'}
+                  ? t('Đặt mật khẩu trong {0} phút còn lại.', Math.ceil(remaining / 60))
+                  : t('Quyền đặt lại mật khẩu đã hết hạn.')}
               </Text>
             </View>
           ) : null}
@@ -421,12 +423,12 @@ export default function AuthFlowScreen() {
             <Action
               title={
                 busy
-                  ? 'Đang xử lý…'
+                  ? t('Đang xử lý…')
                   : grant || mode === 'change'
-                    ? 'Lưu mật khẩu'
+                    ? t('Lưu mật khẩu')
                     : challenge
-                      ? 'Xác minh'
-                      : 'Tiếp tục'
+                      ? t('Xác minh')
+                      : t('Tiếp tục')
               }
               testID="auth-submit"
               busy={busy}
@@ -436,7 +438,7 @@ export default function AuthFlowScreen() {
 
             {mode === 'reset' && (challenge || grant) ? (
               <Action
-                title={grant && !remaining ? 'Yêu cầu mã mới' : 'Dùng email khác'}
+                title={grant && !remaining ? t('Yêu cầu mã mới') : t('Dùng email khác')}
                 variant="ghost"
                 compact
                 disabled={busy}
@@ -447,7 +449,7 @@ export default function AuthFlowScreen() {
 
           <View style={ui.divider}>
             <Action
-              title={returnToProfile ? 'Về hồ sơ' : 'Về đăng nhập'}
+              title={returnToProfile ? t('Về hồ sơ') : t('Về đăng nhập')}
               variant="ghost"
               compact
               disabled={busy}

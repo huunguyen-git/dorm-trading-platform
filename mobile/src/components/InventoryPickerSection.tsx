@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -54,18 +55,18 @@ const ITEM_STATUS_META: Record<
   { label: string; tone: StatusTone; lockReason?: string }
 > = {
   KHA_DUNG: {
-    label: 'Khả dụng',
+    get label() { return translate('Khả dụng'); },
     tone: 'success',
   },
   DANG_GIU: {
-    label: 'Đang giữ',
+    get label() { return translate('Đang giữ'); },
     tone: 'warning',
-    lockReason: 'Đang được giữ chỗ trong một giao dịch khác, không thể chọn.',
+    get lockReason() { return translate('Đang được giữ chỗ trong một giao dịch khác, không thể chọn.'); },
   },
   DA_CHUYEN_GIAO: {
-    label: 'Đã chuyển giao',
+    get label() { return translate('Đã chuyển giao'); },
     tone: 'neutral',
-    lockReason: 'Đồ vật đã chuyển giao xong, không thể đăng lại.',
+    get lockReason() { return translate('Đồ vật đã chuyển giao xong, không thể đăng lại.'); },
   },
 };
 
@@ -74,8 +75,8 @@ const MODE_OPTIONS: Array<{
   label: string;
   testID: string;
 }> = [
-  { value: 'single', label: 'Tin đơn', testID: 'listing-mode-single' },
-  { value: 'combo', label: 'Combo (≥2 món)', testID: 'listing-mode-combo' },
+  { value: 'single', get label() { return translate('Tin đơn'); }, testID: 'listing-mode-single' },
+  { value: 'combo', get label() { return translate('Combo (≥2 món)'); }, testID: 'listing-mode-combo' },
 ];
 
 /**
@@ -108,6 +109,7 @@ export default function InventoryPickerSection({
   onNavigateToInventoryCreate,
   onSelectedItemsChange,
 }: InventoryPickerSectionProps) {
+  const t = useTranslation();
   const navigation = useOptionalNavigation();
   const token = useSession((s) => s.token);
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -133,13 +135,13 @@ export default function InventoryPickerSection({
         setLoadError('');
         return;
       }
-      const parsed = extractApiError(err, 'Không thể tải danh sách kho đồ cá nhân.');
+      const parsed = extractApiError(err, t('Không thể tải danh sách kho đồ cá nhân.'));
       setLoadError(parsed.message);
     } finally {
       loadingRef.current = false;
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadInventory();
@@ -294,10 +296,10 @@ export default function InventoryPickerSection({
     );
   const selectionSummary =
     selectedItemIds.length === 0
-      ? 'Chưa chọn đồ vật'
+      ? t('Chưa chọn đồ vật')
       : selectedItemIds.length >= 2 || mode === 'combo'
-        ? `Đã chọn ${selectedItemIds.length} món · Combo`
-        : 'Đã chọn 1 món · Tin đơn';
+        ? t('Đã chọn {0} món · Combo', selectedItemIds.length)
+        : t('Đã chọn 1 món · Tin đơn');
 
   const renderItemRow = (item: InventoryItem, index: number) => {
     const statusMeta = ITEM_STATUS_META[item.trangThai] ?? ITEM_STATUS_META.KHA_DUNG;
@@ -313,10 +315,10 @@ export default function InventoryPickerSection({
         : item.linkedListingCount;
     const sharedLinkLabel = isInCurrentListing
       ? otherLinkedCount > 0
-        ? `Đang gắn tin này và ${otherLinkedCount} tin khác`
-        : 'Đang gắn tin này'
+        ? t('Đang gắn tin này và {0} tin khác', otherLinkedCount)
+        : t('Đang gắn tin này')
       : item.linkedListingCount > 0
-        ? `Đang gắn ${item.linkedListingCount} tin khác`
+        ? t('Đang gắn {0} tin khác', item.linkedListingCount)
         : null;
 
     return (
@@ -384,13 +386,13 @@ export default function InventoryPickerSection({
                 testID={`inventory-picker-condition-toggle-${item.id}`}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  expandedConditionIds.includes(item.id) ? 'Thu gọn tình trạng' : 'Xem đầy đủ tình trạng'
+                  expandedConditionIds.includes(item.id) ? t('Thu gọn tình trạng') : t('Xem đầy đủ tình trạng')
                 }
                 onPress={() => toggleCondition(item.id)}
                 hitSlop={8}
               >
                 <Text style={styles.conditionToggle}>
-                  {expandedConditionIds.includes(item.id) ? 'Thu gọn' : 'Xem thêm'}
+                  {expandedConditionIds.includes(item.id) ? t('Thu gọn') : t('Xem thêm')}
                 </Text>
               </Pressable>
             ) : null}
@@ -400,7 +402,7 @@ export default function InventoryPickerSection({
                 style={styles.conflictHint}
                 testID={`inventory-picker-unselect-hint-${item.id}`}
               >
-                Đồ vật không còn khả dụng — chạm để bỏ chọn
+                {t('Đồ vật không còn khả dụng — chạm để bỏ chọn')}
               </Text>
             ) : statusMeta.lockReason ? (
               <Text style={styles.lockReason}>{statusMeta.lockReason}</Text>
@@ -418,7 +420,7 @@ export default function InventoryPickerSection({
       <View style={styles.headerRow}>
         <View style={styles.titleWrap}>
           <Text style={styles.sectionTitle} accessibilityRole="header">
-            Đồ vật từ Kho đồ
+            {t('Đồ vật từ Kho đồ')}
           </Text>
           <Text style={styles.requiredMark}>*</Text>
         </View>
@@ -431,7 +433,7 @@ export default function InventoryPickerSection({
       </View>
 
       <Text style={styles.caption}>
-        Chọn 1 đồ vật cho Tin đơn, hoặc từ 2 đồ vật trở lên cho Combo.
+        {t('Chọn 1 đồ vật cho Tin đơn, hoặc từ 2 đồ vật trở lên cho Combo.')}
       </Text>
 
       <SegmentedControl
@@ -439,7 +441,7 @@ export default function InventoryPickerSection({
         value={mode}
         onChange={handleSwitchMode}
         disabled={disabled}
-        accessibilityLabel="Hình thức tin đăng"
+        accessibilityLabel={t('Hình thức tin đăng')}
         testID="inventory-mode-segmented"
       />
 
@@ -447,7 +449,7 @@ export default function InventoryPickerSection({
         <InlineBanner
           tone="warning"
           testID="combo-mode-hint"
-          message={`Chế độ Combo yêu cầu chọn ít nhất 2 đồ vật khả dụng (hiện đã chọn ${selectedItemIds.length}).`}
+          message={t('Chế độ Combo yêu cầu chọn ít nhất 2 đồ vật khả dụng (hiện đã chọn {0}).', selectedItemIds.length)}
         />
       ) : null}
 
@@ -456,8 +458,8 @@ export default function InventoryPickerSection({
           <Icon name="search" size={16} color={semantic.color.textSecondary} />
           <TextInput
             testID="inventory-picker-search"
-            accessibilityLabel="Tìm đồ vật trong kho"
-            placeholder="Tìm theo tên đồ vật..."
+            accessibilityLabel={t('Tìm đồ vật trong kho')}
+            placeholder={t('Tìm theo tên đồ vật...')}
             placeholderTextColor={semantic.color.textSecondary}
             value={search}
             onChangeText={setSearch}
@@ -470,7 +472,7 @@ export default function InventoryPickerSection({
             <Pressable
               testID="inventory-picker-search-clear"
               accessibilityRole="button"
-              accessibilityLabel="Xóa từ khóa tìm kiếm"
+              accessibilityLabel={t('Xóa từ khóa tìm kiếm')}
               hitSlop={8}
               onPress={() => setSearch('')}
               style={({ pressed }) => [styles.searchClear, pressed && styles.searchClearPressed]}
@@ -484,13 +486,13 @@ export default function InventoryPickerSection({
       {loading ? (
         <View style={styles.loadingRow} testID="inventory-picker-loading">
           <ActivityIndicator color={semantic.color.accent} size="small" />
-          <Text style={styles.caption}>Đang tải Kho đồ cá nhân...</Text>
+          <Text style={styles.caption}>{t('Đang tải Kho đồ cá nhân...')}</Text>
         </View>
       ) : loadError ? (
         <InlineBanner
           tone="danger"
           message={loadError}
-          actionLabel="Tải lại kho đồ"
+          actionLabel={t('Tải lại kho đồ')}
           actionTestID="inventory-picker-retry"
           onActionPress={() => void loadInventory()}
         />
@@ -498,12 +500,12 @@ export default function InventoryPickerSection({
         <EmptyState
           testID="inventory-picker-empty"
           icon="package"
-          title="Kho đồ cá nhân đang trống"
-          subtitle="Thêm ít nhất 1 đồ vật thực tế vào Kho đồ cá nhân trước khi đăng tin bán hoặc cho tặng."
-          primaryActionLabel="Tạo đồ vật trong Kho"
+          title={t('Kho đồ cá nhân đang trống')}
+          subtitle={t('Thêm ít nhất 1 đồ vật thực tế vào Kho đồ cá nhân trước khi đăng tin bán hoặc cho tặng.')}
+          primaryActionLabel={t('Tạo đồ vật trong Kho')}
           onPrimaryAction={onNavigateToInventoryCreate}
           primaryActionTestID="go-to-inventory-cta"
-          secondaryActionLabel="Tải lại kho đồ"
+          secondaryActionLabel={t('Tải lại kho đồ')}
           onSecondaryAction={() => void loadInventory()}
           secondaryActionTestID="inventory-picker-refresh-empty"
           style={styles.emptyStateFlush}
@@ -515,9 +517,9 @@ export default function InventoryPickerSection({
             <EmptyState
               testID="inventory-picker-search-empty"
               icon="search"
-              title="Không tìm thấy đồ vật phù hợp"
-              subtitle={`Không có đồ vật nào có tên chứa "${search.trim()}" có thể chọn. Thử từ khóa khác hoặc xóa bộ lọc.`}
-              primaryActionLabel="Xóa từ khóa"
+              title={t('Không tìm thấy đồ vật phù hợp')}
+              subtitle={t('Không có đồ vật nào có tên chứa "{0}" có thể chọn. Thử từ khóa khác hoặc xóa bộ lọc.', search.trim())}
+              primaryActionLabel={t('Xóa từ khóa')}
               onPrimaryAction={() => setSearch('')}
               primaryActionTestID="inventory-picker-search-reset"
               style={styles.emptyStateFlush}
@@ -528,12 +530,12 @@ export default function InventoryPickerSection({
             <EmptyState
               testID="inventory-picker-no-available"
               icon="package"
-              title="Chưa có đồ vật khả dụng"
-              subtitle="Tất cả đồ vật hiện đang được giữ chỗ hoặc đã chuyển giao. Bạn có thể thêm đồ vật mới vào kho."
-              primaryActionLabel="Tạo đồ vật trong Kho"
+              title={t('Chưa có đồ vật khả dụng')}
+              subtitle={t('Tất cả đồ vật hiện đang được giữ chỗ hoặc đã chuyển giao. Bạn có thể thêm đồ vật mới vào kho.')}
+              primaryActionLabel={t('Tạo đồ vật trong Kho')}
               onPrimaryAction={onNavigateToInventoryCreate}
               primaryActionTestID="go-to-inventory-cta"
-              secondaryActionLabel="Tải lại kho đồ"
+              secondaryActionLabel={t('Tải lại kho đồ')}
               onSecondaryAction={() => void loadInventory()}
               secondaryActionTestID="inventory-picker-refresh-no-available"
               style={styles.emptyStateFlush}
@@ -556,23 +558,23 @@ export default function InventoryPickerSection({
             <Pressable
               testID="inventory-picker-show-more"
               accessibilityRole="button"
-              accessibilityLabel={`Xem thêm ${Math.min(
+              accessibilityLabel={t('Xem thêm {0} món khả dụng, còn {1} món chưa hiển thị', Math.min(
                 remainingSelectableCount,
                 PICKER_PAGE_SIZE,
-              )} món khả dụng, còn ${remainingSelectableCount} món chưa hiển thị`}
+              ), remainingSelectableCount)}
               onPress={() => setVisibleCount((prev) => prev + PICKER_PAGE_SIZE)}
               style={({ pressed }) => [styles.showMore, pressed && styles.showMorePressed]}
             >
               <Text style={styles.showMoreText}>
-                {`Xem thêm ${Math.min(remainingSelectableCount, PICKER_PAGE_SIZE)} món`}
+                {t('Xem thêm {0} món', Math.min(remainingSelectableCount, PICKER_PAGE_SIZE))}
               </Text>
               <Text style={styles.showMoreCount} testID="inventory-picker-visible-count">
-                {`Đang hiện ${visibleSelectableItems.length}/${selectableItems.length}`}
+                {t('Đang hiện {0}/{1}', visibleSelectableItems.length, selectableItems.length)}
               </Text>
             </Pressable>
           ) : selectableItems.length > PICKER_PAGE_SIZE ? (
             <Text style={styles.showMoreCount} testID="inventory-picker-visible-count">
-              {`Đang hiện ${visibleSelectableItems.length}/${selectableItems.length}`}
+              {t('Đang hiện {0}/{1}', visibleSelectableItems.length, selectableItems.length)}
             </Text>
           ) : null}
         </View>

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #265 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#265
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -51,6 +52,7 @@ export function CountdownPill({
   testID = 'otp-countdown',
   style,
 }: CountdownPillProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
   const { width: windowWidth } = useWindowDimensions();
   const isUltraNarrow = windowWidth > 0 && windowWidth < 340;
@@ -163,7 +165,7 @@ export function CountdownPill({
   const textLabel = inactiveLabel
     ? inactiveLabel
     : isExpired
-      ? '00:00 · Hết hạn'
+      ? t('00:00 · Hết hạn')
       : formatCountdownMmSs(remaining);
 
   const animatedBarWidth = barAnim.interpolate({
@@ -179,8 +181,8 @@ export function CountdownPill({
         inactiveLabel
           ? inactiveLabel
           : isExpired
-            ? 'Mã xác nhận đã hết hạn'
-            : `Thời gian còn lại ${formatCountdownMmSs(remaining)}`
+            ? t('Mã xác nhận đã hết hạn')
+            : t('Thời gian còn lại {0}', formatCountdownMmSs(remaining))
       }
       style={[styles.pill, { backgroundColor: bg }]}
     >
@@ -223,7 +225,7 @@ export function CountdownPill({
           testID={`${testID}-bar`}
           accessible
           accessibilityRole="progressbar"
-          accessibilityLabel="Thời gian hiệu lực mã xác nhận"
+          accessibilityLabel={t('Thời gian hiệu lực mã xác nhận')}
           accessibilityValue={{
             min: 0,
             max: safeTtl,

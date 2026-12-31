@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useMemo } from 'react';
 import {
   ActivityIndicator,
@@ -61,6 +62,7 @@ export function GoogleMapCard({
   style,
   testID,
 }: GoogleMapCardProps) {
+  const t = useTranslation();
   const focusLat = latitude ?? currentLocation?.latitude ?? VNU_CENTER.latitude;
   const focusLng = longitude ?? currentLocation?.longitude ?? VNU_CENTER.longitude;
   const visibleZones = useMemo(
@@ -79,7 +81,7 @@ export function GoogleMapCard({
       })),
       focus: [focusLat, focusLng],
       mode,
-      markerLabel: markerLabel ?? 'Điểm giao nhận',
+      markerLabel: markerLabel ?? t('Điểm giao nhận'),
       hasPrimaryPin: validCoordinate(latitude, 90) && validCoordinate(longitude, 180),
       current: currentLocation ? [currentLocation.latitude, currentLocation.longitude] : null,
     }).replace(/</g, '\\u003c');
@@ -162,7 +164,7 @@ export function GoogleMapCard({
   </script>
 </body>
 </html>`;
-  }, [currentLocation, focusLat, focusLng, latitude, longitude, markerLabel, mode, selectedZoneCode, visibleZones]);
+  }, [t, currentLocation, focusLat, focusLng, latitude, longitude, markerLabel, mode, selectedZoneCode, visibleZones]);
 
   const handleMessage = (event: WebViewMessageEvent) => {
     if (!isMapDocument(event.nativeEvent.url) || event.nativeEvent.data.length > 1024) return;
@@ -223,7 +225,7 @@ export function GoogleMapCard({
               ) : (
                 <Icon name="crosshair" size={14} color={semantic.color.accent} />
               )}
-              <Text style={styles.controlChipText}>Vị trí hiện tại</Text>
+              <Text style={styles.controlChipText}>{t('Vị trí hiện tại')}</Text>
             </Pressable>
           ) : null}
 
@@ -240,7 +242,7 @@ export function GoogleMapCard({
           >
             <Icon name="navigation" size={13} color={semantic.color.textInverse} />
             <Text style={styles.controlChipDarkText}>
-              {mode === 'detail' ? 'Chỉ đường Google Maps' : 'Mở Google Maps'}
+              {mode === 'detail' ? t('Chỉ đường Google Maps') : t('Mở Google Maps')}
             </Text>
           </Pressable>
         </View>
@@ -252,8 +254,8 @@ export function GoogleMapCard({
           {markerLabel?.trim()
             ? markerLabel
             : mode === 'picker'
-              ? 'Chạm lên bản đồ để chọn điểm hẹn trên Google Maps'
-              : 'Làng Đại học ĐHQG-HCM'}
+              ? t('Chạm lên bản đồ để chọn điểm hẹn trên Google Maps')
+              : t('Làng Đại học ĐHQG-HCM')}
         </Text>
       </View>
     </View>

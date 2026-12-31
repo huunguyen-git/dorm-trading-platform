@@ -1,3 +1,4 @@
+import { systemText, translate } from '../i18n';
 import { useSessionStore } from '../auth/sessionStore';
 import type { AccountRestriction } from '../auth/sessionTypes';
 import { tokenStore } from '../auth/tokenStore';
@@ -9,7 +10,7 @@ export class RestrictedAccountError extends Error {
   readonly restriction: AccountRestriction;
 
   constructor(message: string, restriction: AccountRestriction) {
-    super(message);
+    super(systemText(message));
     this.name = 'RestrictedAccountError';
     this.restriction = restriction;
     Object.setPrototypeOf(this, RestrictedAccountError.prototype);
@@ -45,7 +46,7 @@ export class ApiError extends Error {
     public readonly code?: string,
     public readonly details?: ApiErrorDetails,
   ) {
-    super(message);
+    super(systemText(message));
   }
 }
 
@@ -250,7 +251,7 @@ async function safeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error ?? '');
     if (TRANSPORT_ERROR_RE.test(rawMessage)) {
-      throw new Error('Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.');
+      throw new Error(translate('Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.'));
     }
     throw error;
   }
@@ -267,7 +268,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(bytes).toString('base64');
   }
-  throw new Error('Thiết bị không hỗ trợ giải mã ảnh riêng tư.');
+  throw new Error(translate('Thiết bị không hỗ trợ giải mã ảnh riêng tư.'));
 }
 
 const authorizedMediaCache = new Map<string, string>();
@@ -425,7 +426,7 @@ function parseAccountRestriction(raw: string): AccountRestriction | null {
     const message =
       typeof parsed.message === 'string' && parsed.message.trim()
         ? parsed.message
-        : 'Tài khoản đang bị hạn chế.';
+        : translate('Tài khoản đang bị hạn chế.');
     const details =
       parsed.restriction && typeof parsed.restriction === 'object' ? parsed.restriction : null;
     return {
@@ -562,7 +563,7 @@ async function refresh() {
   if (!refreshFlight) {
     refreshFlight = (async () => {
       const refreshToken = await tokenStore.getRefresh();
-      if (!refreshToken) throw new ApiError(401, 'Phiên đã hết hạn.');
+      if (!refreshToken) throw new ApiError(401, translate('Phiên đã hết hạn.'));
       const response = await safeFetch(`${baseUrl()}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -574,8 +575,8 @@ async function refresh() {
         throw new ApiError(
           response.status,
           response.status === 401
-            ? 'Phiên đã hết hạn.'
-            : 'Chưa thể làm mới phiên. Vui lòng thử lại.',
+            ? translate('Phiên đã hết hạn.')
+            : translate('Chưa thể làm mới phiên. Vui lòng thử lại.'),
         );
       }
       const session = await response.json();

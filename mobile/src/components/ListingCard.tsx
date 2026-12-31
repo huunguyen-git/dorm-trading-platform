@@ -1,3 +1,4 @@
+import { systemText, useTranslation } from '../i18n';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { MediaImage } from './MediaImage';
 import { useSession } from '../auth/session';
@@ -29,6 +30,7 @@ export function ListingCard({
   testID,
   style,
 }: ListingCardProps) {
+  const t = useTranslation();
   const token = useSession((s) => s.token);
   const mediaAuthToken =
     listing.status === 'CONG_KHAI' || listing.status === 'GIU_CHO' ? null : token;
@@ -38,7 +40,7 @@ export function ListingCard({
   const priceLabel = formatVnd(listing.priceVnd);
   const postedDate = formatShortDate(listing.publishedAt ?? listing.createdAt);
   const locationLabel =
-    listing.locationName ?? listing.locationText ?? listing.locationCode ?? 'ĐHQG-HCM';
+    systemText(listing.locationName) ?? listing.locationText ?? listing.locationCode ?? t('ĐHQG-HCM');
   const distanceLabel =
     typeof listing.distanceKm === 'number' && Number.isFinite(listing.distanceKm)
       ? `~${listing.distanceKm.toFixed(1)} km`
@@ -72,7 +74,7 @@ export function ListingCard({
               authToken={mediaAuthToken}
               style={styles.gridPhoto}
               resizeMode="cover"
-              accessibilityLabel={`Ảnh đại diện ${listing.title}`}
+              accessibilityLabel={t('Ảnh đại diện {0}', listing.title)}
             />
           ) : (
             <View style={styles.gridPhotoPlaceholder}>
@@ -83,26 +85,26 @@ export function ListingCard({
           {/* Top-left corner badge: reserved OR combo OR free giveaway */}
           {isReserved ? (
             <View style={[styles.photoBadgeTopLeft, styles.photoBadgeReserved]}>
-              <Text style={styles.photoBadgeText}>Đang giữ chỗ</Text>
+              <Text style={styles.photoBadgeText}>{t('Đang giữ chỗ')}</Text>
             </View>
           ) : listing.isCombo && isFree ? (
             <View style={[styles.photoBadgeTopLeft, styles.photoBadgeFree]}>
               <Icon name="gift" size={11} color={semantic.color.textInverse} />
               <Text style={styles.photoBadgeText}>
-                Combo · {Math.max(2, listing.itemCount)} món
+                Combo · {Math.max(2, listing.itemCount)} {t('món')}
               </Text>
             </View>
           ) : listing.isCombo ? (
             <View style={styles.photoBadgeTopLeft}>
               <Icon name="layers" size={11} color={semantic.color.textInverse} />
               <Text style={styles.photoBadgeText}>
-                Combo · {Math.max(2, listing.itemCount)} món
+                Combo · {Math.max(2, listing.itemCount)} {t('món')}
               </Text>
             </View>
           ) : isFree ? (
             <View style={[styles.photoBadgeTopLeft, styles.photoBadgeFree]}>
               <Icon name="gift" size={10} color={semantic.color.textInverse} />
-              <Text style={styles.photoBadgeText}>Tặng 0đ</Text>
+              <Text style={styles.photoBadgeText}>{t('Tặng 0đ')}</Text>
             </View>
           ) : null}
 
@@ -202,7 +204,7 @@ export function ListingCard({
               authToken={mediaAuthToken}
               style={styles.thumbnail}
               resizeMode="cover"
-              accessibilityLabel={`Ảnh đại diện ${listing.title}`}
+              accessibilityLabel={t('Ảnh đại diện {0}', listing.title)}
             />
           ) : (
             <View style={styles.thumbnailPlaceholder}>
@@ -211,7 +213,7 @@ export function ListingCard({
           )}
           {isFree ? (
             <View style={styles.listFreeOverlay}>
-              <Text style={styles.listFreeOverlayText}>0đ</Text>
+              <Text style={styles.listFreeOverlayText}>{t('0đ')}</Text>
             </View>
           ) : null}
           {photoCount > 1 ? (
@@ -270,10 +272,10 @@ export function ListingCard({
               </Text>
 
               {isReserved ? (
-                <StatusIndicator label="Đang giữ chỗ" tone="warning" variant="urgent" />
+                <StatusIndicator label={t('Đang giữ chỗ')} tone="warning" variant="urgent" />
               ) : listing.isCombo ? (
                 <StatusIndicator
-                  label={`Combo · ${Math.max(2, listing.itemCount)} món`}
+                  label={t('Combo · {0} món', Math.max(2, listing.itemCount))}
                   tone="neutral"
                   variant="soft"
                 />

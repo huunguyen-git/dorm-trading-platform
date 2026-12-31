@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -38,7 +39,7 @@ function sanitizeDetailError(err: unknown, fallback: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return fallback;
   if (trimmed.startsWith('API ')) {
-    return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    return translate('Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   return trimmed;
 }
@@ -49,15 +50,16 @@ function getItemStatusMeta(status: InventoryItemStatus): {
   variant: StatusVariant;
 } {
   if (status === 'DANG_GIU') {
-    return { label: 'Đang giữ', tone: 'warning', variant: 'urgent' };
+    return { label: translate('Đang giữ'), tone: 'warning', variant: 'urgent' };
   }
   if (status === 'DA_CHUYEN_GIAO') {
-    return { label: 'Đã chuyển giao', tone: 'neutral', variant: 'dot' };
+    return { label: translate('Đã chuyển giao'), tone: 'neutral', variant: 'dot' };
   }
-  return { label: 'Khả dụng', tone: 'success', variant: 'dot' };
+  return { label: translate('Khả dụng'), tone: 'success', variant: 'dot' };
 }
 
 export default function InventoryDetailScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteProps>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -87,8 +89,8 @@ export default function InventoryDetailScreen() {
       clearError();
       void loadItem(id)
         .then((fetched) => setLocalItem(fetched))
-        .catch((err) => setActionError(sanitizeDetailError(err, 'Không thể tải chi tiết đồ vật.')));
-    }, [id, loadItem, clearError]),
+        .catch((err) => setActionError(sanitizeDetailError(err, t('Không thể tải chi tiết đồ vật.'))));
+    }, [t, id, loadItem, clearError]),
   );
 
   useEffect(() => {
@@ -108,18 +110,18 @@ export default function InventoryDetailScreen() {
     setActionError('');
     if (!item.canDelete || item.trangThai !== 'KHA_DUNG' || item.linkedListingCount > 0) {
       setActionError(
-        'Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể xóa.',
+        t('Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể xóa.'),
       );
       return;
     }
 
     Alert.alert(
-      'Xác nhận xóa',
-      `Bạn có chắc chắn muốn xóa "${item.ten}" khỏi kho cá nhân?`,
+      t('Xác nhận xóa'),
+      t('Bạn có chắc chắn muốn xóa "{0}" khỏi kho cá nhân?', item.ten),
       [
-        { text: 'Hủy', style: 'cancel' },
+        { text: t('Hủy'), style: 'cancel' },
         {
-          text: 'Xóa',
+          text: t('Xóa'),
           style: 'destructive',
           onPress: performDelete,
         },
@@ -135,7 +137,7 @@ export default function InventoryDetailScreen() {
       await deleteItem(item.id, item.version);
       navigation.goBack();
     } catch (err: unknown) {
-      setActionError(sanitizeDetailError(err, 'Không thể xóa đồ vật.'));
+      setActionError(sanitizeDetailError(err, t('Không thể xóa đồ vật.')));
     } finally {
       setBusy(false);
     }
@@ -145,7 +147,7 @@ export default function InventoryDetailScreen() {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color={semantic.color.accent} />
-        <Text style={styles.loadingText}>Đang tải chi tiết đồ vật…</Text>
+        <Text style={styles.loadingText}>{t('Đang tải chi tiết đồ vật…')}</Text>
       </View>
     );
   }
@@ -155,12 +157,12 @@ export default function InventoryDetailScreen() {
       <View style={styles.centerContainer}>
         <InlineBanner
           tone="danger"
-          message={actionError || error || 'Không tìm thấy thông tin đồ vật.'}
+          message={actionError || error || t('Không tìm thấy thông tin đồ vật.')}
         />
         <View style={styles.notFoundAction}>
           <Action
             variant="secondary"
-            title="Quay lại danh sách"
+            title={t('Quay lại danh sách')}
             onPress={() => navigation.goBack()}
           />
         </View>
@@ -210,7 +212,7 @@ export default function InventoryDetailScreen() {
                     authToken={token}
                     style={{ width: carouselWidth, height: carouselHeight }}
                     resizeMode="cover"
-                    accessibilityLabel={`${item.ten} - ảnh ${index + 1}`}
+                    accessibilityLabel={t('{0} - ảnh {1}', item.ten, index + 1)}
                   />
                 ))}
               </ScrollView>
@@ -223,7 +225,7 @@ export default function InventoryDetailScreen() {
           ) : (
             <View style={styles.noImageBanner}>
               <Icon name="image" size={32} color={semantic.color.textSecondary} />
-              <Text style={styles.noImageText}>Đồ vật này chưa có ảnh đính kèm.</Text>
+              <Text style={styles.noImageText}>{t('Đồ vật này chưa có ảnh đính kèm.')}</Text>
             </View>
           )}
         </View>
@@ -250,7 +252,7 @@ export default function InventoryDetailScreen() {
 
         {/* Flush Condition Section */}
         <View style={styles.section}>
-          <SectionHeading title="Mô tả tình trạng" />
+          <SectionHeading title={t('Mô tả tình trạng')} />
           <Text style={styles.description}>{item.tinhTrang}</Text>
         </View>
 
@@ -259,11 +261,11 @@ export default function InventoryDetailScreen() {
         {/* Flush Linked Listings Section */}
         <View style={styles.section}>
           <SectionHeading
-            title="Tin đăng liên kết"
+            title={t('Tin đăng liên kết')}
             subtitle={
               item.linkedListingCount > 0
-                ? `Đồ vật đang được liên kết trong ${item.linkedListingCount} tin đăng.`
-                : 'Đồ vật chưa gắn vào tin đăng nào.'
+                ? t('Đồ vật đang được liên kết trong {0} tin đăng.', item.linkedListingCount)
+                : t('Đồ vật chưa gắn vào tin đăng nào.')
             }
           />
 
@@ -272,7 +274,7 @@ export default function InventoryDetailScreen() {
               {linkedListings.map((listing, idx) => {
                 const rawStatus = listing.trangThai || listing.status || 'CONG_KHAI';
                 const statusLabel = mapListingStatusLabel(rawStatus);
-                const listingTitle = listing.tieuDe || listing.title || 'Tin đăng liên kết';
+                const listingTitle = listing.tieuDe || listing.title || t('Tin đăng liên kết');
                 const hasListingId = Boolean(listing.id && listing.id.trim());
 
                 return (
@@ -282,7 +284,7 @@ export default function InventoryDetailScreen() {
                       testID={hasListingId ? `linked-listing-${listing.id}` : undefined}
                       disabled={!hasListingId}
                       accessibilityRole={hasListingId ? 'button' : undefined}
-                      accessibilityLabel={`Xem tin đăng ${listingTitle}`}
+                      accessibilityLabel={t('Xem tin đăng {0}', listingTitle)}
                       onPress={() => {
                         if (hasListingId) {
                           navigation.navigate('Listing', { id: listing.id });
@@ -300,7 +302,7 @@ export default function InventoryDetailScreen() {
                         <Text style={styles.linkedTitle} numberOfLines={2}>
                           {listingTitle}
                         </Text>
-                        <Text style={styles.linkedStatus}>Trạng thái: {statusLabel}</Text>
+                        <Text style={styles.linkedStatus}>{t('Trạng thái:')} {statusLabel}</Text>
                       </View>
                       {hasListingId ? (
                         <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
@@ -323,7 +325,7 @@ export default function InventoryDetailScreen() {
       >
         {canCreateListing ? (
           <Action
-            title="Đăng tin từ đồ vật này"
+            title={t('Đăng tin từ đồ vật này')}
             icon="plus"
             testID="detail-create-listing-button"
             disabled={busy}
@@ -335,7 +337,7 @@ export default function InventoryDetailScreen() {
         <View style={styles.stickyFooterRow}>
           <View style={styles.footerBtnSlot}>
             <Action
-              title="Sửa đồ vật"
+              title={t('Sửa đồ vật')}
               variant="secondary"
               icon="edit-2"
               testID="detail-edit-button"
@@ -343,7 +345,7 @@ export default function InventoryDetailScreen() {
               onPress={() => {
                 if (!isEditable) {
                   setActionError(
-                    'Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.',
+                    t('Đồ vật đang gắn với tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.'),
                   );
                   return;
                 }
@@ -353,7 +355,7 @@ export default function InventoryDetailScreen() {
           </View>
           <View style={styles.footerBtnSlot}>
             <Action
-              title="Xóa đồ vật"
+              title={t('Xóa đồ vật')}
               variant="destructive"
               icon="trash-2"
               testID="detail-delete-button"

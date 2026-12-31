@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { create } from 'zustand';
 import { ApiError, RestrictedAccountError } from '../api/client';
 import { useSession } from '../auth/session';
@@ -577,7 +578,7 @@ export const useChat = create<ChatState>((set, get) => {
         return sorted;
       } catch (err: any) {
         if (!options?.signal?.aborted && isGuardActive(guard)) {
-          const message = err?.message || 'Không thể tải danh sách hộp thư.';
+          const message = err?.message || translate('Không thể tải danh sách hộp thư.');
           set({ error: message });
         }
         throw err;
@@ -604,7 +605,7 @@ export const useChat = create<ChatState>((set, get) => {
         }
         set({ conversations: sortConversations([...items.values()]), nextConversationCursor: page.nextCursor });
       } catch (err) {
-        if (isGuardActive(guard)) set({ error: err instanceof Error ? err.message : 'Không thể tải thêm hội thoại.' });
+        if (isGuardActive(guard)) set({ error: err instanceof Error ? err.message : translate('Không thể tải thêm hội thoại.') });
       } finally {
         if (isGuardActive(guard)) set({ loadingMoreConversations: false });
       }
@@ -635,7 +636,7 @@ export const useChat = create<ChatState>((set, get) => {
         await reconcileOffers(get().detailsById[conversationId]);
       } catch (err) {
         if (isGuardActive(guard) && get().detailsById[conversationId]?.olderCursor === cursor) {
-          set({ error: err instanceof Error ? err.message : 'Không thể tải tin nhắn cũ.' });
+          set({ error: err instanceof Error ? err.message : translate('Không thể tải tin nhắn cũ.') });
         }
       } finally {
         if (isGuardActive(guard)) {
@@ -668,7 +669,7 @@ export const useChat = create<ChatState>((set, get) => {
         return reconcileOffers(applied);
       } catch (err: any) {
         if (isGuardActive(guard)) {
-          const message = err?.message || 'Không thể mở cuộc hội thoại.';
+          const message = err?.message || translate('Không thể mở cuộc hội thoại.');
           set({ error: message });
         }
         throw err;
@@ -705,7 +706,7 @@ export const useChat = create<ChatState>((set, get) => {
         return reconcileOffers(applied);
       } catch (err: any) {
         if (!options?.signal?.aborted && isGuardActive(guard)) {
-          const message = err?.message || 'Không thể tải nội dung cuộc hội thoại.';
+          const message = err?.message || translate('Không thể tải nội dung cuộc hội thoại.');
           set({ error: message });
         }
         throw err;
@@ -723,12 +724,12 @@ export const useChat = create<ChatState>((set, get) => {
     ) => {
       const trimmed = content.trim();
       if (!trimmed) {
-        const message = 'Nội dung tin nhắn không được để trống.';
+        const message = translate('Nội dung tin nhắn không được để trống.');
         set({ error: message });
         throw new Error(message);
       }
       if (trimmed.length > 2000) {
-        const message = 'Nội dung tin nhắn không được vượt quá 2000 ký tự.';
+        const message = translate('Nội dung tin nhắn không được vượt quá 2000 ký tự.');
         set({ error: message });
         throw new Error(message);
       }
@@ -837,7 +838,7 @@ export const useChat = create<ChatState>((set, get) => {
         return sent;
       } catch (err: any) {
         if (isGuardActive(guard)) {
-          const message = err?.message || 'Gửi tin nhắn thất bại.';
+          const message = err?.message || translate('Gửi tin nhắn thất bại.');
           const isNonRetryable =
             err?.status === 403 || err?.status === 409 || err?.status === 400;
           const retryable = !isNonRetryable;
@@ -872,10 +873,10 @@ export const useChat = create<ChatState>((set, get) => {
       const pendingList = get().pendingMessagesByConversation[conversationId] || [];
       const target = pendingList.find((m) => m.clientMessageId === clientMessageId);
       if (!target) {
-        throw new Error('Không tìm thấy tin nhắn cần gửi lại.');
+        throw new Error(translate('Không tìm thấy tin nhắn cần gửi lại.'));
       }
       if (target.retryable === false) {
-        throw new Error(target.error || 'Tin nhắn này không thể thử gửi lại.');
+        throw new Error(target.error || translate('Tin nhắn này không thể thử gửi lại.'));
       }
       return get().sendMessage(conversationId, target.content, target.clientMessageId);
     },
@@ -932,7 +933,7 @@ export const useChat = create<ChatState>((set, get) => {
           if (isNonRetryableBusinessError(err)) {
             draftClientIds.delete(draftKey);
           }
-          const message = err?.message || 'Không thể gửi đề nghị giá.';
+          const message = err?.message || translate('Không thể gửi đề nghị giá.');
           if (err?.status === 403 && err?.code === 'COUNTERPARTY_RESTRICTED') {
             applyCounterpartyRestrictedLock(conversationId);
           }
@@ -990,7 +991,7 @@ export const useChat = create<ChatState>((set, get) => {
           if (isNonRetryableBusinessError(err)) {
             draftClientIds.delete(draftKey);
           }
-          const message = err?.message || 'Không thể phản hồi đề nghị giá.';
+          const message = err?.message || translate('Không thể phản hồi đề nghị giá.');
           if (err?.status === 403 && err?.code === 'COUNTERPARTY_RESTRICTED') {
             applyCounterpartyRestrictedLock(conversationId);
           }

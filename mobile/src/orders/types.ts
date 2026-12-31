@@ -1,3 +1,4 @@
+import { formatVndAmount, translate } from '../i18n';
 import type { InventoryItemStatus } from '../inventory/types';
 import type { CollapsibleAlertTone, StatusTone, StatusVariant } from '../components/ui';
 import type { OrderReviewSummary, ReviewStatus } from '../reviews/types';
@@ -184,46 +185,46 @@ export const ORDER_STATUS_META: Record<
   { label: string; tone: StatusTone; tier: StatusVariant; shortDesc: string }
 > = {
   YEU_CAU: {
-    label: 'Chờ người bán duyệt',
+    get label() { return translate('Chờ người bán duyệt'); },
     tone: 'warning',
     tier: 'soft',
-    shortDesc: 'Đã gửi yêu cầu, chưa chính thức khóa giữ đồ.',
+    get shortDesc() { return translate('Đã gửi yêu cầu, chưa chính thức khóa giữ đồ.'); },
   },
   GIU_CHO: {
-    label: 'Đang giữ chỗ',
+    get label() { return translate('Đang giữ chỗ'); },
     tone: 'accent',
     tier: 'urgent',
-    shortDesc: 'Đồ vật đã được giữ cho giao dịch này.',
+    get shortDesc() { return translate('Đồ vật đã được giữ cho giao dịch này.'); },
   },
   DANG_GIAO: {
-    label: 'Đang giao hàng',
+    get label() { return translate('Đang giao hàng'); },
     tone: 'accent',
     tier: 'urgent',
-    shortDesc: 'Người bán đã thông báo bắt đầu giao hàng.',
+    get shortDesc() { return translate('Người bán đã thông báo bắt đầu giao hàng.'); },
   },
   CHO_XAC_NHAN: {
-    label: 'Chờ xác nhận nhận hàng',
+    get label() { return translate('Chờ xác nhận nhận hàng'); },
     tone: 'warning',
     tier: 'urgent',
-    shortDesc: 'Người bán đã báo giao kèm ảnh bàn giao, chờ bạn nhập mã xác nhận.',
+    get shortDesc() { return translate('Người bán đã báo giao kèm ảnh bàn giao, chờ bạn nhập mã xác nhận.'); },
   },
   CHO_XU_LY: {
-    label: 'Chờ kiểm duyệt xử lý',
+    get label() { return translate('Chờ kiểm duyệt xử lý'); },
     tone: 'danger',
     tier: 'urgent',
-    shortDesc: 'Giao dịch đang chờ Kiểm duyệt viên xem xét.',
+    get shortDesc() { return translate('Giao dịch đang chờ Kiểm duyệt viên xem xét.'); },
   },
   HOAN_TAT: {
-    label: 'Đã hoàn tất',
+    get label() { return translate('Đã hoàn tất'); },
     tone: 'success',
     tier: 'dot',
-    shortDesc: 'Giao dịch đã hoàn tất.',
+    get shortDesc() { return translate('Giao dịch đã hoàn tất.'); },
   },
   HUY: {
-    label: 'Đã hủy',
+    get label() { return translate('Đã hủy'); },
     tone: 'neutral',
     tier: 'dot',
-    shortDesc: 'Giao dịch đã kết thúc ở trạng thái hủy.',
+    get shortDesc() { return translate('Giao dịch đã kết thúc ở trạng thái hủy.'); },
   },
 };
 
@@ -231,10 +232,10 @@ export const PROPOSAL_STATUS_META: Record<
   ScheduleProposalStatus,
   { label: string; tone: StatusTone }
 > = {
-  CHO_XAC_NHAN: { label: 'Chờ xác nhận', tone: 'warning' },
-  DA_XAC_NHAN: { label: 'Đã thống nhất', tone: 'success' },
-  TU_CHOI: { label: 'Chưa đồng ý', tone: 'danger' },
-  DA_THAY_THE: { label: 'Đã thay thế', tone: 'neutral' },
+  CHO_XAC_NHAN: { get label() { return translate('Chờ xác nhận'); }, tone: 'warning' },
+  DA_XAC_NHAN: { get label() { return translate('Đã thống nhất'); }, tone: 'success' },
+  TU_CHOI: { get label() { return translate('Chưa đồng ý'); }, tone: 'danger' },
+  DA_THAY_THE: { get label() { return translate('Đã thay thế'); }, tone: 'neutral' },
 };
 
 export const QUICK_MEETING_LOCATIONS = [
@@ -279,7 +280,7 @@ export function getOrderStepperState(order: OrderDetail): OrderStepperState {
         currentStep: 0,
         cancelled: false,
         tone: 'accent',
-        statusNote: 'Yêu cầu đang chờ người bán chấp nhận để chính thức giữ đồ.',
+        statusNote: translate('Yêu cầu đang chờ người bán chấp nhận để chính thức giữ đồ.'),
       };
     case 'GIU_CHO':
       return {
@@ -287,36 +288,36 @@ export function getOrderStepperState(order: OrderDetail): OrderStepperState {
         cancelled: false,
         tone: 'accent',
         statusNote: order.scheduleConfirmed
-          ? 'Đã thống nhất lịch hẹn · Sẵn sàng bắt đầu giao hàng.'
-          : 'Đồ vật đã được giữ · Hai bên thống nhất thời gian và địa điểm giao nhận.',
+          ? translate('Đã thống nhất lịch hẹn · Sẵn sàng bắt đầu giao hàng.')
+          : translate('Đồ vật đã được giữ · Hai bên thống nhất thời gian và địa điểm giao nhận.'),
       };
     case 'DANG_GIAO':
       return {
         currentStep: 2,
         cancelled: false,
         tone: 'accent',
-        statusNote: 'Người bán đã thông báo bắt đầu giao hàng theo lịch hẹn.',
+        statusNote: translate('Người bán đã thông báo bắt đầu giao hàng theo lịch hẹn.'),
       };
     case 'CHO_XAC_NHAN':
       return {
         currentStep: 2,
         cancelled: false,
         tone: 'accent',
-        statusNote: 'Đã báo đã giao · Chờ người mua nhập mã xác nhận nhận hàng.',
+        statusNote: translate('Đã báo đã giao · Chờ người mua nhập mã xác nhận nhận hàng.'),
       };
     case 'CHO_XU_LY':
       return {
         currentStep: 2,
         cancelled: false,
         tone: 'accent',
-        statusNote: 'Giao dịch đang chờ Kiểm duyệt viên xử lý.',
+        statusNote: translate('Giao dịch đang chờ Kiểm duyệt viên xử lý.'),
       };
     case 'HOAN_TAT':
       return {
         currentStep: 4,
         cancelled: false,
         tone: 'success',
-        statusNote: 'Giao dịch đã hoàn tất.',
+        statusNote: translate('Giao dịch đã hoàn tất.'),
       };
     case 'HUY':
       return {
@@ -324,8 +325,8 @@ export function getOrderStepperState(order: OrderDetail): OrderStepperState {
         cancelled: true,
         tone: 'accent',
         statusNote: order.reservedAt
-          ? 'Giữ chỗ đã hủy · Khả dụng đồ vật đã được cập nhật.'
-          : 'Yêu cầu giữ chỗ đã kết thúc ở trạng thái hủy.',
+          ? translate('Giữ chỗ đã hủy · Khả dụng đồ vật đã được cập nhật.')
+          : translate('Yêu cầu giữ chỗ đã kết thúc ở trạng thái hủy.'),
       };
   }
 }
@@ -382,7 +383,7 @@ export function buildPresetMeetingTime(daysAhead: number, hour: number): string 
 }
 
 export function formatOrderDateTime(iso?: string | null): string {
-  if (!iso) return 'Chưa có';
+  if (!iso) return translate('Chưa có');
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -403,8 +404,7 @@ export function formatExactVnd(priceVnd: number | null | undefined): string {
     typeof priceVnd === 'number' && Number.isFinite(priceVnd)
       ? Math.max(0, Math.round(priceVnd))
       : 0;
-  const grouped = String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${grouped}đ`;
+  return formatVndAmount(value);
 }
 
 /**

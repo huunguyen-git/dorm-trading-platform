@@ -1,3 +1,4 @@
+import { systemText, translate, useTranslation } from '../i18n';
 import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   KeyboardAvoidingView,
@@ -30,6 +31,8 @@ import {
 import { profileApi } from '../profile/api';
 import { useDiscovery } from '../listings/discoveryStore';
 import { CAMPUS_ZONE_OPTIONS, getZoneLabel, usePreferences } from '../preferences/store';
+import { setLanguage } from '../i18n/language';
+import { languageNames, languages, useLanguage } from '../i18n/state';
 import { triggerLightHaptic } from '../utils/haptics';
 import { maskEmail } from '../utils/privacyMask';
 import { primitive, semantic } from '../theme';
@@ -48,12 +51,13 @@ function sanitizeSettingsError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const trimmed = raw.trim();
   if (!trimmed || trimmed.startsWith('API ')) {
-    return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    return translate('Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   return trimmed;
 }
 
 export default function SettingsScreen() {
+  const t = useTranslation();
   const nav = useNavigation<Nav>();
   const insets = useContext(SafeAreaInsetsContext);
   const user = useSession((state) => state.user);
@@ -69,6 +73,8 @@ export default function SettingsScreen() {
 
   const newEmailRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const [changeEmailOpen, setChangeEmailOpen] = useState(false);
+  const language = useLanguage();
+  const [languageSheetOpen, setLanguageSheetOpen] = useState(false);
   const [zoneSheetOpen, setZoneSheetOpen] = useState(false);
   const catalogZones = useDiscovery((state) => state.locations);
   const loadReferences = useDiscovery((state) => state.loadReferences);
@@ -161,10 +167,10 @@ export default function SettingsScreen() {
   function requestEmailOtp() {
     return runEmailAction(async () => {
       if (!currentPassword) {
-        throw new Error('Nhập mật khẩu hiện tại.');
+        throw new Error(t('Nhập mật khẩu hiện tại.'));
       }
       if (!emailPattern.test(wantedEmail)) {
-        throw new Error('Nhập email hợp lệ.');
+        throw new Error(t('Nhập email hợp lệ.'));
       }
       const started = await profileApi.changeEmail(currentPassword, wantedEmail);
       setChallenge({
@@ -174,15 +180,15 @@ export default function SettingsScreen() {
       });
       setNow(Date.now());
       setCode('');
-      setEmailSheetMessage(started.message);
+      setEmailSheetMessage(systemText(started.message));
     });
   }
 
   function verifyEmailOtp() {
     return runEmailAction(async () => {
       if (!challenge) return;
-      if (!/^[0-9]{6}$/.test(code)) throw new Error('Nhập đủ mã xác minh.');
-      if (!remaining) throw new Error('Mã đã hết hạn. Hãy gửi lại mã.');
+      if (!/^[0-9]{6}$/.test(code)) throw new Error(t('Nhập đủ mã xác minh.'));
+      if (!remaining) throw new Error(t('Mã đã hết hạn. Hãy gửi lại mã.'));
       await profileApi.verifyEmail(challenge.challengeId, code);
       useSession.setState({ user: user ? { ...user, email: wantedEmail, emailVerified: true } : user });
       setChallenge(null);
@@ -192,7 +198,7 @@ export default function SettingsScreen() {
       setEmailSheetError('');
       setEmailSheetMessage('');
       setChangeEmailOpen(false);
-      setMessage('Đã đổi email. Lần đăng nhập sau dùng email mới.');
+      setMessage(t('Đã đổi email. Lần đăng nhập sau dùng email mới.'));
     }, true);
   }
 
@@ -208,12 +214,12 @@ export default function SettingsScreen() {
   const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[8]);
   const displayedEmail = user?.email
     ? (maskSensitiveInfo ? maskEmail(user.email) : user.email)
-    : 'Chưa cập nhật';
+    : t('Chưa cập nhật');
   const zones = catalogZones.length > 0
-    ? [{ code: null, label: 'Toàn ĐHQG-HCM' }, ...catalogZones.map((zone) => ({ code: zone.code, label: zone.name }))]
+    ? [{ code: null, label: t('Toàn ĐHQG-HCM') }, ...catalogZones.map((zone) => ({ code: zone.code, label: systemText(zone.name) }))]
     : CAMPUS_ZONE_OPTIONS;
   const currentZoneLabel = zones.find((zone) => zone.code === defaultLocationCode)?.label
-    ?? (defaultLocationCode && catalogZones.length > 0 ? 'Khu vực đã lưu' : getZoneLabel(defaultLocationCode));
+    ?? (defaultLocationCode && catalogZones.length > 0 ? t('Khu vực đã lưu') : getZoneLabel(defaultLocationCode));
 
   const zoneOptions: ActionSheetOption[] = zones.map((zone) => {
     const selected = zone.code === defaultLocationCode;
@@ -238,14 +244,14 @@ export default function SettingsScreen() {
           onPress={handleBack}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Quay lại"
+          accessibilityLabel={t('Quay lại')}
           style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
         >
           <Icon name="chevron-left" size={22} color={semantic.color.textPrimary} />
         </Pressable>
 
         <Text accessibilityRole="header" style={styles.topTitle} numberOfLines={1}>
-          Cài đặt tài khoản
+          {t('Cài đặt tài khoản')}
         </Text>
 
         <View style={styles.topBarSpacer} />
@@ -272,7 +278,7 @@ export default function SettingsScreen() {
             />
             <View style={styles.identityMeta}>
               <Text style={styles.identityName} numberOfLines={1}>
-                {user?.name || 'Thành viên'}
+                {user?.name || t('Thành viên')}
               </Text>
               <Text testID="settings-header-email" style={styles.identityEmail} numberOfLines={1}>
                 {displayedEmail}
@@ -281,7 +287,7 @@ export default function SettingsScreen() {
             <StatusIndicator
               variant="soft"
               tone={readOnly ? 'danger' : user?.emailVerified ? 'success' : 'warning'}
-              label={readOnly ? 'Bị khóa' : user?.emailVerified ? 'Đã xác minh' : 'Chưa xác minh'}
+              label={readOnly ? t('Bị khóa') : user?.emailVerified ? t('Đã xác minh') : t('Chưa xác minh')}
             />
           </View>
 
@@ -289,7 +295,7 @@ export default function SettingsScreen() {
             <View style={styles.bannerWrap}>
               <RestrictedAccountNotice />
               <Notice
-                message="Tài khoản đang bị khóa nên không thể đổi email hay mật khẩu."
+                message={t('Tài khoản đang bị khóa nên không thể đổi email hay mật khẩu.')}
                 error
               />
             </View>
@@ -307,12 +313,12 @@ export default function SettingsScreen() {
 
           {/* Group 1: Tài khoản & Bảo mật */}
           <View style={styles.groupBlock}>
-            <Text style={styles.groupHeading}>Tài khoản & Bảo mật</Text>
+            <Text style={styles.groupHeading}>{t('Tài khoản & Bảo mật')}</Text>
             <View style={styles.groupedRows}>
               <Pressable
                 testID="settings-profile-row"
                 accessibilityRole="button"
-                accessibilityLabel="Hồ sơ cá nhân"
+                accessibilityLabel={t('Hồ sơ cá nhân')}
                 onPress={() => nav.navigate('Profile')}
                 style={({ pressed }) => [
                   styles.settingRow,
@@ -322,7 +328,7 @@ export default function SettingsScreen() {
                 <View style={styles.rowIcon}>
                   <Icon name="user" size={18} color={semantic.color.accent} />
                 </View>
-                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Hồ sơ cá nhân</Text>
+                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>{t('Hồ sơ cá nhân')}</Text>
                 <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
               </Pressable>
 
@@ -331,7 +337,7 @@ export default function SettingsScreen() {
               <Pressable
                 testID="settings-change-email-row"
                 accessibilityRole="button"
-                accessibilityLabel="Đổi email đăng nhập"
+                accessibilityLabel={t('Đổi email đăng nhập')}
                 accessibilityState={{ disabled: busy || readOnly }}
                 disabled={busy || readOnly}
                 onPress={openChangeEmail}
@@ -345,7 +351,7 @@ export default function SettingsScreen() {
                   <Icon name="mail" size={18} color={semantic.color.accent} />
                 </View>
                 <View style={styles.rowBody}>
-                  <Text style={styles.rowTitle}>Email đăng nhập</Text>
+                  <Text style={styles.rowTitle}>{t('Email đăng nhập')}</Text>
                 </View>
                 <Text style={styles.rowTrailingValue} numberOfLines={1}>
                   {displayedEmail}
@@ -357,7 +363,7 @@ export default function SettingsScreen() {
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Đổi mật khẩu"
+                accessibilityLabel={t('Đổi mật khẩu')}
                 accessibilityState={{ disabled: busy || readOnly }}
                 disabled={busy || readOnly}
                 onPress={() => nav.navigate('AuthFlow', { mode: 'change' })}
@@ -370,7 +376,7 @@ export default function SettingsScreen() {
                 <View style={styles.rowIcon}>
                   <Icon name="lock" size={18} color={semantic.color.accent} />
                 </View>
-                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Đổi mật khẩu</Text>
+                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>{t('Đổi mật khẩu')}</Text>
                 <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
               </Pressable>
             </View>
@@ -378,15 +384,33 @@ export default function SettingsScreen() {
 
           {/* Group 2: Tùy chọn ứng dụng */}
           <View style={styles.groupBlock}>
-            <Text style={styles.groupHeading}>Tùy chọn ứng dụng</Text>
+            <Text style={styles.groupHeading}>{t('Tùy chọn ứng dụng')}</Text>
             <View style={styles.groupedRows}>
+              <Pressable
+                testID="settings-language-row"
+                accessibilityRole="button"
+                accessibilityLabel={t('Ngôn ngữ')}
+                accessibilityValue={{ text: languageNames[language] }}
+                onPress={() => setLanguageSheetOpen(true)}
+                style={({ pressed }) => [styles.settingRow, pressed && styles.rowPressed]}
+              >
+                <View style={styles.rowIcon}>
+                  <Icon name="globe" size={18} color={semantic.color.accent} />
+                </View>
+                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>{t('Ngôn ngữ')}</Text>
+                <Text style={styles.rowTrailingValue}>{languageNames[language]}</Text>
+                <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
+              </Pressable>
+
+              <HairlineDivider insetLeft={54} />
+
               <View style={styles.switchRowContainer}>
                 <View style={styles.rowIcon}>
                   <Icon name="eye-off" size={18} color={semantic.color.accent} />
                 </View>
                 <SwitchRow
                   testID="settings-mask-pii-switch"
-                  label="Ẩn thông tin nhạy cảm"
+                  label={t('Ẩn thông tin nhạy cảm')}
                   value={maskSensitiveInfo}
                   onValueChange={(next) => {
                     setMaskSensitiveInfo(next);
@@ -404,7 +428,7 @@ export default function SettingsScreen() {
                 </View>
                 <SwitchRow
                   testID="settings-haptics-switch"
-                  label="Phản hồi rung"
+                  label={t('Phản hồi rung')}
                   value={hapticsEnabled}
                   onValueChange={(next) => {
                     setHapticsEnabled(next);
@@ -419,7 +443,7 @@ export default function SettingsScreen() {
               <Pressable
                 testID="settings-location-row"
                 accessibilityRole="button"
-                accessibilityLabel="Khu vực mặc định"
+                accessibilityLabel={t('Khu vực mặc định')}
                 onPress={() => setZoneSheetOpen(true)}
                 style={({ pressed }) => [
                   styles.settingRow,
@@ -430,7 +454,7 @@ export default function SettingsScreen() {
                   <Icon name="map-pin" size={18} color={semantic.color.accent} />
                 </View>
                 <View style={styles.rowBody}>
-                  <Text style={styles.rowTitle}>Khu vực mặc định</Text>
+                  <Text style={styles.rowTitle}>{t('Khu vực mặc định')}</Text>
                 </View>
                 <Text
                   testID="settings-location-value"
@@ -446,12 +470,12 @@ export default function SettingsScreen() {
 
           {/* Group 3: Hỗ trợ & Tài khoản */}
           <View style={styles.groupBlock}>
-            <Text style={styles.groupHeading}>Hỗ trợ & Tài khoản</Text>
+            <Text style={styles.groupHeading}>{t('Hỗ trợ & Tài khoản')}</Text>
             <View style={styles.groupedRows}>
               <Pressable
                 testID="settings-help-center"
                 accessibilityRole="button"
-                accessibilityLabel="Trung tâm trợ giúp"
+                accessibilityLabel={t('Trung tâm trợ giúp')}
                 onPress={() => nav.navigate('HelpCenter')}
                 style={({ pressed }) => [
                   styles.settingRow,
@@ -461,7 +485,7 @@ export default function SettingsScreen() {
                 <View style={styles.rowIcon}>
                   <Icon name="help-circle" size={18} color={semantic.color.accent} />
                 </View>
-                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Trung tâm trợ giúp</Text>
+                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>{t('Trung tâm trợ giúp')}</Text>
                 <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
               </Pressable>
 
@@ -470,7 +494,7 @@ export default function SettingsScreen() {
               <Pressable
                 testID="settings-customer-care"
                 accessibilityRole="button"
-                accessibilityLabel="Hỗ trợ sinh viên"
+                accessibilityLabel={t('Hỗ trợ sinh viên')}
                 onPress={() => nav.navigate('HelpCenter', { initialTab: 'support' })}
                 style={({ pressed }) => [
                   styles.settingRow,
@@ -480,7 +504,7 @@ export default function SettingsScreen() {
                 <View style={styles.rowIcon}>
                   <Icon name="headphones" size={18} color={semantic.color.accent} />
                 </View>
-                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Hỗ trợ sinh viên</Text>
+                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>{t('Hỗ trợ sinh viên')}</Text>
                 <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
               </Pressable>
 
@@ -489,7 +513,7 @@ export default function SettingsScreen() {
               <Pressable
                 testID="settings-safety-row"
                 accessibilityRole="button"
-                accessibilityLabel="Quy tắc giao dịch an toàn"
+                accessibilityLabel={t('Quy tắc giao dịch an toàn')}
                 onPress={() => setSafetySheetOpen(true)}
                 style={({ pressed }) => [
                   styles.settingRow,
@@ -499,7 +523,7 @@ export default function SettingsScreen() {
                 <View style={[styles.rowIcon, styles.rowIconSuccess]}>
                   <Icon name="shield" size={18} color={semantic.color.success} />
                 </View>
-                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>Quy tắc giao dịch an toàn</Text>
+                <Text style={[styles.rowTitle, styles.rowTitleFlex]}>{t('Quy tắc giao dịch an toàn')}</Text>
                 <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
               </Pressable>
 
@@ -510,7 +534,7 @@ export default function SettingsScreen() {
                   <Pressable
                     testID="settings-delete"
                     accessibilityRole="button"
-                    accessibilityLabel="Yêu cầu xóa tài khoản"
+                    accessibilityLabel={t('Yêu cầu xóa tài khoản')}
                     accessibilityState={{ disabled: busy }}
                     disabled={busy}
                     onPress={() => {
@@ -528,7 +552,7 @@ export default function SettingsScreen() {
                       <Icon name="trash-2" size={18} color={semantic.color.danger} />
                     </View>
                     <Text style={[styles.rowTitle, styles.rowTitleFlex, styles.rowTitleDanger]}>
-                      Yêu cầu xóa tài khoản
+                      {t('Yêu cầu xóa tài khoản')}
                     </Text>
                     <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
                   </Pressable>
@@ -541,7 +565,7 @@ export default function SettingsScreen() {
           <View style={styles.groupedRows}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Đăng xuất thiết bị này"
+              accessibilityLabel={t('Đăng xuất thiết bị này')}
               accessibilityState={{ disabled: busy }}
               disabled={busy}
               onPress={() =>
@@ -562,12 +586,32 @@ export default function SettingsScreen() {
             >
               <Icon name="log-out" size={18} color={semantic.color.danger} />
               <Text numberOfLines={1} style={[styles.rowTitle, styles.rowTitleDanger, styles.logoutTitle]}>
-                Đăng xuất thiết bị này
+                {t('Đăng xuất thiết bị này')}
               </Text>
             </Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {languageSheetOpen && (
+        <ActionSheet
+          visible
+          testID="settings-language-sheet"
+          title={t('Ngôn ngữ')}
+          onClose={() => setLanguageSheetOpen(false)}
+          options={languages.map((code) => ({
+            key: code,
+            testID: `settings-language-option-${code}`,
+            label: languageNames[code],
+            selected: code === language,
+            icon: code === language ? 'check-circle' : 'circle',
+            onPress: () => {
+              void setLanguage(code);
+              triggerLightHaptic();
+            },
+          }))}
+        />
+      )}
 
       {/* Default Campus Zone Picker */}
       {zoneSheetOpen ? (
@@ -575,7 +619,7 @@ export default function SettingsScreen() {
           testID="settings-location-sheet"
           visible={zoneSheetOpen}
           onClose={() => setZoneSheetOpen(false)}
-          title="Khu vực mặc định"
+          title={t('Khu vực mặc định')}
           options={zoneOptions}
         />
       ) : null}
@@ -585,7 +629,7 @@ export default function SettingsScreen() {
         <BottomSheet
           visible={safetySheetOpen}
           onClose={() => setSafetySheetOpen(false)}
-          title="Quy tắc giao dịch an toàn"
+          title={t('Quy tắc giao dịch an toàn')}
           testID="settings-safety-sheet"
         >
           <View style={styles.sheetContent}>
@@ -593,12 +637,12 @@ export default function SettingsScreen() {
               {SAFETY_RULES.map((rule) => (
                 <View key={rule} style={styles.ruleRow}>
                   <Icon name="check-circle" size={16} color={semantic.color.success} />
-                  <Text style={styles.ruleText}>{rule}</Text>
+                  <Text style={styles.ruleText}>{systemText(rule)}</Text>
                 </View>
               ))}
             </View>
             <Action
-              title="Đã hiểu"
+              title={t('Đã hiểu')}
               onPress={() => setSafetySheetOpen(false)}
             />
           </View>
@@ -610,22 +654,22 @@ export default function SettingsScreen() {
         <BottomSheet
           visible={changeEmailOpen}
           onClose={closeChangeEmail}
-          title="Đổi email đăng nhập"
+          title={t('Đổi email đăng nhập')}
           subtitle={
             challenge
-              ? `Nhập mã 6 chữ số đã gửi tới ${wantedEmail}.`
+              ? t('Nhập mã 6 chữ số đã gửi tới {0}.', wantedEmail)
               : undefined
           }
           testID="settings-change-email-sheet"
         >
           <View style={styles.sheetContent}>
-            <Steps current={challenge ? 1 : 0} labels={['Xác thực', 'Nhập OTP']} />
+            <Steps current={challenge ? 1 : 0} labels={[t('Xác thực'), t('Nhập OTP')]} />
 
             {challenge ? (
               <View style={styles.formStack}>
                 <OtpCodeInput
                   testID="settings-otp"
-                  accessibilityLabel="Mã xác minh"
+                  accessibilityLabel={t('Mã xác minh')}
                   value={code}
                   onChange={(next) => {
                     setCode(next);
@@ -645,13 +689,13 @@ export default function SettingsScreen() {
                     />
                     <Text style={[styles.timerText, !remaining && styles.timerTextExpired]}>
                       {remaining
-                        ? `Hiệu lực ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
-                        : 'Mã đã hết hạn'}
+                        ? t('Hiệu lực {0}:{1}', Math.floor(remaining / 60), String(remaining % 60).padStart(2, '0'))
+                        : t('Mã đã hết hạn')}
                     </Text>
                   </View>
 
                   <Action
-                    title={wait ? `Gửi lại sau ${wait}s` : 'Gửi lại mã'}
+                    title={wait ? t('Gửi lại sau {0}s', wait) : t('Gửi lại mã')}
                     secondary
                     compact
                     disabled={busy || wait > 0}
@@ -667,14 +711,14 @@ export default function SettingsScreen() {
 
                 <View style={styles.buttonStack}>
                   <Action
-                    title="Xác minh"
+                    title={t('Xác minh')}
                     testID="settings-verify"
                     busy={busy}
                     disabled={!remaining}
                     onPress={() => void verifyEmailOtp()}
                   />
                   <Action
-                    title="Hủy"
+                    title={t('Hủy')}
                     secondary
                     disabled={busy}
                     onPress={closeChangeEmail}
@@ -684,7 +728,7 @@ export default function SettingsScreen() {
             ) : (
               <View style={styles.formStack}>
                 <PasswordField
-                  label="Mật khẩu hiện tại"
+                  label={t('Mật khẩu hiện tại')}
                   testID="settings-password"
                   placeholder=""
                   autoComplete="current-password"
@@ -695,7 +739,7 @@ export default function SettingsScreen() {
                   editable={!busy}
                 />
                 <Field
-                  label="Email mới"
+                  label={t('Email mới')}
                   inputRef={newEmailRef}
                   testID="settings-email"
                   placeholder=""
@@ -716,13 +760,13 @@ export default function SettingsScreen() {
                   <Notice message={emailSheetMessage} tone="success" />
                 )}
                 <Action
-                  title="Gửi mã xác minh"
+                  title={t('Gửi mã xác minh')}
                   testID="settings-request"
                   busy={busy}
                   onPress={() => void requestEmailOtp()}
                 />
                 <Action
-                  title="Hủy"
+                  title={t('Hủy')}
                   secondary
                   disabled={busy}
                   onPress={closeChangeEmail}
@@ -743,8 +787,8 @@ export default function SettingsScreen() {
               setDeleteError('');
             }
           }}
-          title="Xóa tài khoản vĩnh viễn?"
-          subtitle="Hành động này không thể hoàn tác sau khi xác nhận."
+          title={t('Xóa tài khoản vĩnh viễn?')}
+          subtitle={t('Hành động này không thể hoàn tác sau khi xác nhận.')}
           testID="settings-delete-sheet"
         >
           <View style={styles.sheetContent}>
@@ -754,13 +798,13 @@ export default function SettingsScreen() {
 
             <View style={styles.consequenceCard}>
               <Text style={styles.consequenceText}>
-                • Toàn bộ tin đăng đang hiển thị của bạn sẽ bị ẩn ngay lập tức.
+                {t('• Toàn bộ tin đăng đang hiển thị của bạn sẽ bị ẩn ngay lập tức.')}
               </Text>
               <Text style={styles.consequenceText}>
-                • Bạn sẽ bị đăng xuất khỏi mọi thiết bị và không thể đăng nhập lại.
+                {t('• Bạn sẽ bị đăng xuất khỏi mọi thiết bị và không thể đăng nhập lại.')}
               </Text>
               <Text style={styles.consequenceText}>
-                • Lịch sử giao dịch và email vẫn được hệ thống lưu giữ để đối soát.
+                {t('• Lịch sử giao dịch và email vẫn được hệ thống lưu giữ để đối soát.')}
               </Text>
             </View>
 
@@ -768,7 +812,7 @@ export default function SettingsScreen() {
 
             <View style={styles.buttonStack}>
               <Action
-                title="Xác nhận xóa vĩnh viễn"
+                title={t('Xác nhận xóa vĩnh viễn')}
                 variant="destructive"
                 icon="trash-2"
                 testID="settings-delete-confirm"
@@ -776,7 +820,7 @@ export default function SettingsScreen() {
                 onPress={() => void runDelete()}
               />
               <Action
-                title="Hủy"
+                title={t('Hủy')}
                 secondary
                 disabled={busy}
                 onPress={() => {

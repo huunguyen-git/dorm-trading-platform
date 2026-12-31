@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #444 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#444
 import { useEffect, useRef } from 'react';
 import {
@@ -31,54 +32,54 @@ interface StepNode {
 function buildSteps(status: TransactionStatus, hasHandoverProof: boolean): StepNode[] {
   if (status === 'HOAN_TAT') {
     return [
-      { key: 'hold', label: 'Giữ chỗ', state: 'done' },
-      { key: 'deliver', label: 'Báo giao', state: 'done' },
-      { key: 'otp', label: 'Xác nhận', state: 'done' },
-      { key: 'done', label: 'Hoàn tất', state: 'done', icon: 'check' },
+      { key: 'hold', label: translate('Giữ chỗ'), state: 'done' },
+      { key: 'deliver', label: translate('Báo giao'), state: 'done' },
+      { key: 'otp', label: translate('Xác nhận'), state: 'done' },
+      { key: 'done', label: translate('Hoàn tất'), state: 'done', icon: 'check' },
     ];
   }
 
   if (status === 'HUY') {
     return [
-      { key: 'hold', label: 'Giữ chỗ', state: 'done' },
-      { key: 'deliver', label: 'Báo giao', state: hasHandoverProof ? 'done' : 'upcoming' },
-      { key: 'otp', label: 'Xác nhận', state: 'upcoming' },
-      { key: 'cancelled', label: 'Đã hủy', state: 'danger', icon: 'x' },
+      { key: 'hold', label: translate('Giữ chỗ'), state: 'done' },
+      { key: 'deliver', label: translate('Báo giao'), state: hasHandoverProof ? 'done' : 'upcoming' },
+      { key: 'otp', label: translate('Xác nhận'), state: 'upcoming' },
+      { key: 'cancelled', label: translate('Đã hủy'), state: 'danger', icon: 'x' },
     ];
   }
 
   if (status === 'CHO_XU_LY') {
     return [
-      { key: 'hold', label: 'Giữ chỗ', state: 'done' },
-      { key: 'deliver', label: 'Báo giao', state: 'done' },
-      { key: 'otp', label: 'Xác nhận', state: 'warning', icon: 'clock' },
-      { key: 'review', label: 'Xem xét', state: 'warning', icon: 'shield' },
+      { key: 'hold', label: translate('Giữ chỗ'), state: 'done' },
+      { key: 'deliver', label: translate('Báo giao'), state: 'done' },
+      { key: 'otp', label: translate('Xác nhận'), state: 'warning', icon: 'clock' },
+      { key: 'review', label: translate('Xem xét'), state: 'warning', icon: 'shield' },
     ];
   }
 
   if (status === 'CHO_XAC_NHAN') {
     return [
-      { key: 'hold', label: 'Giữ chỗ', state: 'done' },
-      { key: 'deliver', label: 'Báo giao', state: 'done' },
-      { key: 'otp', label: 'Xác nhận', state: 'current' },
-      { key: 'done', label: 'Hoàn tất', state: 'upcoming' },
+      { key: 'hold', label: translate('Giữ chỗ'), state: 'done' },
+      { key: 'deliver', label: translate('Báo giao'), state: 'done' },
+      { key: 'otp', label: translate('Xác nhận'), state: 'current' },
+      { key: 'done', label: translate('Hoàn tất'), state: 'upcoming' },
     ];
   }
 
   if (status === 'DANG_GIAO') {
     return [
-      { key: 'hold', label: 'Giữ chỗ', state: 'done' },
-      { key: 'deliver', label: 'Báo giao', state: 'current' },
-      { key: 'otp', label: 'Xác nhận', state: 'upcoming' },
-      { key: 'done', label: 'Hoàn tất', state: 'upcoming' },
+      { key: 'hold', label: translate('Giữ chỗ'), state: 'done' },
+      { key: 'deliver', label: translate('Báo giao'), state: 'current' },
+      { key: 'otp', label: translate('Xác nhận'), state: 'upcoming' },
+      { key: 'done', label: translate('Hoàn tất'), state: 'upcoming' },
     ];
   }
 
   return [
-    { key: 'hold', label: 'Giữ chỗ', state: 'current' },
-    { key: 'deliver', label: 'Báo giao', state: 'upcoming' },
-    { key: 'otp', label: 'Xác nhận', state: 'upcoming' },
-    { key: 'done', label: 'Hoàn tất', state: 'upcoming' },
+    { key: 'hold', label: translate('Giữ chỗ'), state: 'current' },
+    { key: 'deliver', label: translate('Báo giao'), state: 'upcoming' },
+    { key: 'otp', label: translate('Xác nhận'), state: 'upcoming' },
+    { key: 'done', label: translate('Hoàn tất'), state: 'upcoming' },
   ];
 }
 
@@ -106,6 +107,7 @@ export function TransactionStepper({
   testID = 'tx-stepper',
   style,
 }: TransactionStepperProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
   const steps = buildSteps(status, hasHandoverProof);
   const hasCurrent = steps.some((step) => step.state === 'current' || step.state === 'warning');
@@ -182,7 +184,7 @@ export function TransactionStepper({
     <View
       testID={testID}
       accessibilityRole="summary"
-      accessibilityLabel={`Tiến trình giao dịch: ${activeStep.label}`}
+      accessibilityLabel={t('Tiến trình giao dịch: {0}', activeStep.label)}
       style={[styles.container, style]}
     >
       <View style={styles.railWrap}>

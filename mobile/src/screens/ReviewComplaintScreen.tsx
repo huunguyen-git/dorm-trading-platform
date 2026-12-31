@@ -1,3 +1,4 @@
+import { systemText, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -49,6 +50,7 @@ import {
 import { component, primitive, semantic } from '../theme';
 
 export default function ReviewComplaintScreen() {
+  const t = useTranslation();
   const userId = useSession(selectReviewComplaintUserId);
   const signedIn = useSession((s) => Boolean(s.token && s.user));
   const navigation = useNavigation<Nav>();
@@ -60,11 +62,11 @@ export default function ReviewComplaintScreen() {
         <RestrictedAccountNotice />
         <EmptyState
           icon="lock"
-          title={signedIn ? 'Không thể mở khiếu nại' : 'Cần đăng nhập'}
+          title={signedIn ? t('Không thể mở khiếu nại') : t('Cần đăng nhập')}
           subtitle={signedIn
-            ? 'Chỉ thành viên đã xác minh mới được khiếu nại đánh giá đủ điều kiện.'
-            : 'Đăng nhập để gửi khiếu nại đánh giá.'}
-          primaryActionLabel={signedIn ? 'Về danh sách đánh giá' : 'Đăng nhập'}
+            ? t('Chỉ thành viên đã xác minh mới được khiếu nại đánh giá đủ điều kiện.')
+            : t('Đăng nhập để gửi khiếu nại đánh giá.')}
+          primaryActionLabel={signedIn ? t('Về danh sách đánh giá') : t('Đăng nhập')}
           onPrimaryAction={() => signedIn
             ? navigation.navigate('MyReviews')
             : navigation.navigate('Login')}
@@ -83,6 +85,7 @@ function ComplaintForm({
   userId: string;
   params: RootStack['ReviewComplaint'];
 }) {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const { reviewId, reviewVersion, listingTitle, buyerName, stars, comment, daysRemaining } = params;
   const insets = useContext(SafeAreaInsetsContext);
@@ -129,7 +132,7 @@ function ComplaintForm({
       const items = await fetchComplaintReasons();
       setReasons(items);
     } catch (err) {
-      setReasonsError(extractReviewApiError(err, 'Không thể tải danh sách lý do khiếu nại.').message);
+      setReasonsError(extractReviewApiError(err, t('Không thể tải danh sách lý do khiếu nại.')).message);
     } finally {
       setReasonsLoading(false);
     }
@@ -143,9 +146,9 @@ function ComplaintForm({
       }
     } catch (err) {
       setChatConversations([]);
-      setChatError(extractReviewApiError(err, 'Không thể tải nhật ký chat làm bằng chứng.').message);
+      setChatError(extractReviewApiError(err, t('Không thể tải nhật ký chat làm bằng chứng.')).message);
     }
-  }, [userId, reviewId]);
+  }, [t, userId, reviewId]);
 
   useEffect(() => {
     void loadData();
@@ -181,7 +184,7 @@ function ComplaintForm({
       setEvidences((prev) => [...prev, ...uploaded]);
       setContentError('');
     } catch (err) {
-      setEvidenceError(extractReviewApiError(err, 'Không thể tải ảnh làm bằng chứng.').message);
+      setEvidenceError(extractReviewApiError(err, t('Không thể tải ảnh làm bằng chứng.')).message);
     } finally {
       uploadingRef.current = false;
       setUploadingEvidence(false);
@@ -223,7 +226,7 @@ function ComplaintForm({
 
     let invalid = false;
     if (!selectedReason) {
-      setReasonError('Vui lòng chọn lý do khiếu nại.');
+      setReasonError(t('Vui lòng chọn lý do khiếu nại.'));
       invalid = true;
     } else {
       setReasonError('');
@@ -232,10 +235,10 @@ function ComplaintForm({
     const trimmedDesc = description.trim();
     const hasChat = Boolean(attachChatLog && activeConversation && selectedMessageIds.length > 0);
     if (trimmedDesc.length > MAX_COMPLAINT_DESCRIPTION_LENGTH) {
-      setContentError(`Mô tả khiếu nại không được vượt quá ${MAX_COMPLAINT_DESCRIPTION_LENGTH} ký tự.`);
+      setContentError(t('Mô tả khiếu nại không được vượt quá {0} ký tự.', MAX_COMPLAINT_DESCRIPTION_LENGTH));
       invalid = true;
     } else if (!trimmedDesc && evidences.length === 0 && !hasChat) {
-      setContentError('Vui lòng nhập mô tả khiếu nại hoặc đính kèm ít nhất một bằng chứng.');
+      setContentError(t('Vui lòng nhập mô tả khiếu nại hoặc đính kèm ít nhất một bằng chứng.'));
       invalid = true;
     } else {
       setContentError('');
@@ -260,7 +263,7 @@ function ComplaintForm({
     } catch (err) {
       const parsed = extractReviewApiError(
         err,
-        'Gửi khiếu nại thất bại. Dữ liệu bạn nhập vẫn được giữ lại để gửi lại.',
+        t('Gửi khiếu nại thất bại. Dữ liệu bạn nhập vẫn được giữ lại để gửi lại.'),
       );
       setSubmitError(parsed.message);
       setSubmitErrorCode(parsed.code);
@@ -276,35 +279,34 @@ function ComplaintForm({
           <View style={styles.successIcon}>
             <Icon name="check-circle" size={34} color={semantic.color.success} />
           </View>
-          <Text style={styles.successTitle}>Đã gửi khiếu nại đánh giá</Text>
+          <Text style={styles.successTitle}>{t('Đã gửi khiếu nại đánh giá')}</Text>
           <Text style={styles.successSubtitle}>
-            Khiếu nại của bạn đã được ghi nhận ở trạng thái{' '}
+            {t('Khiếu nại của bạn đã được ghi nhận ở trạng thái')}{' '}
             {formatComplaintStatusLabel(submitted.status, submitted.conclusion)}.
           </Text>
 
           <View style={styles.summaryCard}>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Lý do</Text>
+              <Text style={styles.summaryLabel}>{t('Lý do')}</Text>
               <Text style={styles.summaryValue}>{submitted.reasonLabel}</Text>
             </View>
             <HairlineDivider />
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Bằng chứng</Text>
+              <Text style={styles.summaryLabel}>{t('Bằng chứng')}</Text>
               <Text style={styles.summaryValue}>
-                {submitted.imageEvidenceCount} ảnh
-                {submitted.hasChatLog ? ' · Có nhật ký chat' : ''}
+                {submitted.imageEvidenceCount} {t('ảnh')}
+                {submitted.hasChatLog ? t(' · Có nhật ký chat') : ''}
               </Text>
             </View>
             <HairlineDivider />
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Trạng thái</Text>
-              <StatusIndicator variant="soft" tone="warning" label="Chờ xử lý" />
+              <Text style={styles.summaryLabel}>{t('Trạng thái')}</Text>
+              <StatusIndicator variant="soft" tone="warning" label={t('Chờ xử lý')} />
             </View>
           </View>
 
           <Text style={styles.privacyNote}>
-            Đánh giá đã được tạm khóa chỉnh sửa/xóa cho tới khi Kiểm duyệt viên kết luận. Bằng chứng
-            và nhật ký chat chỉ Kiểm duyệt viên và Quản trị viên cấp cao được quyền xem.
+            {t('Đánh giá đã được tạm khóa chỉnh sửa/xóa cho tới khi Kiểm duyệt viên kết luận. Bằng chứng và nhật ký chat chỉ Kiểm duyệt viên và Quản trị viên cấp cao được quyền xem.')}
           </Text>
 
           <Pressable
@@ -312,7 +314,7 @@ function ComplaintForm({
             onPress={handleCancel}
             style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed]}
           >
-            <Text style={styles.primaryBtnText}>Quay lại danh sách đánh giá</Text>
+            <Text style={styles.primaryBtnText}>{t('Quay lại danh sách đánh giá')}</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
@@ -348,12 +350,12 @@ function ComplaintForm({
                 }
                 title={
                   submitErrorCode === 'COMPLAINT_WINDOW_EXPIRED'
-                    ? 'Hết hạn khiếu nại (7 ngày)'
+                    ? t('Hết hạn khiếu nại (7 ngày)')
                     : submitErrorCode === 'REVIEW_CHANGED'
-                      ? 'Đánh giá vừa thay đổi'
+                      ? t('Đánh giá vừa thay đổi')
                       : submitErrorCode === 'COMPLAINT_ALREADY_EXISTS'
-                        ? 'Đã có khiếu nại trước đó'
-                        : 'Chưa thể gửi khiếu nại'
+                        ? t('Đã có khiếu nại trước đó')
+                        : t('Chưa thể gửi khiếu nại')
                 }
                 message={submitError}
               />
@@ -367,16 +369,16 @@ function ComplaintForm({
                 <Icon name="star" size={14} color={semantic.color.ratingStar} />
                 <Text style={styles.starText}>{stars}/5 sao</Text>
               </View>
-              <Text style={styles.deadlinePill}>Còn {daysRemaining} ngày khiếu nại</Text>
+              <Text style={styles.deadlinePill}>{t('Còn')} {daysRemaining} {t('ngày khiếu nại')}</Text>
             </View>
             <Text style={styles.listingTitle}>{listingTitle}</Text>
-            <Text style={styles.caption}>Người mua: {buyerName}</Text>
+            <Text style={styles.caption}>{t('Người mua:')} {buyerName}</Text>
             {comment ? <Text style={styles.commentQuote}>“{comment}”</Text> : null}
 
             <View style={styles.privacyBanner}>
               <Icon name="shield" size={14} color={semantic.color.freeFg} />
               <Text style={styles.privacyBannerText}>
-                Bằng chứng và nhật ký chat chỉ Kiểm duyệt viên và Quản trị viên cấp cao được xem.
+                {t('Bằng chứng và nhật ký chat chỉ Kiểm duyệt viên và Quản trị viên cấp cao được xem.')}
               </Text>
             </View>
           </View>
@@ -385,17 +387,17 @@ function ComplaintForm({
 
           {/* Reason selection */}
           <View style={styles.section}>
-            <SectionHeading title="Lý do khiếu nại *" />
+            <SectionHeading title={t('Lý do khiếu nại *')} />
             {reasonsLoading ? (
               <View style={styles.inlineLoading}>
                 <ActivityIndicator size="small" color={semantic.color.accent} />
-                <Text style={styles.caption}>Đang tải lý do khiếu nại…</Text>
+                <Text style={styles.caption}>{t('Đang tải lý do khiếu nại…')}</Text>
               </View>
             ) : reasonsError ? (
               <InlineBanner
                 tone="danger"
                 message={reasonsError}
-                actionLabel="Tải lại"
+                actionLabel={t('Tải lại')}
                 onActionPress={() => void loadData()}
               />
             ) : (
@@ -420,9 +422,9 @@ function ComplaintForm({
                       </View>
                       <View style={styles.reasonBody}>
                         <Text style={[styles.reasonLabel, selected && styles.reasonLabelSelected]}>
-                          {reason.label}
+                          {systemText(reason.label)}
                         </Text>
-                        <Text style={styles.caption}>{reason.description}</Text>
+                        <Text style={styles.caption}>{systemText(reason.description)}</Text>
                       </View>
                     </Pressable>
                   );
@@ -441,8 +443,8 @@ function ComplaintForm({
           {/* Description */}
           <View style={styles.section}>
             <SectionHeading
-              title="Mô tả giải trình"
-              subtitle="Nhập mô tả hoặc đính kèm ít nhất một bằng chứng (ảnh bàn giao, nhật ký chat)."
+              title={t('Mô tả giải trình')}
+              subtitle={t('Nhập mô tả hoặc đính kèm ít nhất một bằng chứng (ảnh bàn giao, nhật ký chat).')}
             />
             <TextInput
               testID="complaint-description-input"
@@ -455,7 +457,7 @@ function ComplaintForm({
                 if (text.trim()) setContentError('');
                 setSubmitError('');
               }}
-              placeholder="Trình bày rõ lý do đánh giá chưa chính xác và bằng chứng kèm theo…"
+              placeholder={t('Trình bày rõ lý do đánh giá chưa chính xác và bằng chứng kèm theo…')}
               placeholderTextColor={semantic.color.textSecondary}
               textAlignVertical="top"
               style={[styles.textArea, contentError ? styles.inputError : null]}
@@ -475,8 +477,8 @@ function ComplaintForm({
           {/* Image Evidence */}
           <View style={styles.section}>
             <SectionHeading
-              title={`Ảnh bằng chứng (${evidences.length}/${MAX_COMPLAINT_IMAGES})`}
-              subtitle="Ảnh chụp bàn giao, tình trạng đồ vật (JPEG/PNG/WebP, tối đa 5MB/ảnh)."
+              title={t('Ảnh bằng chứng ({0}/{1})', evidences.length, MAX_COMPLAINT_IMAGES)}
+              subtitle={t('Ảnh chụp bàn giao, tình trạng đồ vật (JPEG/PNG/WebP, tối đa 5MB/ảnh).')}
             />
             <View style={styles.btnRow}>
               <Pressable
@@ -486,7 +488,7 @@ function ComplaintForm({
                 style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
               >
                 <Icon name="image" size={16} color={semantic.color.textPrimary} />
-                <Text style={styles.secondaryBtnText}>Chọn ảnh</Text>
+                <Text style={styles.secondaryBtnText}>{t('Chọn ảnh')}</Text>
               </Pressable>
               <Pressable
                 testID="complaint-camera-button"
@@ -495,14 +497,14 @@ function ComplaintForm({
                 style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
               >
                 <Icon name="camera" size={16} color={semantic.color.textPrimary} />
-                <Text style={styles.secondaryBtnText}>Chụp ảnh</Text>
+                <Text style={styles.secondaryBtnText}>{t('Chụp ảnh')}</Text>
               </Pressable>
             </View>
 
             {uploadingEvidence ? (
               <View style={styles.inlineLoading}>
                 <ActivityIndicator size="small" color={semantic.color.accent} />
-                <Text style={styles.caption}>Đang tải ảnh bằng chứng…</Text>
+                <Text style={styles.caption}>{t('Đang tải ảnh bằng chứng…')}</Text>
               </View>
             ) : null}
             {evidenceError ? (
@@ -538,7 +540,7 @@ function ComplaintForm({
               <InlineBanner
                 tone="danger"
                 message={chatError}
-                actionLabel="Tải lại"
+                actionLabel={t('Tải lại')}
                 onActionPress={() => void loadData()}
               />
             </View>
@@ -547,10 +549,10 @@ function ComplaintForm({
             <>
               <View style={styles.sectionGap} />
               <View style={styles.section} testID="complaint-chat-section">
-                <SectionHeading title="Nhật ký chat với người mua" />
+                <SectionHeading title={t('Nhật ký chat với người mua')} />
                 <CheckboxRow
                   testID="complaint-attach-chat-toggle"
-                  label="Đính kèm nhật ký hội thoại làm bằng chứng"
+                  label={t('Đính kèm nhật ký hội thoại làm bằng chứng')}
                   checked={attachChatLog}
                   onChange={handleToggleAttachChat}
                 />
@@ -591,7 +593,7 @@ function ComplaintForm({
             onPress={handleCancel}
             style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.cancelBtnText}>Hủy</Text>
+            <Text style={styles.cancelBtnText}>{t('Hủy')}</Text>
           </Pressable>
           <Pressable
             testID="complaint-submit-button"
@@ -608,7 +610,7 @@ function ComplaintForm({
               <ActivityIndicator size="small" color={semantic.color.textInverse} />
             ) : (
               <Text style={styles.primaryBtnText}>
-                {submitError ? 'Gửi lại khiếu nại' : 'Gửi khiếu nại'}
+                {submitError ? t('Gửi lại khiếu nại') : t('Gửi khiếu nại')}
               </Text>
             )}
           </Pressable>

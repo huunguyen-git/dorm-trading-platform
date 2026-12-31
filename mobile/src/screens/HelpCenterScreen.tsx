@@ -1,3 +1,4 @@
+import { systemText, translate, useTranslation } from '../i18n';
 import { useContext, useMemo, useState } from 'react';
 import {
   Pressable,
@@ -34,8 +35,8 @@ import { component, primitive, semantic } from '../theme';
 type HelpTab = 'faq' | 'support';
 
 const TAB_OPTIONS: { value: HelpTab; label: string }[] = [
-  { value: 'faq', label: 'Câu hỏi thường gặp' },
-  { value: 'support', label: 'Chăm sóc khách hàng' },
+  { value: 'faq', get label() { return translate('Câu hỏi thường gặp'); } },
+  { value: 'support', get label() { return translate('Chăm sóc khách hàng'); } },
 ];
 
 export interface HelpCenterScreenProps {
@@ -44,6 +45,7 @@ export interface HelpCenterScreenProps {
 }
 
 export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
+  const t = useTranslation();
   const nav = useNavigation<Nav>();
   const route = useRoute<RouteProp<RootStack, 'HelpCenter'>>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -67,7 +69,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
 
   const filteredArticles = useMemo(
     () => searchHelpArticles(query, category),
-    [query, category],
+    [t, query, category],
   );
 
   const isLocked =
@@ -127,12 +129,12 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
         ? 'success'
         : 'warning';
   const statusLabel = isLocked
-    ? 'Tài khoản bị khóa'
+    ? t('Tài khoản bị khóa')
     : !token
-      ? 'Chế độ khách'
+      ? t('Chế độ khách')
       : isActiveMember
-        ? 'Đang hoạt động'
-        : 'Đang chờ duyệt';
+        ? t('Đang hoạt động')
+        : t('Đang chờ duyệt');
 
   return (
     <View style={styles.screen}>
@@ -144,7 +146,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
           <Pressable
             testID="help-back-btn"
             accessibilityRole="button"
-            accessibilityLabel="Quay lại"
+            accessibilityLabel={t('Quay lại')}
             hitSlop={8}
             onPress={handleBack}
             style={({ pressed }) => [styles.heroBackBtn, pressed && styles.pressed]}
@@ -153,7 +155,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
           </Pressable>
 
           <Text accessibilityRole="header" style={styles.heroTitle} numberOfLines={1}>
-            Trung tâm trợ giúp
+            {t('Trung tâm trợ giúp')}
           </Text>
 
           <View style={styles.heroSpacer} />
@@ -163,8 +165,8 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
           <Icon name="search" size={17} color={semantic.color.textSecondary} />
           <TextInput
             testID="help-search-input"
-            accessibilityLabel="Tìm kiếm câu hỏi trợ giúp"
-            placeholder="Tìm câu hỏi: điểm uy tín, giữ chỗ, OTP..."
+            accessibilityLabel={t('Tìm kiếm câu hỏi trợ giúp')}
+            placeholder={t('Tìm câu hỏi: điểm uy tín, giữ chỗ, OTP...')}
             placeholderTextColor={semantic.color.textSecondary}
             value={query}
             onChangeText={(text) => {
@@ -178,7 +180,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
             <Pressable
               testID="help-search-clear"
               accessibilityRole="button"
-              accessibilityLabel="Xóa từ khóa"
+              accessibilityLabel={t('Xóa từ khóa')}
               hitSlop={6}
               onPress={() => setQuery('')}
               style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}
@@ -219,7 +221,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
               <Pressable
                 testID="help-cat-all"
                 accessibilityRole="button"
-                accessibilityLabel="Tất cả chủ đề"
+                accessibilityLabel={t('Tất cả chủ đề')}
                 accessibilityState={{ selected: category === 'all' }}
                 onPress={() => setCategory('all')}
                 style={({ pressed }) => [
@@ -234,7 +236,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
                   color={category === 'all' ? semantic.color.textInverse : semantic.color.textSecondary}
                 />
                 <Text style={[styles.chipText, category === 'all' && styles.chipTextActive]}>
-                  Tất cả
+                  {t('Tất cả')}
                 </Text>
               </Pressable>
 
@@ -269,7 +271,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
 
             <View style={styles.resultMetaRow}>
               <Text testID="help-result-count" style={styles.resultMetaText}>
-                {filteredArticles.length} hướng dẫn
+                {filteredArticles.length === 1 ? t('1 hướng dẫn') : t('{0} hướng dẫn', filteredArticles.length)}
               </Text>
               {query.trim() || category !== 'all' ? (
                 <Pressable
@@ -278,7 +280,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
                     setCategory('all');
                   }}
                 >
-                  <Text style={styles.resetLink}>Xem tất cả</Text>
+                  <Text style={styles.resetLink}>{t('Xem tất cả')}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -286,11 +288,11 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
             {filteredArticles.length === 0 ? (
               <EmptyState
                 icon="search"
-                title="Không tìm thấy câu hỏi phù hợp"
-                subtitle="Thử từ khóa khác hoặc chuyển sang mục Chăm sóc khách hàng để xem hướng dẫn xử lý sự cố."
-                primaryActionLabel="Chăm sóc khách hàng"
+                title={t('Không tìm thấy câu hỏi phù hợp')}
+                subtitle={t('Thử từ khóa khác hoặc chuyển sang mục Chăm sóc khách hàng để xem hướng dẫn xử lý sự cố.')}
+                primaryActionLabel={t('Chăm sóc khách hàng')}
                 onPrimaryAction={() => setTab('support')}
-                secondaryActionLabel="Xóa tìm kiếm"
+                secondaryActionLabel={t('Xóa tìm kiếm')}
                 onSecondaryAction={() => {
                   setQuery('');
                   setCategory('all');
@@ -360,9 +362,9 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
                   <Icon name="headphones" size={20} color={semantic.color.accent} />
                 </View>
                 <View style={styles.diagnosticMeta}>
-                  <Text style={styles.diagnosticTitle}>Hỗ trợ tài khoản UniPass</Text>
+                  <Text style={styles.diagnosticTitle}>{t('Hỗ trợ tài khoản UniPass')}</Text>
                   <Text style={styles.diagnosticSub}>
-                    {user?.name || 'Khách xem công khai'}
+                    {user?.name || t('Khách xem công khai')}
                   </Text>
                 </View>
                 <StatusIndicator variant="soft" tone={statusTone} label={statusLabel} />
@@ -371,32 +373,32 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
 
             {/* Quick Self-Service Grid */}
             <View style={styles.groupBlock}>
-              <Text style={styles.groupHeading}>Lối tắt xử lý nhanh</Text>
+              <Text style={styles.groupHeading}>{t('Lối tắt xử lý nhanh')}</Text>
               <View style={styles.shortcutGrid}>
                 {(
                   [
                     {
                       testID: 'support-shortcut-transactions',
                       icon: 'shopping-bag',
-                      title: 'Giao dịch & Tranh chấp',
+                      title: t('Giao dịch & Tranh chấp'),
                       target: 'Transactions',
                     },
                     {
                       testID: 'support-shortcut-orders',
                       icon: 'shopping-cart',
-                      title: 'Giữ chỗ & Lịch hẹn',
+                      title: t('Giữ chỗ & Lịch hẹn'),
                       target: 'Orders',
                     },
                     {
                       testID: 'support-shortcut-chat',
                       icon: 'message-circle',
-                      title: 'Hộp thư Chat',
+                      title: t('Hộp thư Chat'),
                       target: 'Conversations',
                     },
                     {
                       testID: 'support-shortcut-settings',
                       icon: 'settings',
-                      title: 'Bảo mật tài khoản',
+                      title: t('Bảo mật tài khoản'),
                       target: 'Settings',
                     },
                   ] as { testID: string; icon: AppIconName; title: string; target: HelpRouteTarget }[]
@@ -422,7 +424,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
 
             {/* Step-by-Step Troubleshooting Scenarios */}
             <View style={styles.groupBlock}>
-              <Text style={styles.groupHeading}>Hướng dẫn xử lý theo tình huống</Text>
+              <Text style={styles.groupHeading}>{t('Hướng dẫn xử lý theo tình huống')}</Text>
               <View style={styles.accordionCard}>
                 {SUPPORT_SCENARIOS.map((scenario, index) => {
                   const expanded = expandedScenarioId === scenario.id;
@@ -463,7 +465,7 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
                                 <View style={styles.stepNumCircle}>
                                   <Text style={styles.stepNumText}>{stepIndex + 1}</Text>
                                 </View>
-                                <Text style={styles.stepText}>{step}</Text>
+                                <Text style={styles.stepText}>{systemText(step)}</Text>
                               </View>
                             ))}
                           </View>
@@ -489,10 +491,10 @@ export default function HelpCenterScreen(props?: HelpCenterScreenProps) {
             <View style={styles.moderationCard}>
               <View style={styles.moderationHeader}>
                 <Icon name="shield" size={17} color={semantic.color.success} />
-                <Text style={styles.moderationTitle}>Kênh tiếp nhận kiểm duyệt UniPass · ĐHQG-HCM</Text>
+                <Text style={styles.moderationTitle}>{t('Kênh tiếp nhận kiểm duyệt UniPass · ĐHQG-HCM')}</Text>
               </View>
               <Text style={styles.moderationText}>
-                Kiểm duyệt viên tiếp nhận và xử lý trực tiếp trên hệ thống đối với: duyệt hồ sơ thẻ sinh viên, xét duyệt tin đăng, xử lý tranh chấp bàn giao quá 24 giờ, khiếu nại đánh giá 1–3 sao và báo cáo vi phạm kèm bằng chứng.
+                {t('Kiểm duyệt viên tiếp nhận và xử lý trực tiếp trên hệ thống đối với: duyệt hồ sơ thẻ sinh viên, xét duyệt tin đăng, xử lý tranh chấp bàn giao quá 24 giờ, khiếu nại đánh giá 1–3 sao và báo cáo vi phạm kèm bằng chứng.')}
               </Text>
             </View>
           </>

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useContext } from 'react';
 import {
   Modal,
@@ -29,6 +30,7 @@ export function ReviewEvidenceLightbox({
   onChangeIndex,
   onClose,
 }: ReviewEvidenceLightboxProps) {
+  const t = useTranslation();
   const insets = useContext(SafeAreaInsetsContext);
   const { width } = useWindowDimensions();
   const stageWidth = Math.max(width || 375, 320);
@@ -54,16 +56,16 @@ export function ReviewEvidenceLightbox({
         <View style={[styles.header, { paddingTop: topPad }]}>
           <View style={styles.headerMeta}>
             <Text style={styles.counter} testID="review-evidence-lightbox-counter">
-              Bằng chứng {safeIndex + 1} / {items.length}
+              {t('Bằng chứng')} {safeIndex + 1} / {items.length}
             </Text>
-            <Text style={styles.privateNote}>Ảnh riêng tư · Không công khai</Text>
+            <Text style={styles.privateNote}>{t('Ảnh riêng tư · Không công khai')}</Text>
           </View>
           <Pressable
             testID="review-evidence-lightbox-close"
             onPress={onClose}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Đóng xem bằng chứng"
+            accessibilityLabel={t('Đóng xem bằng chứng')}
             style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
           >
             <Icon name="x" size={20} color={semantic.color.textInverse} />
@@ -77,7 +79,7 @@ export function ReviewEvidenceLightbox({
             style={{ width: stageWidth, height: stageWidth }}
             resizeMode="contain"
             darkSurface
-            accessibilityLabel={current.originalFilename ?? `Ảnh bằng chứng ${safeIndex + 1}`}
+            accessibilityLabel={current.originalFilename ?? t('Ảnh bằng chứng {0}', safeIndex + 1)}
             onRestricted={onClose}
           />
 
@@ -86,7 +88,7 @@ export function ReviewEvidenceLightbox({
               <Pressable
                 testID="review-evidence-lightbox-prev"
                 accessibilityRole="button"
-                accessibilityLabel="Ảnh bằng chứng trước"
+                accessibilityLabel={t('Ảnh bằng chứng trước')}
                 onPress={() => onChangeIndex((safeIndex - 1 + items.length) % items.length)}
                 style={({ pressed }) => [styles.navBtn, styles.navPrev, pressed && styles.pressed]}
               >
@@ -95,7 +97,7 @@ export function ReviewEvidenceLightbox({
               <Pressable
                 testID="review-evidence-lightbox-next"
                 accessibilityRole="button"
-                accessibilityLabel="Ảnh bằng chứng tiếp theo"
+                accessibilityLabel={t('Ảnh bằng chứng tiếp theo')}
                 onPress={() => onChangeIndex((safeIndex + 1) % items.length)}
                 style={({ pressed }) => [styles.navBtn, styles.navNext, pressed && styles.pressed]}
               >

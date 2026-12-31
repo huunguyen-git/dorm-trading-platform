@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -44,6 +45,7 @@ export function ReviewEvidenceManager({
   onUploadingChange,
   onRestricted,
 }: ReviewEvidenceManagerProps) {
+  const t = useTranslation();
   const [uploading, setUploading] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -113,7 +115,7 @@ export function ReviewEvidenceManager({
     const targetOrderId = orderId;
     const slots = Math.max(0, MAX_REVIEW_EVIDENCE - latestItemsRef.current.length);
     if (slots <= 0) {
-      setError(`Bạn chỉ có thể đính kèm tối đa ${MAX_REVIEW_EVIDENCE} ảnh bằng chứng.`);
+      setError(t('Bạn chỉ có thể đính kèm tối đa {0} ảnh bằng chứng.', MAX_REVIEW_EVIDENCE));
       return;
     }
 
@@ -127,13 +129,13 @@ export function ReviewEvidenceManager({
       const uploaded = await uploadReviewEvidence(targetOrderId, picked);
       if (!mountedRef.current || activeOrderIdRef.current !== targetOrderId) return;
       if (uploaded.length === 0) {
-        setError('Không nhận được thông tin tệp bằng chứng sau khi tải lên. Vui lòng thử lại.');
+        setError(t('Không nhận được thông tin tệp bằng chứng sau khi tải lên. Vui lòng thử lại.'));
         return;
       }
       appendUploaded(uploaded);
     } catch (err) {
       if (!mountedRef.current || activeOrderIdRef.current !== targetOrderId) return;
-      handleFailure(err, 'Không thể tải ảnh bằng chứng lên máy chủ. Vui lòng chọn lại tệp hợp lệ.');
+      handleFailure(err, t('Không thể tải ảnh bằng chứng lên máy chủ. Vui lòng chọn lại tệp hợp lệ.'));
     } finally {
       pickerInFlightRef.current = false;
       setUploadFlag(false);
@@ -146,7 +148,7 @@ export function ReviewEvidenceManager({
     const targetOrderId = orderId;
     const slots = Math.max(0, MAX_REVIEW_EVIDENCE - latestItemsRef.current.length);
     if (slots <= 0) {
-      setError(`Bạn chỉ có thể đính kèm tối đa ${MAX_REVIEW_EVIDENCE} ảnh bằng chứng.`);
+      setError(t('Bạn chỉ có thể đính kèm tối đa {0} ảnh bằng chứng.', MAX_REVIEW_EVIDENCE));
       return;
     }
 
@@ -160,13 +162,13 @@ export function ReviewEvidenceManager({
       const uploaded = await uploadReviewEvidence(targetOrderId, [photo]);
       if (!mountedRef.current || activeOrderIdRef.current !== targetOrderId) return;
       if (uploaded.length === 0) {
-        setError('Không nhận được thông tin ảnh sau khi chụp. Vui lòng thử lại.');
+        setError(t('Không nhận được thông tin ảnh sau khi chụp. Vui lòng thử lại.'));
         return;
       }
       appendUploaded(uploaded);
     } catch (err) {
       if (!mountedRef.current || activeOrderIdRef.current !== targetOrderId) return;
-      handleFailure(err, 'Không thể chụp hoặc tải ảnh bằng chứng lên máy chủ.');
+      handleFailure(err, t('Không thể chụp hoặc tải ảnh bằng chứng lên máy chủ.'));
     } finally {
       pickerInFlightRef.current = false;
       setUploadFlag(false);
@@ -195,7 +197,7 @@ export function ReviewEvidenceManager({
         handleFailure(err, '');
         return;
       }
-      const parsed = extractReviewApiError(err, 'Không thể gỡ ảnh bằng chứng nháp.');
+      const parsed = extractReviewApiError(err, t('Không thể gỡ ảnh bằng chứng nháp.'));
       if (parsed.status === 404 || parsed.code === 'EVIDENCE_NOT_FOUND') {
         // Đã bị dọn hoặc không còn tồn tại trên máy chủ -> gỡ khỏi danh sách hiện tại.
         onChange(latestItemsRef.current.filter((ev) => ev.id !== id));
@@ -214,7 +216,7 @@ export function ReviewEvidenceManager({
       <View style={styles.headerRow}>
         <View style={styles.titleRow}>
           <Text style={styles.label}>
-            Ảnh bằng chứng{required ? ' (hoặc nhập nhận xét)' : ' (tùy chọn)'}
+            {t('Ảnh bằng chứng')}{required ? t(' (hoặc nhập nhận xét)') : t(' (tùy chọn)')}
           </Text>
         </View>
         <Text style={styles.counter} testID="review-evidence-count">
@@ -225,15 +227,14 @@ export function ReviewEvidenceManager({
       <View style={styles.privacyRow}>
         <Icon name="lock" size={12} color={semantic.color.textSecondary} />
         <Text style={styles.privacyText}>
-          Chỉ người bán bị đánh giá, kiểm duyệt viên và quản trị viên cấp cao được xem (JPEG, PNG,
-          WebP · tối đa 5MB/ảnh).
+          {t('Chỉ người bán bị đánh giá, kiểm duyệt viên và quản trị viên cấp cao được xem (JPEG, PNG, WebP · tối đa 5MB/ảnh).')}
         </Text>
       </View>
 
       {uploading ? (
         <View style={styles.uploadingRow} testID="review-evidence-uploading">
           <ActivityIndicator size="small" color={semantic.color.accent} />
-          <Text style={styles.uploadingText}>Đang tải ảnh bằng chứng…</Text>
+          <Text style={styles.uploadingText}>{t('Đang tải ảnh bằng chứng…')}</Text>
         </View>
       ) : null}
 
@@ -252,7 +253,7 @@ export function ReviewEvidenceManager({
               <Pressable
                 testID={`review-evidence-preview-${idx}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Xem bằng chứng ${idx + 1}`}
+                accessibilityLabel={t('Xem bằng chứng {0}', idx + 1)}
                 onPress={() => setLightboxIndex(idx)}
                 style={styles.thumbPress}
               >
@@ -270,7 +271,7 @@ export function ReviewEvidenceManager({
                 disabled={busyOrDisabled}
                 hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`Gỡ bằng chứng ${idx + 1}`}
+                accessibilityLabel={t('Gỡ bằng chứng {0}', idx + 1)}
                 onPress={() => void handleRemove(item.id)}
                 style={({ pressed }) => [
                   styles.removeBtn,
@@ -290,7 +291,7 @@ export function ReviewEvidenceManager({
           testID="review-evidence-pick-library"
           disabled={!canAddMore}
           accessibilityRole="button"
-          accessibilityLabel="Chọn bằng chứng từ thư viện"
+          accessibilityLabel={t('Chọn bằng chứng từ thư viện')}
           accessibilityState={{ disabled: !canAddMore, busy: uploading }}
           onPress={() => void handlePickLibrary()}
           style={({ pressed }) => [
@@ -300,14 +301,14 @@ export function ReviewEvidenceManager({
           ]}
         >
           <Icon name="image" size={14} color={semantic.color.textPrimary} />
-          <Text style={styles.actionChipText}>Chọn từ thư viện</Text>
+          <Text style={styles.actionChipText}>{t('Chọn từ thư viện')}</Text>
         </Pressable>
 
         <Pressable
           testID="review-evidence-take-photo"
           disabled={!canAddMore}
           accessibilityRole="button"
-          accessibilityLabel="Chụp ảnh bằng chứng"
+          accessibilityLabel={t('Chụp ảnh bằng chứng')}
           accessibilityState={{ disabled: !canAddMore, busy: uploading }}
           onPress={() => void handleTakePhoto()}
           style={({ pressed }) => [
@@ -317,7 +318,7 @@ export function ReviewEvidenceManager({
           ]}
         >
           <Icon name="camera" size={14} color={semantic.color.textPrimary} />
-          <Text style={styles.actionChipText}>Chụp ảnh</Text>
+          <Text style={styles.actionChipText}>{t('Chụp ảnh')}</Text>
         </Pressable>
       </View>
 

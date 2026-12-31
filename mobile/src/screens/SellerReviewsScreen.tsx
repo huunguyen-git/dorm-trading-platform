@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect } from 'react';
 import {
   ActivityIndicator,
@@ -28,7 +29,7 @@ import {
 import { component, primitive, semantic } from '../theme';
 
 const RATING_FILTERS: Array<{ value: number | null; label: string; testID: string }> = [
-  { value: null, label: 'Tất cả', testID: 'seller-reviews-filter-all' },
+  { value: null, get label() { return translate('Tất cả'); }, testID: 'seller-reviews-filter-all' },
   { value: 5, label: '5 sao', testID: 'seller-reviews-filter-5' },
   { value: 4, label: '4 sao', testID: 'seller-reviews-filter-4' },
   { value: 3, label: '3 sao', testID: 'seller-reviews-filter-3' },
@@ -37,6 +38,7 @@ const RATING_FILTERS: Array<{ value: number | null; label: string; testID: strin
 ];
 
 export default function SellerReviewsScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'SellerReviews'>>();
   const sessionUser = useSession((s) => s.user);
@@ -91,7 +93,7 @@ export default function SellerReviewsScreen() {
     });
   };
 
-  const sellerName = activeData?.seller.displayName ?? params.sellerName ?? 'Người bán';
+  const sellerName = activeData?.seller.displayName ?? params.sellerName ?? t('Người bán');
   const sellerAvatarUri =
     sessionUser?.id && sellerId === sessionUser.id
       ? (sessionUser.avatarUrl ?? activeData?.seller.avatarUrl)
@@ -131,7 +133,7 @@ export default function SellerReviewsScreen() {
               {dateText ? <Text style={styles.metaText}>{dateText}</Text> : null}
               {item.edited ? (
                 <Text style={styles.editedTag} testID={`public-review-edited-${item.id}`}>
-                  · Đã chỉnh sửa
+                  {t('· Đã chỉnh sửa')}
                 </Text>
               ) : null}
             </View>
@@ -141,14 +143,14 @@ export default function SellerReviewsScreen() {
         {item.comment ? (
           <Text style={styles.reviewComment}>{item.comment}</Text>
         ) : (
-          <Text style={styles.reviewEmptyComment}>Người mua không để lại nhận xét chi tiết.</Text>
+          <Text style={styles.reviewEmptyComment}>{t('Người mua không để lại nhận xét chi tiết.')}</Text>
         )}
 
         {item.listingTitle ? (
           <Pressable
             disabled={!item.listingId}
             accessibilityRole={item.listingId ? 'button' : 'text'}
-            accessibilityLabel={`Tin đăng: ${item.listingTitle}`}
+            accessibilityLabel={t('Tin đăng: {0}', item.listingTitle)}
             onPress={() => {
               if (item.listingId) {
                 navigation.navigate('Listing', { id: item.listingId });
@@ -204,11 +206,11 @@ export default function SellerReviewsScreen() {
                     </Text>
                     <View style={styles.verifiedTag}>
                       <Icon name="check-circle" size={11} color={semantic.color.freeFg} />
-                      <Text style={styles.verifiedTagText}>ĐHQG</Text>
+                      <Text style={styles.verifiedTagText}>{t('ĐHQG')}</Text>
                     </View>
                   </View>
                   <View style={styles.repRow}>
-                    <Text style={styles.repScoreText}>Điểm uy tín: {reputationScore}</Text>
+                    <Text style={styles.repScoreText}>{t('Điểm uy tín:')} {reputationScore}</Text>
                     <StatusIndicator
                       variant="dot"
                       tone={isHighTrust ? 'success' : 'neutral'}
@@ -232,7 +234,7 @@ export default function SellerReviewsScreen() {
                     testIDPrefix="seller-reviews-avg-stars"
                   />
                   <Text style={styles.totalCountText} testID="seller-reviews-count">
-                    {totalReviewCount} đánh giá công khai
+                    {totalReviewCount} {t('đánh giá công khai')}
                   </Text>
                 </View>
 
@@ -298,7 +300,7 @@ export default function SellerReviewsScreen() {
                   testID="seller-reviews-error"
                   tone="danger"
                   message={sellerReviewsError}
-                  actionLabel="Thử lại"
+                  actionLabel={t('Thử lại')}
                   onActionPress={handleRefresh}
                 />
               </View>
@@ -309,7 +311,7 @@ export default function SellerReviewsScreen() {
           sellerReviewsLoading ? (
             <View style={styles.center}>
               <ActivityIndicator size="large" color={semantic.color.accent} />
-              <Text style={styles.caption}>Đang tải đánh giá công khai…</Text>
+              <Text style={styles.caption}>{t('Đang tải đánh giá công khai…')}</Text>
             </View>
           ) : (
             <EmptyState
@@ -317,18 +319,18 @@ export default function SellerReviewsScreen() {
               icon="star"
               title={
                 sellerReviewsRatingFilter !== null
-                  ? `Chưa có đánh giá ${sellerReviewsRatingFilter} sao`
+                  ? t('Chưa có đánh giá {0} sao', sellerReviewsRatingFilter)
                   : params.isOwnProfile
-                    ? 'Bạn chưa có đánh giá công khai nào'
-                    : 'Người bán chưa có đánh giá công khai'
+                    ? t('Bạn chưa có đánh giá công khai nào')
+                    : t('Người bán chưa có đánh giá công khai')
               }
               subtitle={
                 sellerReviewsRatingFilter !== null
-                  ? 'Thử chọn "Tất cả" để xem toàn bộ các đánh giá đã được chấp nhận.'
-                  : 'Chỉ những đánh giá đã được chấp nhận từ giao dịch hoàn tất mới hiển thị công khai tại đây.'
+                  ? t('Thử chọn "Tất cả" để xem toàn bộ các đánh giá đã được chấp nhận.')
+                  : t('Chỉ những đánh giá đã được chấp nhận từ giao dịch hoàn tất mới hiển thị công khai tại đây.')
               }
               primaryActionLabel={
-                sellerReviewsRatingFilter !== null ? 'Xem tất cả đánh giá' : undefined
+                sellerReviewsRatingFilter !== null ? t('Xem tất cả đánh giá') : undefined
               }
               onPrimaryAction={
                 sellerReviewsRatingFilter !== null ? () => handleFilterChange(null) : undefined
@@ -343,7 +345,7 @@ export default function SellerReviewsScreen() {
                 testID="seller-reviews-load-more"
                 disabled={sellerReviewsLoading}
                 accessibilityRole="button"
-                accessibilityLabel="Tải thêm đánh giá"
+                accessibilityLabel={t('Tải thêm đánh giá')}
                 onPress={handleLoadMore}
                 style={({ pressed }) => [
                   styles.loadMoreBtn,
@@ -352,7 +354,7 @@ export default function SellerReviewsScreen() {
                 ]}
               >
                 <Text style={styles.loadMoreText}>
-                  {sellerReviewsLoading ? 'Đang tải…' : 'Tải thêm đánh giá'}
+                  {sellerReviewsLoading ? t('Đang tải…') : t('Tải thêm đánh giá')}
                 </Text>
               </Pressable>
             </View>

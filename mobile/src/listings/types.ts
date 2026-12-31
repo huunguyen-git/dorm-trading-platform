@@ -1,3 +1,4 @@
+import { formatVndAmount, locale, translate } from '../i18n';
 import { resolveMediaUrl } from '../api/client';
 import type { InventoryItemStatus } from '../inventory/types';
 import { semantic } from '../theme';
@@ -226,56 +227,56 @@ export interface ListingStatusMeta {
 
 export const LISTING_STATUS_META: Record<ListingStatus, ListingStatusMeta> = {
   NHAP: {
-    label: 'Bản nháp',
+    get label() { return translate('Bản nháp'); },
     bg: semantic.color.bgTrack,
     fg: semantic.color.textSecondary,
     tone: 'neutral',
     tier: 'dot',
   },
   CHO_DUYET: {
-    label: 'Chờ duyệt',
+    get label() { return translate('Chờ duyệt'); },
     bg: semantic.color.warningSoft,
     fg: semantic.color.warning,
     tone: 'warning',
     tier: 'urgent',
   },
   CONG_KHAI: {
-    label: 'Đang hiển thị',
+    get label() { return translate('Đang hiển thị'); },
     bg: semantic.color.successSoft,
     fg: semantic.color.success,
     tone: 'success',
     tier: 'dot',
   },
   GIU_CHO: {
-    label: 'Đang giữ chỗ',
+    get label() { return translate('Đang giữ chỗ'); },
     bg: semantic.color.warningSoft,
     fg: semantic.color.warning,
     tone: 'warning',
     tier: 'urgent',
   },
   DA_RUT: {
-    label: 'Đã rút tin',
+    get label() { return translate('Đã rút tin'); },
     bg: semantic.color.bgSubtle,
     fg: semantic.color.textSecondary,
     tone: 'neutral',
     tier: 'dot',
   },
   HET_HAN: {
-    label: 'Hết hạn',
+    get label() { return translate('Hết hạn'); },
     bg: semantic.color.dangerSoft,
     fg: semantic.color.danger,
     tone: 'danger',
     tier: 'dot',
   },
   AN: {
-    label: 'Bị ẩn',
+    get label() { return translate('Bị ẩn'); },
     bg: semantic.color.dangerSoft,
     fg: semantic.color.danger,
     tone: 'danger',
     tier: 'urgent',
   },
   KET_THUC: {
-    label: 'Đã kết thúc',
+    get label() { return translate('Đã kết thúc'); },
     bg: semantic.color.bgTrack,
     fg: semantic.color.textSecondary,
     tone: 'neutral',
@@ -284,9 +285,9 @@ export const LISTING_STATUS_META: Record<ListingStatus, ListingStatusMeta> = {
 };
 
 export const LISTING_TYPE_LABELS: Record<ListingType, string> = {
-  BAN_LE: 'Bán lẻ',
-  BAN_COMBO: 'Combo',
-  CHO_TANG: 'Cho tặng',
+  get BAN_LE() { return translate('Bán lẻ'); },
+  get BAN_COMBO() { return translate('Combo'); },
+  get CHO_TANG() { return translate('Cho tặng'); },
 };
 
 const VALID_LISTING_STATUSES = new Set<ListingStatus>([
@@ -433,7 +434,7 @@ function normalizeSellerPublicSummary(rawSeller: unknown, fallbackRecord: RawRec
   if (typeof rawSeller === 'string') {
     return {
       id: asString(fallbackRecord.sellerId ?? fallbackRecord.nguoiDangId ?? fallbackRecord.nguoi_dang_id),
-      displayName: rawSeller.trim() || 'Thành viên',
+      displayName: rawSeller.trim() || translate('Thành viên'),
       reputationScore: 100,
       averageRating: null,
       reviewCount: 0,
@@ -444,7 +445,7 @@ function normalizeSellerPublicSummary(rawSeller: unknown, fallbackRecord: RawRec
     id: asString(seller.id ?? fallbackRecord.sellerId ?? fallbackRecord.nguoiDangId ?? fallbackRecord.nguoi_dang_id),
     displayName:
       asString(seller.displayName ?? seller.display_name ?? seller.name ?? seller.hoTen ?? seller.ho_ten).trim() ||
-      'Thành viên',
+      translate('Thành viên'),
     reputationScore: asNumber(seller.reputationScore ?? seller.reputation_score ?? seller.diemUyTin ?? seller.diem_uy_tin, 100),
     averageRating: asNullableNumber(seller.averageRating ?? seller.average_rating),
     reviewCount: Math.max(0, asNumber(seller.reviewCount ?? seller.review_count, 0)),
@@ -606,19 +607,17 @@ export function normalizeListingMutationResponse(raw: unknown): ListingMutationR
 export function formatVnd(priceVnd: number | null | undefined): string {
   const value = typeof priceVnd === 'number' && Number.isFinite(priceVnd) ? Math.round(priceVnd) : 0;
   if (value <= 0) {
-    return 'Miễn phí (0đ)';
+    return translate('Miễn phí (0đ)');
   }
-  const grouped = String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${grouped}đ`;
+  return formatVndAmount(value);
 }
 
 export function formatDisplayPrice(priceVnd: number | null | undefined): string {
   const value = typeof priceVnd === 'number' && Number.isFinite(priceVnd) ? Math.round(priceVnd) : 0;
   if (value <= 0) {
-    return 'Tặng miễn phí';
+    return translate('Tặng miễn phí');
   }
-  const grouped = String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${grouped}đ`;
+  return formatVndAmount(value);
 }
 
 export interface ReputationSummary {
@@ -629,39 +628,39 @@ export interface ReputationSummary {
 export function formatReputationSummary(score: number | null | undefined): ReputationSummary {
   const normalized =
     typeof score === 'number' && Number.isFinite(score) ? Math.max(0, Math.round(score)) : 0;
-  let tierLabel = 'Hạn chế';
+  let tierLabel = translate('Hạn chế');
   if (normalized >= 120) {
-    tierLabel = 'Tin cậy cao';
+    tierLabel = translate('Tin cậy cao');
   } else if (normalized >= 80) {
-    tierLabel = 'Ổn định';
+    tierLabel = translate('Ổn định');
   } else if (normalized >= 50) {
-    tierLabel = 'Cần cải thiện';
+    tierLabel = translate('Cần cải thiện');
   }
   return {
-    scoreText: `Uy tín ${normalized}`,
+    scoreText: translate('Uy tín {0}', normalized),
     tierLabel,
   };
 }
 
 const EXTRA_STATUS_LABELS: Record<string, string> = {
-  DANG_GIU: 'Đang giữ chỗ',
-  HOAN_TAT: 'Đã hoàn tất',
-  KHA_DUNG: 'Khả dụng',
-  DA_CHUYEN_GIAO: 'Đã chuyển giao',
-  DA_DONG: 'Đã đóng',
-  BI_AN: 'Bị ẩn',
-  DA_XOA: 'Đã xóa',
-  CHO_XAC_NHAN: 'Chờ xác nhận',
-  DA_HUY: 'Đã hủy',
+  get DANG_GIU() { return translate('Đang giữ chỗ'); },
+  get HOAN_TAT() { return translate('Đã hoàn tất'); },
+  get KHA_DUNG() { return translate('Khả dụng'); },
+  get DA_CHUYEN_GIAO() { return translate('Đã chuyển giao'); },
+  get DA_DONG() { return translate('Đã đóng'); },
+  get BI_AN() { return translate('Bị ẩn'); },
+  get DA_XOA() { return translate('Đã xóa'); },
+  get CHO_XAC_NHAN() { return translate('Chờ xác nhận'); },
+  get DA_HUY() { return translate('Đã hủy'); },
 };
 
 export function mapListingStatusLabel(status: string | null | undefined): string {
   if (!status || typeof status !== 'string') {
-    return 'Không xác định';
+    return translate('Không xác định');
   }
   const trimmed = status.trim();
   if (!trimmed) {
-    return 'Không xác định';
+    return translate('Không xác định');
   }
   const normalized = trimmed.toUpperCase();
   if (normalized in LISTING_STATUS_META) {
@@ -671,7 +670,7 @@ export function mapListingStatusLabel(status: string | null | undefined): string
     return EXTRA_STATUS_LABELS[normalized];
   }
   if (/^[A-Z0-9_]+$/.test(trimmed)) {
-    return 'Không xác định';
+    return translate('Không xác định');
   }
   return trimmed;
 }
@@ -681,7 +680,7 @@ export function formatShortDate(iso: string | null | undefined): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return '';
   try {
-    return new Intl.DateTimeFormat('vi-VN', {
+    return new Intl.DateTimeFormat(locale(), {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',

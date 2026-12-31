@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
@@ -7,6 +8,7 @@ const MIN_REASON = 3;
 const MAX_REASON = 1000;
 
 export default function ProfileDetailPage() {
+  const t = useTranslation();
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -31,9 +33,9 @@ export default function ProfileDetailPage() {
       setCardUrl(fresh.hasStudentCard ? await adminProfiles.cardUrl(id) : null);
     } catch (cause) {
       const status = cause instanceof ApiError ? cause.status : 0;
-      setError(status === 404 ? 'Hồ sơ không tồn tại.' : (cause as Error).message);
+      setError(status === 404 ? t('Hồ sơ không tồn tại.') : (cause as Error).message);
     } finally { setLoading(false); }
-  }, [id, refresh]);
+  }, [t, id, refresh]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => () => { if (cardUrl) URL.revokeObjectURL(cardUrl); }, [cardUrl]);
@@ -45,11 +47,11 @@ export default function ProfileDetailPage() {
       if (action === 'approve') await adminProfiles.approve(id, profile.version);
       else {
         const trimmed = reason.trim();
-        if (trimmed.length < MIN_REASON || trimmed.length > MAX_REASON) { setReasonError(`Lý do từ chối cần ${MIN_REASON}–${MAX_REASON} ký tự.`); return; }
+        if (trimmed.length < MIN_REASON || trimmed.length > MAX_REASON) { setReasonError(t('Lý do từ chối cần {0}–{1} ký tự.', MIN_REASON, MAX_REASON)); return; }
         await adminProfiles.reject(id, trimmed, profile.version);
       }
       // UC-02 §3.3: hệ thống chỉ xếp email vào hàng đợi, chưa chắc SMTP đã gửi xong.
-      navigate('/profiles', { replace: true, state: { done: action === 'approve' ? 'Đã chấp thuận hồ sơ.' : 'Đã từ chối hồ sơ. Email thông báo đã được xếp hàng gửi.' } });
+      navigate('/profiles', { replace: true, state: { done: action === 'approve' ? t('Đã chấp thuận hồ sơ.') : t('Đã từ chối hồ sơ. Email thông báo đã được xếp hàng gửi.') } });
     } catch (cause) {
       const status = cause instanceof ApiError ? cause.status : 0;
       const code = cause instanceof ApiError ? cause.code : undefined;
@@ -58,25 +60,25 @@ export default function ProfileDetailPage() {
       if (status === 409 && (code === 'PROFILE_CHANGED' || code === 'PROFILE_ALREADY_HANDLED')) {
         setRejecting(false);
         setStale(code === 'PROFILE_CHANGED'
-          ? 'Hồ sơ đã được người dùng cập nhật sau khi bạn mở trang. Thông tin vừa được làm mới, hãy xem lại trước khi quyết định.'
-          : 'Hồ sơ đã được người khác xử lý. Thông tin vừa được làm mới.');
+          ? t('Hồ sơ đã được người dùng cập nhật sau khi bạn mở trang. Thông tin vừa được làm mới, hãy xem lại trước khi quyết định.')
+          : t('Hồ sơ đã được người khác xử lý. Thông tin vừa được làm mới.'));
         setRefresh((value) => value + 1);
       } else if (status === 400) setReasonError((cause as Error).message);
       else setError((cause as Error).message);
     } finally { setBusy(false); }
   }
 
-  if (loading) return <section className="page-content"><p role="status">Đang tải hồ sơ…</p></section>;
+  if (loading) return <section className="page-content"><p role="status">{t('Đang tải hồ sơ…')}</p></section>;
   if (!profile) return <section className="page-content">
-    <p className="notice notice-error" role="alert">{error || 'Không tìm thấy hồ sơ.'}</p>
-    <button className="button" onClick={() => navigate('/profiles')}>Quay lại danh sách</button>
+    <p className="notice notice-error" role="alert">{error || t('Không tìm thấy hồ sơ.')}</p>
+    <button className="button" onClick={() => navigate('/profiles')}>{t('Quay lại danh sách')}</button>
   </section>;
 
   const rows: [string, string | null][] = [
-    ['Họ tên', profile.name], ['MSSV', profile.studentId], ['Email', profile.email], ['Số điện thoại', profile.phone],
-    ['Trường', profile.school], ['Cơ sở', profile.campus], ['Ngành học', profile.major], ['Niên khóa', profile.cohort],
+    [t('Họ tên'), profile.name], [t('MSSV'), profile.studentId], ['Email', profile.email], [t('Số điện thoại'), profile.phone],
+    [t('Trường'), profile.school], [t('Cơ sở'), profile.campus], [t('Ngành học'), profile.major], [t('Niên khóa'), profile.cohort],
     // Tình trạng học tập nằm trong bản chờ duyệt nên kiểm duyệt viên phải thấy trước khi quyết định.
-    ['Tình trạng học tập', profile.studyStatus === 'DA_TOT_NGHIEP' ? 'Đã tốt nghiệp' : profile.studyStatus === 'DANG_HOC' ? 'Đang học' : null],
+    [t('Tình trạng học tập'), profile.studyStatus === 'DA_TOT_NGHIEP' ? t('Đã tốt nghiệp') : profile.studyStatus === 'DANG_HOC' ? t('Đang học') : null],
   ];
   // Hồ sơ đã xử lý (duyệt hoặc từ chối) không quyết định lại được, server sẽ trả 409.
   const decidable = profile.profileStatus === 'CHO_DUYET';
@@ -86,33 +88,33 @@ export default function ProfileDetailPage() {
     {error && <p className="notice notice-error" role="alert">{error}</p>}
     <div className="profile-detail-grid">
       <div className="account-card">
-        <dl className="account-details">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Chưa cập nhật'}</dd></div>)}</dl>
-        <p className="form-help">Điểm uy tín hiện tại {profile.reputation} · Trạng thái {profile.profileStatus}</p>
-        {profile.rejectReason && <p className="notice">Lý do từ chối gần nhất: {profile.rejectReason}</p>}
+        <dl className="account-details">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || t('Chưa cập nhật')}</dd></div>)}</dl>
+        <p className="form-help">{t('Điểm uy tín hiện tại')} {profile.reputation} {t('· Trạng thái')} {profile.profileStatus}</p>
+        {profile.rejectReason && <p className="notice">{t('Lý do từ chối gần nhất:')} {profile.rejectReason}</p>}
       </div>
       <div className="account-card">
-        <h2>Ảnh thẻ sinh viên</h2>
+        <h2>{t('Ảnh thẻ sinh viên')}</h2>
         {cardUrl ? <a className="card-link" href={cardUrl} target="_blank" rel="noreferrer">
-          <img className="card-image" src={cardUrl} alt={`Ảnh thẻ của ${profile.name}`} />
-          <span className="form-help">Mở ảnh ở kích thước đầy đủ</span>
-        </a> : <p className="notice">Người dùng chưa tải ảnh thẻ.</p>}
+          <img className="card-image" src={cardUrl} alt={t('Ảnh thẻ của {0}', profile.name)} />
+          <span className="form-help">{t('Mở ảnh ở kích thước đầy đủ')}</span>
+        </a> : <p className="notice">{t('Người dùng chưa tải ảnh thẻ.')}</p>}
         {rejecting ? <div className="reject-box">
-          <label htmlFor="reject-reason">Lý do từ chối ({MIN_REASON}–{MAX_REASON} ký tự)
+          <label htmlFor="reject-reason">{t('Lý do từ chối (')}{MIN_REASON}–{MAX_REASON} {t('ký tự)')}
             <textarea id="reject-reason" rows={4} maxLength={MAX_REASON} value={reason} disabled={busy}
               aria-invalid={!!reasonError} aria-describedby={reasonError ? 'reject-reason-error' : undefined}
               onChange={(e) => { setReason(e.target.value); setReasonError(''); }} />
           </label>
           {reasonError && <p className="error" id="reject-reason-error" role="alert">{reasonError}</p>}
           <div className="form-options">
-            <button className="button button-primary" data-testid="confirm-reject" disabled={busy} onClick={() => void decide('reject')}>{busy ? 'Đang gửi…' : 'Xác nhận từ chối'}</button>
-            <button className="button" type="button" disabled={busy} onClick={() => { setRejecting(false); setReasonError(''); }}>Huỷ</button>
+            <button className="button button-primary" data-testid="confirm-reject" disabled={busy} onClick={() => void decide('reject')}>{busy ? t('Đang gửi…') : t('Xác nhận từ chối')}</button>
+            <button className="button" type="button" disabled={busy} onClick={() => { setRejecting(false); setReasonError(''); }}>{t('Huỷ')}</button>
           </div>
         </div> : <>
-          <button className="button button-primary" data-testid="approve" disabled={busy || !decidable} onClick={() => void decide('approve')}>{busy ? 'Đang xử lý…' : 'Chấp thuận'}</button>
-          <button className="button" data-testid="reject" disabled={busy || !decidable} onClick={() => setRejecting(true)}>Từ chối</button>
+          <button className="button button-primary" data-testid="approve" disabled={busy || !decidable} onClick={() => void decide('approve')}>{busy ? t('Đang xử lý…') : t('Chấp thuận')}</button>
+          <button className="button" data-testid="reject" disabled={busy || !decidable} onClick={() => setRejecting(true)}>{t('Từ chối')}</button>
         </>}
-        {!decidable && <p className="notice">Hồ sơ này đã được xử lý nên không thể duyệt hay từ chối lại.</p>}
-        <button className="button" disabled={busy} onClick={() => navigate('/profiles')}>Quay lại</button>
+        {!decidable && <p className="notice">{t('Hồ sơ này đã được xử lý nên không thể duyệt hay từ chối lại.')}</p>}
+        <button className="button" disabled={busy} onClick={() => navigate('/profiles')}>{t('Quay lại')}</button>
       </div>
     </div>
   </section>;

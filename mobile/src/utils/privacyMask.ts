@@ -1,6 +1,7 @@
+import { translate } from '../i18n';
 export function maskEmail(email?: string | null): string {
   const raw = (email ?? '').trim();
-  if (!raw) return 'Chưa cập nhật';
+  if (!raw) return translate('Chưa cập nhật');
   const atIndex = raw.indexOf('@');
   if (atIndex <= 0) return raw;
   const local = raw.slice(0, atIndex);
@@ -12,7 +13,7 @@ export function maskEmail(email?: string | null): string {
 
 export function maskPhone(phone?: string | null): string {
   const raw = (phone ?? '').trim();
-  if (!raw) return 'Chưa cập nhật';
+  if (!raw) return translate('Chưa cập nhật');
   const compact = raw.replace(/\s+/g, '');
   if (compact.length <= 4) {
     return `${compact[0] ?? '*'}***`;
@@ -27,7 +28,7 @@ export function maskPhone(phone?: string | null): string {
 
 export function maskStudentId(studentId?: string | null): string {
   const raw = (studentId ?? '').trim();
-  if (!raw) return 'Chưa cập nhật';
+  if (!raw) return translate('Chưa cập nhật');
   const chars = Array.from(raw);
   if (chars.length <= 4) {
     return `${chars[0] ?? '*'}${'•'.repeat(Math.max(2, chars.length - 1))}`;

@@ -1,3 +1,4 @@
+import { systemText, translate, useTranslation } from '../i18n';
 import {
   Fragment,
   useCallback,
@@ -62,38 +63,39 @@ const PHOTO_HEIGHT = 344;
 const HIGH_TRUST_THRESHOLD = 120;
 
 function formatListingExpiryChip(status: string, expiresAt?: string | null): string {
-  if (status === 'NHAP') return 'Chưa đăng';
-  if (status === 'DA_RUT') return 'Đã rút tin';
-  if (status === 'HET_HAN') return 'Đã hết hạn';
-  if (status === 'KET_THUC') return 'Đã kết thúc';
-  if (status === 'GIU_CHO') return 'Đang giữ chỗ';
-  if (!expiresAt) return '30 ngày';
+  if (status === 'NHAP') return translate('Chưa đăng');
+  if (status === 'DA_RUT') return translate('Đã rút tin');
+  if (status === 'HET_HAN') return translate('Đã hết hạn');
+  if (status === 'KET_THUC') return translate('Đã kết thúc');
+  if (status === 'GIU_CHO') return translate('Đang giữ chỗ');
+  if (!expiresAt) return translate('30 ngày');
   const ms = new Date(expiresAt).getTime();
-  if (Number.isNaN(ms)) return '30 ngày';
+  if (Number.isNaN(ms)) return translate('30 ngày');
   const daysLeft = Math.ceil((ms - Date.now()) / (24 * 60 * 60 * 1000));
-  if (daysLeft <= 0) return 'Hết hạn hôm nay';
-  return `Còn ${daysLeft} ngày`;
+  if (daysLeft <= 0) return translate('Hết hạn hôm nay');
+  return translate('Còn {0} ngày', daysLeft);
 }
 
 function getItemStatusMeta(status: InventoryItemStatus): { label: string; tone: StatusTone } {
   if (status === 'DANG_GIU') {
-    return { label: 'Đang giữ', tone: 'warning' };
+    return { label: translate('Đang giữ'), tone: 'warning' };
   }
   if (status === 'DA_CHUYEN_GIAO') {
-    return { label: 'Đã chuyển giao', tone: 'neutral' };
+    return { label: translate('Đã chuyển giao'), tone: 'neutral' };
   }
-  return { label: 'Khả dụng', tone: 'success' };
+  return { label: translate('Khả dụng'), tone: 'success' };
 }
 
 function sanitizeErrorMessage(message: string): string {
   const trimmed = message.trim();
   if (!trimmed || trimmed.startsWith('API ')) {
-    return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    return translate('Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   return trimmed;
 }
 
 export default function ListingScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'Listing'>>();
   const { width: windowWidth } = useWindowDimensions();
@@ -185,14 +187,14 @@ export default function ListingScreen() {
 
   const categoryBreadcrumb = useMemo(() => {
     const cat = detail?.category;
-    const catName = cat?.name ?? display?.categoryName ?? null;
+    const catName = systemText(cat?.name ?? display?.categoryName ?? null);
     if (!catName) return null;
     if (cat?.parentId) {
       const parent = categories.find((entry) => entry.id === cat.parentId);
-      if (parent?.name) return `${parent.name} › ${catName}`;
+      if (parent?.name) return `${systemText(parent.name)} › ${catName}`;
     }
     return catName;
-  }, [categories, detail?.category, display?.categoryName]);
+  }, [t, categories, detail?.category, display?.categoryName]);
 
   const handleRetry = useCallback(() => {
     if (listingId) {
@@ -252,9 +254,9 @@ export default function ListingScreen() {
         <EmptyState
           testID="listing-not-found"
           icon="eye-off"
-          title="Tin không tồn tại hoặc đã bị ẩn"
-          subtitle="Tin đăng này có thể đã bị xóa, rút tin, hết hạn hoặc bị ẩn do vi phạm quy định."
-          primaryActionLabel="Quay lại tìm kiếm"
+          title={t('Tin không tồn tại hoặc đã bị ẩn')}
+          subtitle={t('Tin đăng này có thể đã bị xóa, rút tin, hết hạn hoặc bị ẩn do vi phạm quy định.')}
+          primaryActionLabel={t('Quay lại tìm kiếm')}
           primaryActionTestID="back-to-search-button"
           onPrimaryAction={() => navigation.navigate('Listings')}
         />
@@ -267,7 +269,7 @@ export default function ListingScreen() {
     return (
       <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.centerPage}>
         <ActivityIndicator size="large" color={semantic.color.accent} />
-        <Text style={styles.loadingText}>Đang tải chi tiết tin đăng…</Text>
+        <Text style={styles.loadingText}>{t('Đang tải chi tiết tin đăng…')}</Text>
       </SafeAreaView>
     );
   }
@@ -279,19 +281,19 @@ export default function ListingScreen() {
         <View style={styles.errorContainer} testID="listing-detail-error">
           <InlineBanner
             tone="danger"
-            title="Không thể tải chi tiết tin"
+            title={t('Không thể tải chi tiết tin')}
             message={sanitizeErrorMessage(detailError)}
-            actionLabel="Thử lại"
+            actionLabel={t('Thử lại')}
             actionTestID="detail-retry-button"
             onActionPress={handleRetry}
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Quay lại tìm kiếm"
+            accessibilityLabel={t('Quay lại tìm kiếm')}
             onPress={() => navigation.navigate('Listings')}
             style={({ pressed }) => [styles.errorBackBtn, pressed && styles.pressedControl]}
           >
-            <Text style={styles.errorBackText}>Quay lại tìm kiếm</Text>
+            <Text style={styles.errorBackText}>{t('Quay lại tìm kiếm')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -325,7 +327,7 @@ export default function ListingScreen() {
       : null;
   const hasTextbookInfo = Boolean(display.courseCode || display.courseName || display.author);
   const postedDate = formatShortDate(display.publishedAt ?? display.createdAt);
-  const locationZoneName = display.locationName ?? display.locationCode ?? 'ĐHQG-HCM';
+  const locationZoneName = systemText(display.locationName) ?? display.locationCode ?? t('ĐHQG-HCM');
   const matchedLocationZone =
     safeLocations.find((z) => z.code === display.locationCode) ?? null;
   const resolvedLatitude = display.latitude ?? matchedLocationZone?.latitude ?? null;
@@ -386,8 +388,8 @@ export default function ListingScreen() {
 
   const showUpcomingFeatureNotice = (featureLabel: string) => {
     Alert.alert(
-      'Tính năng sắp ra mắt',
-      `Tính năng ${featureLabel} đang được hoàn thiện và sẽ sớm ra mắt.`,
+      t('Tính năng sắp ra mắt'),
+      t('Tính năng {0} đang được hoàn thiện và sẽ sớm ra mắt.', featureLabel),
     );
   };
 
@@ -399,10 +401,10 @@ export default function ListingScreen() {
     try {
       await useSellerListings.getState().withdraw(display.id, display.version);
       await loadDetail(display.id);
-      setOwnerNotice('Đã rút tin khỏi hiển thị công khai và giải phóng liên kết đồ vật.');
+      setOwnerNotice(t('Đã rút tin khỏi hiển thị công khai và giải phóng liên kết đồ vật.'));
     } catch (err) {
       if (!isRestrictedError(err)) {
-        const parsed = extractApiError(err, 'Không thể rút tin đăng.');
+        const parsed = extractApiError(err, t('Không thể rút tin đăng.'));
         setOwnerError(parsed.message);
       }
     } finally {
@@ -413,15 +415,15 @@ export default function ListingScreen() {
   const handleOwnerWithdrawPress = () => {
     if (!canOwnerWithdraw || ownerBusy) return;
     const comboNote = display.isCombo
-      ? `Toàn bộ ${comboItemCount} đồ vật trong combo sẽ được giải phóng liên kết khỏi tin này.`
-      : 'Đồ vật gắn với tin sẽ được giải phóng liên kết khỏi tin này.';
+      ? t('Toàn bộ {0} đồ vật trong combo sẽ được giải phóng liên kết khỏi tin này.', comboItemCount)
+      : t('Đồ vật gắn với tin sẽ được giải phóng liên kết khỏi tin này.');
     Alert.alert(
-      'Xác nhận rút tin',
-      `Rút tin "${display.title}" sẽ ngừng hiển thị với người mua và hoàn lại 1 suất hạn mức (nếu đang công khai). ${comboNote}`,
+      t('Xác nhận rút tin'),
+      t('Rút tin "{0}" sẽ ngừng hiển thị với người mua và hoàn lại 1 suất hạn mức (nếu đang công khai). {1}', display.title, comboNote),
       [
-        { text: 'Hủy', style: 'cancel' },
+        { text: t('Hủy'), style: 'cancel' },
         {
-          text: 'Rút tin',
+          text: t('Rút tin'),
           style: 'destructive',
           onPress: () => void performOwnerWithdraw(),
         },
@@ -437,10 +439,10 @@ export default function ListingScreen() {
     try {
       await useSellerListings.getState().publish(display.id, display.version);
       await loadDetail(display.id);
-      setOwnerNotice('Đã công khai tin đăng thành công.');
+      setOwnerNotice(t('Đã công khai tin đăng thành công.'));
     } catch (err) {
       if (!isRestrictedError(err)) {
-        const parsed = extractApiError(err, 'Không thể công khai tin đăng.');
+        const parsed = extractApiError(err, t('Không thể công khai tin đăng.'));
         setOwnerError(parsed.message);
       }
     } finally {
@@ -462,7 +464,7 @@ export default function ListingScreen() {
       }
     } catch (err) {
       if (!isRestrictedError(err)) {
-        const parsed = extractApiError(err, 'Không thể xóa tin đăng.');
+        const parsed = extractApiError(err, t('Không thể xóa tin đăng.'));
         setOwnerError(parsed.message);
       }
     } finally {
@@ -473,12 +475,12 @@ export default function ListingScreen() {
   const handleOwnerDeletePress = () => {
     if (!canOwnerDelete || ownerBusy) return;
     Alert.alert(
-      'Xác nhận xóa tin',
-      `Bạn có chắc chắn muốn xóa vĩnh viễn tin "${display.title}"? Các liên kết với Kho đồ cá nhân sẽ được gỡ bỏ.`,
+      t('Xác nhận xóa tin'),
+      t('Bạn có chắc chắn muốn xóa vĩnh viễn tin "{0}"? Các liên kết với Kho đồ cá nhân sẽ được gỡ bỏ.', display.title),
       [
-        { text: 'Hủy', style: 'cancel' },
+        { text: t('Hủy'), style: 'cancel' },
         {
-          text: 'Xóa tin',
+          text: t('Xóa tin'),
           style: 'destructive',
           onPress: () => void performOwnerDelete(),
         },
@@ -494,10 +496,10 @@ export default function ListingScreen() {
     try {
       await useSellerListings.getState().renew(display.id, display.version);
       await loadDetail(display.id);
-      setOwnerNotice('Đã gia hạn tin thêm 30 ngày.');
+      setOwnerNotice(t('Đã gia hạn tin thêm 30 ngày.'));
     } catch (err) {
       if (!isRestrictedError(err)) {
-        const parsed = extractApiError(err, 'Không thể gia hạn tin đăng.');
+        const parsed = extractApiError(err, t('Không thể gia hạn tin đăng.'));
         setOwnerError(parsed.message);
       }
     } finally {
@@ -518,7 +520,7 @@ export default function ListingScreen() {
       });
     } catch (err) {
       if (!isRestrictedError(err)) {
-        const parsed = extractApiError(err, 'Không thể mở cuộc hội thoại.');
+        const parsed = extractApiError(err, t('Không thể mở cuộc hội thoại.'));
         setOwnerError(parsed.message);
       }
     } finally {
@@ -603,8 +605,8 @@ export default function ListingScreen() {
   const isHighTrustSeller = display.seller.reputationScore >= HIGH_TRUST_THRESHOLD;
   const ratingText =
     display.seller.reviewCount > 0 && display.seller.averageRating !== null
-      ? `${display.seller.averageRating.toFixed(1)} (${display.seller.reviewCount} đánh giá)`
-      : 'Chưa có đánh giá';
+      ? t('{0} ({1} đánh giá)', display.seller.averageRating.toFixed(1), display.seller.reviewCount)
+      : t('Chưa có đánh giá');
 
   const ownerStatusBannerTone =
     display.status === 'AN'
@@ -615,20 +617,20 @@ export default function ListingScreen() {
 
   const textbookRows: { key: string; text: string }[] = [];
   if (display.courseCode) {
-    textbookRows.push({ key: 'courseCode', text: `Mã môn học: ${display.courseCode}` });
+    textbookRows.push({ key: 'courseCode', text: t('Mã môn học: {0}', display.courseCode) });
   }
   if (display.courseName) {
-    textbookRows.push({ key: 'courseName', text: `Tên môn học: ${display.courseName}` });
+    textbookRows.push({ key: 'courseName', text: t('Tên môn học: {0}', display.courseName) });
   }
   if (display.author) {
-    textbookRows.push({ key: 'author', text: `Tác giả: ${display.author}` });
+    textbookRows.push({ key: 'author', text: t('Tác giả: {0}', display.author) });
   }
 
   const actionSheetOptions: ActionSheetOption[] = isOwner
     ? [
         {
           key: 'edit',
-          label: 'Sửa tin',
+          label: t('Sửa tin'),
           icon: 'edit-2',
           disabled: !canOwnerEdit || ownerBusy,
           onPress: () => navigation.navigate('EditListing', { id: display.id }),
@@ -638,7 +640,7 @@ export default function ListingScreen() {
           ? [
               {
                 key: 'publish',
-                label: display.status === 'NHAP' ? 'Công khai' : 'Công khai lại',
+                label: display.status === 'NHAP' ? t('Công khai') : t('Công khai lại'),
                 icon: 'send' as const,
                 disabled: ownerBusy,
                 onPress: () => void handleOwnerPublishPress(),
@@ -650,7 +652,7 @@ export default function ListingScreen() {
           ? [
               {
                 key: 'renew',
-                label: 'Gia hạn +30 ngày',
+                label: t('Gia hạn +30 ngày'),
                 icon: 'refresh-cw' as const,
                 disabled: ownerBusy,
                 onPress: () => void handleOwnerRenewPress(),
@@ -662,7 +664,7 @@ export default function ListingScreen() {
           ? [
               {
                 key: 'withdraw',
-                label: 'Rút tin',
+                label: t('Rút tin'),
                 icon: 'eye-off' as const,
                 destructive: true,
                 disabled: ownerBusy,
@@ -675,7 +677,7 @@ export default function ListingScreen() {
           ? [
               {
                 key: 'delete',
-                label: 'Xóa tin',
+                label: t('Xóa tin'),
                 icon: 'trash-2' as const,
                 destructive: true,
                 disabled: ownerBusy,
@@ -688,8 +690,8 @@ export default function ListingScreen() {
           key: 'orders',
           label:
             detail && detail.pendingRequestCount > 0
-              ? `Yêu cầu giữ chỗ (${detail.pendingRequestCount})`
-              : 'Giao dịch của tin này',
+              ? t('Yêu cầu giữ chỗ ({0})', detail.pendingRequestCount)
+              : t('Giao dịch của tin này'),
           icon: 'shopping-bag',
           onPress: () =>
             navigation.navigate('Orders', {
@@ -703,14 +705,14 @@ export default function ListingScreen() {
         },
         {
           key: 'manage',
-          label: 'Quản lý tin của tôi',
+          label: t('Quản lý tin của tôi'),
           icon: 'layers',
           onPress: () => navigation.navigate('MyListings'),
           testID: 'action-sheet-manage',
         },
         {
           key: 'refresh',
-          label: 'Tải lại thông tin',
+          label: t('Tải lại thông tin'),
           icon: 'refresh-cw',
           onPress: handleRetry,
           testID: 'action-sheet-refresh',
@@ -719,7 +721,7 @@ export default function ListingScreen() {
     : [
         {
           key: 'reputation',
-          label: 'Tìm hiểu điểm uy tín',
+          label: t('Tìm hiểu điểm uy tín'),
           icon: 'award',
           onPress: () => setReputationSheetOpen(true),
           testID: 'action-sheet-reputation',
@@ -728,7 +730,7 @@ export default function ListingScreen() {
           ? [
               {
                 key: 'seller-reviews',
-                label: 'Xem đánh giá người bán',
+                label: t('Xem đánh giá người bán'),
                 icon: 'star' as const,
                 onPress: () =>
                   navigation.navigate('SellerReviews', {
@@ -743,14 +745,14 @@ export default function ListingScreen() {
           : []),
         {
           key: 'refresh',
-          label: 'Tải lại thông tin',
+          label: t('Tải lại thông tin'),
           icon: 'refresh-cw',
           onPress: handleRetry,
           testID: 'action-sheet-refresh',
         },
         {
           key: 'report',
-          label: 'Báo cáo tin này',
+          label: t('Báo cáo tin này'),
           icon: 'alert-triangle',
           destructive: true,
           disabled: reportDisabled,
@@ -761,7 +763,7 @@ export default function ListingScreen() {
           ? [
               {
                 key: 'report-seller',
-                label: 'Báo cáo người bán',
+                label: t('Báo cáo người bán'),
                 icon: 'flag' as const,
                 destructive: true,
                 disabled: reportDisabled,
@@ -775,10 +777,10 @@ export default function ListingScreen() {
   const expiryChipText = formatListingExpiryChip(display.status, display.expiresAt);
   const displayItemCount = detail?.items.length || Math.max(1, display.itemCount);
   const listingTypeReadable = display.isCombo
-    ? 'Bán theo bộ'
+    ? t('Bán theo bộ')
     : isFree
-      ? 'Cho tặng'
-      : 'Bán lẻ';
+      ? t('Cho tặng')
+      : t('Bán lẻ');
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.container}>
@@ -795,7 +797,7 @@ export default function ListingScreen() {
                 testID="listing-detail-error"
                 tone="danger"
                 message={sanitizeErrorMessage(detailError)}
-                actionLabel="Thử lại"
+                actionLabel={t('Thử lại')}
                 actionTestID="detail-retry-button"
                 onActionPress={handleRetry}
               />
@@ -827,7 +829,7 @@ export default function ListingScreen() {
                         key={`${uri}-${index}`}
                         testID={index === activePhotoIndex ? 'gallery-zoom-trigger' : undefined}
                         accessibilityRole="button"
-                        accessibilityLabel={`Xem ảnh lớn ${index + 1}/${images.length}`}
+                        accessibilityLabel={t('Xem ảnh lớn {0}/{1}', index + 1, images.length)}
                         onPress={openLightbox}
                       >
                         <MediaImage
@@ -836,7 +838,7 @@ export default function ListingScreen() {
                           authToken={mediaAuthToken}
                           style={{ width: stageWidth, height: PHOTO_HEIGHT }}
                           resizeMode="cover"
-                          accessibilityLabel={`${display.title} - ảnh ${index + 1}`}
+                          accessibilityLabel={t('{0} - ảnh {1}', display.title, index + 1)}
                         />
                       </Pressable>
                     ))}
@@ -845,7 +847,7 @@ export default function ListingScreen() {
                   <Pressable
                     testID="gallery-zoom-trigger"
                     accessibilityRole="button"
-                    accessibilityLabel="Xem ảnh phóng to"
+                    accessibilityLabel={t('Xem ảnh phóng to')}
                     onPress={openLightbox}
                   >
                     <MediaImage
@@ -854,7 +856,7 @@ export default function ListingScreen() {
                       authToken={mediaAuthToken}
                       style={styles.singlePhoto}
                       resizeMode="cover"
-                      accessibilityLabel={`${display.title} - ảnh 1`}
+                      accessibilityLabel={t('{0} - ảnh 1', display.title)}
                     />
                   </Pressable>
                 )}
@@ -864,7 +866,7 @@ export default function ListingScreen() {
                   onPress={() => setMoreSheetOpen(true)}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="Tùy chọn tin đăng"
+                  accessibilityLabel={t('Tùy chọn tin đăng')}
                   style={({ pressed }) => [styles.galleryMoreBtn, pressed && styles.pressedControl]}
                 >
                   <Icon name="more-horizontal" size={18} color={semantic.color.textInverse} />
@@ -875,11 +877,11 @@ export default function ListingScreen() {
                   onPress={openLightbox}
                   hitSlop={6}
                   accessibilityRole="button"
-                  accessibilityLabel="Phóng to ảnh"
+                  accessibilityLabel={t('Phóng to ảnh')}
                   style={({ pressed }) => [styles.zoomPill, pressed && styles.pressedControl]}
                 >
                   <Icon name="maximize-2" size={12} color={semantic.color.textInverse} />
-                  <Text style={styles.counterText}>Phóng to</Text>
+                  <Text style={styles.counterText}>{t('Phóng to')}</Text>
                 </Pressable>
 
                 <View style={styles.counterBadge} testID="gallery-counter">
@@ -893,7 +895,7 @@ export default function ListingScreen() {
                     <Pressable
                       testID="gallery-prev"
                       accessibilityRole="button"
-                      accessibilityLabel="Ảnh trước"
+                      accessibilityLabel={t('Ảnh trước')}
                       hitSlop={8}
                       onPress={() => goToPhoto(activePhotoIndex - 1)}
                       style={({ pressed }) => [
@@ -907,7 +909,7 @@ export default function ListingScreen() {
                     <Pressable
                       testID="gallery-next"
                       accessibilityRole="button"
-                      accessibilityLabel="Ảnh tiếp theo"
+                      accessibilityLabel={t('Ảnh tiếp theo')}
                       hitSlop={8}
                       onPress={() => goToPhoto(activePhotoIndex + 1)}
                       style={({ pressed }) => [
@@ -936,7 +938,7 @@ export default function ListingScreen() {
                         key={`${uri}-${index}`}
                         testID={`gallery-thumb-${index}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`Chọn ảnh ${index + 1}`}
+                        accessibilityLabel={t('Chọn ảnh {0}', index + 1)}
                         accessibilityState={{ selected: active }}
                         onPress={() => goToPhoto(index)}
                         style={[
@@ -954,13 +956,13 @@ export default function ListingScreen() {
           ) : (
             <View style={styles.noPhotoStage}>
               <Icon name="image" size={32} color={semantic.color.textSecondary} />
-              <Text style={styles.captionText}>Tin đăng chưa có hình ảnh đính kèm.</Text>
+              <Text style={styles.captionText}>{t('Tin đăng chưa có hình ảnh đính kèm.')}</Text>
               <Pressable
                 testID="listing-more-button"
                 onPress={() => setMoreSheetOpen(true)}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Tùy chọn tin đăng"
+                accessibilityLabel={t('Tùy chọn tin đăng')}
                 style={({ pressed }) => [styles.galleryMoreBtn, pressed && styles.pressedControl]}
               >
                 <Icon name="more-horizontal" size={18} color={semantic.color.textInverse} />
@@ -989,7 +991,7 @@ export default function ListingScreen() {
               <StatusIndicator
                 variant="soft"
                 tone="accent"
-                label={`Combo · ${comboItemCount} món`}
+                label={t('Combo · {0} món', comboItemCount)}
               />
             ) : null}
           </View>
@@ -1005,17 +1007,17 @@ export default function ListingScreen() {
                   <Pressable
                     testID="listing-category-shortcut"
                     accessibilityRole="button"
-                    accessibilityLabel={`Xem thêm tin trong danh mục ${categoryBreadcrumb}`}
+                    accessibilityLabel={t('Xem thêm tin trong danh mục {0}', categoryBreadcrumb)}
                     onPress={() => handleFilterShortcut({ categoryId: display.categoryId! })}
                     style={({ pressed }) => [pressed && styles.pressedControl]}
                   >
                     <Text style={styles.breadcrumbLink} testID="listing-category">
-                      Danh mục: {categoryBreadcrumb}
+                      {t('Danh mục:')} {categoryBreadcrumb}
                     </Text>
                   </Pressable>
                 ) : (
                   <Text style={styles.breadcrumbText} testID="listing-category">
-                    Danh mục: {categoryBreadcrumb}
+                    {t('Danh mục:')} {categoryBreadcrumb}
                   </Text>
                 )
               ) : null}
@@ -1023,13 +1025,13 @@ export default function ListingScreen() {
                 <Text style={styles.breadcrumbDot}>·</Text>
               ) : null}
               {postedDate ? (
-                <Text style={styles.breadcrumbText}>Đăng ngày: {postedDate}</Text>
+                <Text style={styles.breadcrumbText}>{t('Đăng ngày:')} {postedDate}</Text>
               ) : null}
               {display.courseCode ? (
                 <Pressable
                   testID="listing-course-shortcut"
                   accessibilityRole="button"
-                  accessibilityLabel={`Tìm tin cùng mã môn ${display.courseCode}`}
+                  accessibilityLabel={t('Tìm tin cùng mã môn {0}', display.courseCode)}
                   onPress={() => handleFilterShortcut({ courseCode: display.courseCode! })}
                   style={({ pressed }) => [
                     styles.courseShortcutPill,
@@ -1046,19 +1048,19 @@ export default function ListingScreen() {
           {/* Quick Spec Strip (flat tonal tiles, zero nested cards) */}
           <View style={styles.quickSpecGrid} testID="listing-quick-specs">
             <View style={styles.quickSpecCell}>
-              <Text style={styles.quickSpecLabel}>Hình thức</Text>
+              <Text style={styles.quickSpecLabel}>{t('Hình thức')}</Text>
               <Text style={styles.quickSpecValue} numberOfLines={1}>
                 {listingTypeReadable}
               </Text>
             </View>
             <View style={styles.quickSpecCell}>
-              <Text style={styles.quickSpecLabel}>Số lượng</Text>
+              <Text style={styles.quickSpecLabel}>{t('Số lượng')}</Text>
               <Text style={styles.quickSpecValue} numberOfLines={1}>
-                {displayItemCount} món đồ
+                {displayItemCount} {t('món đồ')}
               </Text>
             </View>
             <View style={styles.quickSpecCell}>
-              <Text style={styles.quickSpecLabel}>Thời hạn</Text>
+              <Text style={styles.quickSpecLabel}>{t('Thời hạn')}</Text>
               <Text style={styles.quickSpecValue} numberOfLines={1}>
                 {expiryChipText}
               </Text>
@@ -1070,12 +1072,12 @@ export default function ListingScreen() {
               <View style={styles.agreedDealHeader}>
                 <View style={styles.agreedDealTitleRow}>
                   <Icon name="check-circle" size={16} color={semantic.color.success} />
-                  <Text style={styles.agreedDealTitle}>Giá bạn đã chốt qua chat</Text>
+                  <Text style={styles.agreedDealTitle}>{t('Giá bạn đã chốt qua chat')}</Text>
                 </View>
                 {negotiatedSavings > 0 ? (
                   <View style={styles.agreedDealSavingsPill}>
                     <Text style={styles.agreedDealSavingsText}>
-                      Tiết kiệm {formatVnd(negotiatedSavings)}
+                      {t('Tiết kiệm')} {formatVnd(negotiatedSavings)}
                     </Text>
                   </View>
                 ) : null}
@@ -1090,13 +1092,13 @@ export default function ListingScreen() {
               </View>
               <View style={styles.agreedDealFooter}>
                 <Text style={styles.agreedDealCaption}>
-                  Giá thỏa thuận này sẽ tự động áp dụng khi bạn gửi yêu cầu giữ chỗ.
+                  {t('Giá thỏa thuận này sẽ tự động áp dụng khi bạn gửi yêu cầu giữ chỗ.')}
                 </Text>
                 {viewerConversationId ? (
                   <Pressable
                     testID="listing-agreed-open-chat"
                     accessibilityRole="button"
-                    accessibilityLabel="Mở hội thoại"
+                    accessibilityLabel={t('Mở hội thoại')}
                     onPress={() =>
                       navigation.navigate('Chat', { conversationId: viewerConversationId })
                     }
@@ -1105,7 +1107,7 @@ export default function ListingScreen() {
                       pressed && styles.pressedControl,
                     ]}
                   >
-                    <Text style={styles.agreedDealChatLinkText}>Mở hội thoại</Text>
+                    <Text style={styles.agreedDealChatLinkText}>{t('Mở hội thoại')}</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -1116,9 +1118,9 @@ export default function ListingScreen() {
             <InlineBanner
               testID="listing-pending-order-banner"
               tone="warning"
-              title="Bạn đã gửi yêu cầu giữ chỗ"
-              message="Đang chờ người bán phản hồi."
-              actionLabel="Xem yêu cầu"
+              title={t('Bạn đã gửi yêu cầu giữ chỗ')}
+              message={t('Đang chờ người bán phản hồi.')}
+              actionLabel={t('Xem yêu cầu')}
               actionTestID="listing-view-pending-order-btn"
               onActionPress={() =>
                 navigation.navigate('OrderDetail', { id: viewerPendingOrderId })
@@ -1131,13 +1133,13 @@ export default function ListingScreen() {
             <InlineBanner
               testID="reserved-banner"
               tone="warning"
-              title={display.activeTransactionId ? 'Giao dịch giữ chỗ của bạn' : 'Tin đang được giữ chỗ'}
+              title={display.activeTransactionId ? t('Giao dịch giữ chỗ của bạn') : t('Tin đang được giữ chỗ')}
               message={
                 display.activeTransactionId
-                  ? 'Mở giao dịch để theo dõi bàn giao và xác nhận.'
-                  : 'Tin hiện đang được giữ chỗ cho giao dịch khác.'
+                  ? t('Mở giao dịch để theo dõi bàn giao và xác nhận.')
+                  : t('Tin hiện đang được giữ chỗ cho giao dịch khác.')
               }
-              actionLabel={display.activeTransactionId ? 'Mở giao dịch' : undefined}
+              actionLabel={display.activeTransactionId ? t('Mở giao dịch') : undefined}
               actionTestID="listing-open-transaction-btn"
               onActionPress={
                 display.activeTransactionId
@@ -1152,8 +1154,8 @@ export default function ListingScreen() {
             <InlineBanner
               testID="unavailable-items-banner"
               tone="warning"
-              title="Một hoặc nhiều đồ vật trong tin hiện đang được giữ/chuyển giao ở tin khác"
-              message="Tin đăng tạm thời không khả dụng để giữ chỗ cho đến khi các đồ vật trở lại trạng thái khả dụng."
+              title={t('Một hoặc nhiều đồ vật trong tin hiện đang được giữ/chuyển giao ở tin khác')}
+              message={t('Tin đăng tạm thời không khả dụng để giữ chỗ cho đến khi các đồ vật trở lại trạng thái khả dụng.')}
               style={styles.statusBannerSpacing}
             />
           ) : null}
@@ -1162,19 +1164,19 @@ export default function ListingScreen() {
             <InlineBanner
               testID="owner-status-banner"
               tone={ownerStatusBannerTone}
-              title={`Trạng thái tin của bạn: ${statusMeta.label}`}
+              title={t('Trạng thái tin của bạn: {0}', statusMeta.label)}
               message={
                 display.status === 'GIU_CHO'
-                  ? 'Tin đang được giữ chỗ cho giao dịch nên tạm khóa chỉnh sửa.'
+                  ? t('Tin đang được giữ chỗ cho giao dịch nên tạm khóa chỉnh sửa.')
                   : display.status === 'AN'
-                    ? `Tin đang bị ẩn.${detail?.hiddenReason ? ` Lý do: ${detail.hiddenReason}` : ''}`
-                    : 'Tin hiện không hiển thị công khai trong kết quả tìm kiếm.'
+                    ? t('Tin đang bị ẩn.{0}', detail?.hiddenReason ? t(' Lý do: {0}', detail.hiddenReason) : '')
+                    : t('Tin hiện không hiển thị công khai trong kết quả tìm kiếm.')
               }
               actionLabel={
                 display.status === 'GIU_CHO'
                   ? display.activeTransactionId
-                    ? 'Mở giao dịch'
-                    : 'Xem giao dịch giữ chỗ'
+                    ? t('Mở giao dịch')
+                    : t('Xem giao dịch giữ chỗ')
                   : undefined
               }
               actionTestID={
@@ -1209,9 +1211,9 @@ export default function ListingScreen() {
               testID="owner-pending-requests-banner"
               tone="warning"
               icon="inbox"
-              title={`Có ${detail.pendingRequestCount} yêu cầu giữ chỗ đang chờ duyệt`}
-              message="Xem thông tin người mua và phản hồi để chính thức khóa giữ chỗ cho tin này."
-              actionLabel="Xem yêu cầu giữ chỗ"
+              title={t('Có {0} yêu cầu giữ chỗ đang chờ duyệt', detail.pendingRequestCount)}
+              message={t('Xem thông tin người mua và phản hồi để chính thức khóa giữ chỗ cho tin này.')}
+              actionLabel={t('Xem yêu cầu giữ chỗ')}
               actionTestID="owner-view-pending-requests-button"
               onActionPress={() =>
                 navigation.navigate('Orders', {
@@ -1233,7 +1235,7 @@ export default function ListingScreen() {
           testID="seller-trust-card"
           onPress={() => setReputationSheetOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel={`Xem thông tin uy tín của ${display.seller.displayName}`}
+          accessibilityLabel={t('Xem thông tin uy tín của {0}', display.seller.displayName)}
           style={({ pressed }) => [styles.sellerStrip, pressed && styles.rowPressed]}
         >
           <UserAvatar
@@ -1249,17 +1251,17 @@ export default function ListingScreen() {
               </Text>
               <View style={styles.verifiedTag}>
                 <Icon name="check-circle" size={11} color={semantic.color.freeFg} />
-                <Text style={styles.verifiedTagText}>ĐHQG</Text>
+                <Text style={styles.verifiedTagText}>{t('ĐHQG')}</Text>
               </View>
             </View>
             <Text style={styles.sellerZone} numberOfLines={1}>
-              Khu vực {locationZoneName}
+              {t('Khu vực')} {locationZoneName}
             </Text>
           </View>
 
           <View style={styles.sellerMetrics}>
             <Text style={styles.reputationText}>
-              Điểm uy tín: {display.seller.reputationScore}
+              {t('Điểm uy tín:')} {display.seller.reputationScore}
             </Text>
             <View style={styles.ratingRow}>
               <Icon
@@ -1284,17 +1286,17 @@ export default function ListingScreen() {
 
         {/* Section C — Description, Condition & Textbook Metadata */}
         <View style={styles.section}>
-          <SectionHeading title="Thông tin chi tiết" />
+          <SectionHeading title={t('Thông tin chi tiết')} />
 
           <View style={styles.detailBlock}>
-            <Text style={styles.detailLabel}>Tình trạng</Text>
-            <Text style={styles.bodyText}>{display.condition || 'Chưa cập nhật'}</Text>
+            <Text style={styles.detailLabel}>{t('Tình trạng')}</Text>
+            <Text style={styles.bodyText}>{display.condition || t('Chưa cập nhật')}</Text>
           </View>
 
           <View style={styles.detailBlock}>
-            <Text style={styles.detailLabel}>Mô tả</Text>
+            <Text style={styles.detailLabel}>{t('Mô tả')}</Text>
             <Text style={styles.bodyText}>
-              {display.description || 'Chưa có mô tả chi tiết.'}
+              {display.description || t('Chưa có mô tả chi tiết.')}
             </Text>
           </View>
 
@@ -1303,7 +1305,7 @@ export default function ListingScreen() {
               <HairlineDivider spacing={primitive.space[1]} />
               <View style={styles.textbookHeader}>
                 <Icon name="book-open" size={16} color={semantic.color.textSecondary} />
-                <Text style={styles.textbookTitle}>Thông tin giáo trình</Text>
+                <Text style={styles.textbookTitle}>{t('Thông tin giáo trình')}</Text>
               </View>
               <View style={styles.textbookTable}>
                 {textbookRows.map((row, index) => (
@@ -1326,12 +1328,12 @@ export default function ListingScreen() {
           <SectionHeading
             title={
               display.isCombo
-                ? `Đồ vật trong combo (${detail?.items.length ?? comboItemCount} món)`
-                : 'Đồ vật trong tin'
+                ? t('Đồ vật trong combo ({0} món)', detail?.items.length ?? comboItemCount)
+                : t('Đồ vật trong tin')
             }
             subtitle={
               display.isCombo
-                ? 'Giao dịch nguyên bộ, không tách lẻ.'
+                ? t('Giao dịch nguyên bộ, không tách lẻ.')
                 : undefined
             }
           />
@@ -1339,7 +1341,7 @@ export default function ListingScreen() {
           {detailLoading && !detail ? (
             <View style={styles.inlineLoading}>
               <ActivityIndicator size="small" color={semantic.color.accent} />
-              <Text style={styles.captionText}>Đang tải danh sách đồ vật…</Text>
+              <Text style={styles.captionText}>{t('Đang tải danh sách đồ vật…')}</Text>
             </View>
           ) : detail && detail.items.length > 0 ? (
             <View style={styles.itemsList}>
@@ -1378,7 +1380,7 @@ export default function ListingScreen() {
               })}
             </View>
           ) : (
-            <Text style={styles.captionText}>Chưa có thông tin chi tiết đồ vật trong tin.</Text>
+            <Text style={styles.captionText}>{t('Chưa có thông tin chi tiết đồ vật trong tin.')}</Text>
           )}
         </View>
 
@@ -1386,7 +1388,7 @@ export default function ListingScreen() {
 
         {/* Section E — Meeting Location, Distance & Subtle Report Link */}
         <View style={styles.section} testID="location-card">
-          <SectionHeading title="Địa điểm giao dịch" />
+          <SectionHeading title={t('Địa điểm giao dịch')} />
 
           <View style={styles.locationRow}>
             <View style={styles.locationIconBadge}>
@@ -1399,7 +1401,7 @@ export default function ListingScreen() {
               ) : null}
               {typeof display.distanceKm === 'number' && Number.isFinite(display.distanceKm) ? (
                 <Text style={styles.captionText}>
-                  Khoảng cách ước tính: ~{display.distanceKm.toFixed(1)} km
+                  {t('Khoảng cách ước tính: ~')}{display.distanceKm.toFixed(1)} km
                 </Text>
               ) : null}
             </View>
@@ -1419,13 +1421,13 @@ export default function ListingScreen() {
           <View style={styles.handoffTipRow}>
             <Icon name="shield" size={14} color={semantic.color.freeFg} />
             <Text style={styles.handoffTipText}>
-              Ưu tiên gặp trực tiếp tại sảnh KTX hoặc cổng trường.
+              {t('Ưu tiên gặp trực tiếp tại sảnh KTX hoặc cổng trường.')}
             </Text>
           </View>
 
           {isOwner && !canOwnerEdit ? (
             <Text style={styles.helperNote}>
-              Tin đang giữ chỗ hoặc đã đóng nên không thể chỉnh sửa.
+              {t('Tin đang giữ chỗ hoặc đã đóng nên không thể chỉnh sửa.')}
             </Text>
           ) : null}
 
@@ -1433,17 +1435,17 @@ export default function ListingScreen() {
             <>
               {!isAuthenticated ? (
                 <Text style={styles.helperNote}>
-                  Đăng nhập để nhắn tin, đề nghị giá hoặc gửi yêu cầu giữ chỗ với người bán.
+                  {t('Đăng nhập để nhắn tin, đề nghị giá hoặc gửi yêu cầu giữ chỗ với người bán.')}
                 </Text>
               ) : !isActiveMember ? (
                 <Text style={styles.helperNote}>
-                  Tài khoản cần được xác minh và ở trạng thái hoạt động để thực hiện giao dịch.
+                  {t('Tài khoản cần được xác minh và ở trạng thái hoạt động để thực hiện giao dịch.')}
                 </Text>
               ) : reserveBlockedByListing ? (
                 <Text style={styles.helperNote}>
                   {isReserved
-                    ? 'Nút giữ chỗ đang tạm khóa vì tin đã có người giữ chỗ.'
-                    : 'Nút giữ chỗ đang tạm khóa vì đồ vật trong tin hiện không khả dụng.'}
+                    ? t('Nút giữ chỗ đang tạm khóa vì tin đã có người giữ chỗ.')
+                    : t('Nút giữ chỗ đang tạm khóa vì đồ vật trong tin hiện không khả dụng.')}
                 </Text>
               ) : null}
 
@@ -1456,7 +1458,7 @@ export default function ListingScreen() {
                   onPress={handleReportPress}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="Báo cáo tin này"
+                  accessibilityLabel={t('Báo cáo tin này')}
                   accessibilityState={{ disabled: reportDisabled }}
                   style={({ pressed }) => [
                     styles.reportLink,
@@ -1465,7 +1467,7 @@ export default function ListingScreen() {
                   ]}
                 >
                   <Icon name="alert-triangle" size={14} color={semantic.color.textSecondary} />
-                  <Text style={styles.reportLinkText}>Báo cáo tin này</Text>
+                  <Text style={styles.reportLinkText}>{t('Báo cáo tin này')}</Text>
                 </Pressable>
               </View>
             </>
@@ -1484,7 +1486,7 @@ export default function ListingScreen() {
               testID="owner-manage-button"
               onPress={() => navigation.navigate('MyListings')}
               accessibilityRole="button"
-              accessibilityLabel="Quản lý tin"
+              accessibilityLabel={t('Quản lý tin')}
               style={({ pressed }) => [
                 styles.secondaryBtn,
                 styles.ownerManageBtn,
@@ -1492,7 +1494,7 @@ export default function ListingScreen() {
               ]}
             >
               <Text style={styles.secondaryBtnText} numberOfLines={1}>
-                Quản lý tin
+                {t('Quản lý tin')}
               </Text>
             </Pressable>
 
@@ -1502,7 +1504,7 @@ export default function ListingScreen() {
                 disabled={ownerBusy}
                 onPress={handleOwnerWithdrawPress}
                 accessibilityRole="button"
-                accessibilityLabel="Rút tin"
+                accessibilityLabel={t('Rút tin')}
                 accessibilityState={{ disabled: ownerBusy, busy: ownerBusy }}
                 style={({ pressed }) => [
                   styles.withdrawBtn,
@@ -1512,7 +1514,7 @@ export default function ListingScreen() {
               >
                 <Icon name="eye-off" size={15} color={semantic.color.danger} />
                 <Text style={styles.withdrawBtnText} numberOfLines={1}>
-                  Rút tin
+                  {t('Rút tin')}
                 </Text>
               </Pressable>
             ) : null}
@@ -1522,7 +1524,7 @@ export default function ListingScreen() {
               disabled={!canOwnerEdit || ownerBusy}
               onPress={() => navigation.navigate('EditListing', { id: display.id })}
               accessibilityRole="button"
-              accessibilityLabel="Sửa tin"
+              accessibilityLabel={t('Sửa tin')}
               accessibilityState={{ disabled: !canOwnerEdit || ownerBusy }}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -1532,7 +1534,7 @@ export default function ListingScreen() {
               ]}
             >
               <Text style={styles.primaryBtnText} numberOfLines={1}>
-                Sửa tin
+                {t('Sửa tin')}
               </Text>
             </Pressable>
           </View>
@@ -1543,7 +1545,7 @@ export default function ListingScreen() {
               disabled={messageDisabled || chatBusyMode !== null}
               onPress={handleMessagePress}
               accessibilityRole="button"
-              accessibilityLabel="Nhắn tin"
+              accessibilityLabel={t('Nhắn tin')}
               accessibilityState={{
                 disabled: messageDisabled || chatBusyMode !== null,
                 busy: chatBusyMode === 'message',
@@ -1556,7 +1558,7 @@ export default function ListingScreen() {
             >
               <Icon name="message-circle" size={18} color={semantic.color.textPrimary} />
               <Text style={styles.iconActionText} numberOfLines={1}>
-                Nhắn tin
+                {t('Nhắn tin')}
               </Text>
             </Pressable>
 
@@ -1566,7 +1568,7 @@ export default function ListingScreen() {
                 disabled={offerDisabled || chatBusyMode !== null}
                 onPress={handleOfferPress}
                 accessibilityRole="button"
-                accessibilityLabel="Đề nghị giá"
+                accessibilityLabel={t('Đề nghị giá')}
                 accessibilityState={{
                   disabled: offerDisabled || chatBusyMode !== null,
                   busy: chatBusyMode === 'offer',
@@ -1579,7 +1581,7 @@ export default function ListingScreen() {
                 ]}
               >
                 <Text style={styles.secondaryBtnText} numberOfLines={1}>
-                  Đề nghị giá
+                  {t('Đề nghị giá')}
                 </Text>
               </Pressable>
             ) : null}
@@ -1591,10 +1593,10 @@ export default function ListingScreen() {
               accessibilityRole="button"
               accessibilityLabel={
                 viewerPendingOrderId
-                  ? 'Xem yêu cầu giữ chỗ'
+                  ? t('Xem yêu cầu giữ chỗ')
                   : viewerAgreedPriceVnd !== null
-                    ? `Giữ chỗ với giá ${formatVnd(viewerAgreedPriceVnd)}`
-                    : 'Yêu cầu giữ chỗ'
+                    ? t('Giữ chỗ với giá {0}', formatVnd(viewerAgreedPriceVnd))
+                    : t('Yêu cầu giữ chỗ')
               }
               accessibilityState={{ disabled: reserveDisabled }}
               style={({ pressed }) => [
@@ -1606,10 +1608,10 @@ export default function ListingScreen() {
             >
               <Text style={styles.primaryBtnText} numberOfLines={1}>
                 {viewerPendingOrderId
-                  ? 'Xem yêu cầu giữ chỗ'
+                  ? t('Xem yêu cầu giữ chỗ')
                   : viewerAgreedPriceVnd !== null
-                    ? `Giữ chỗ · ${formatVnd(viewerAgreedPriceVnd)}`
-                    : 'Yêu cầu giữ chỗ'}
+                    ? t('Giữ chỗ · {0}', formatVnd(viewerAgreedPriceVnd))
+                    : t('Yêu cầu giữ chỗ')}
               </Text>
             </Pressable>
           </View>
@@ -1634,14 +1636,14 @@ export default function ListingScreen() {
               ]}
             >
               <Text style={styles.lightboxCounter} testID="lightbox-counter">
-                Ảnh {activePhotoIndex + 1} / {images.length}
+                {t('Ảnh')} {activePhotoIndex + 1} / {images.length}
               </Text>
               <Pressable
                 testID="lightbox-close-button"
                 onPress={() => setLightboxOpen(false)}
                 hitSlop={10}
                 accessibilityRole="button"
-                accessibilityLabel="Đóng xem ảnh lớn"
+                accessibilityLabel={t('Đóng xem ảnh lớn')}
                 style={({ pressed }) => [styles.lightboxCloseBtn, pressed && styles.pressedControl]}
               >
                 <Icon name="x" size={20} color={semantic.color.textInverse} />
@@ -1665,7 +1667,7 @@ export default function ListingScreen() {
                       authToken={mediaAuthToken}
                       style={{ width: stageWidth, height: stageWidth * 1.05 }}
                       resizeMode="contain"
-                      accessibilityLabel={`${display.title} - ảnh phóng to ${index + 1}`}
+                      accessibilityLabel={t('{0} - ảnh phóng to {1}', display.title, index + 1)}
                     />
                   </View>
                 ))}
@@ -1676,7 +1678,7 @@ export default function ListingScreen() {
                   <Pressable
                     testID="lightbox-prev"
                     accessibilityRole="button"
-                    accessibilityLabel="Ảnh trước trong trình xem lớn"
+                    accessibilityLabel={t('Ảnh trước trong trình xem lớn')}
                     hitSlop={8}
                     onPress={() => goToPhoto(activePhotoIndex - 1)}
                     style={({ pressed }) => [
@@ -1690,7 +1692,7 @@ export default function ListingScreen() {
                   <Pressable
                     testID="lightbox-next"
                     accessibilityRole="button"
-                    accessibilityLabel="Ảnh tiếp theo trong trình xem lớn"
+                    accessibilityLabel={t('Ảnh tiếp theo trong trình xem lớn')}
                     hitSlop={8}
                     onPress={() => goToPhoto(activePhotoIndex + 1)}
                     style={({ pressed }) => [
@@ -1719,7 +1721,7 @@ export default function ListingScreen() {
                         key={`lb-thumb-${uri}-${index}`}
                         testID={`lightbox-thumb-${index}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`Xem ảnh ${index + 1}`}
+                        accessibilityLabel={t('Xem ảnh {0}', index + 1)}
                         onPress={() => goToPhoto(index)}
                         style={[
                           styles.lightboxThumbWrap,
@@ -1744,7 +1746,7 @@ export default function ListingScreen() {
       <BottomSheet
         visible={reputationSheetOpen}
         onClose={() => setReputationSheetOpen(false)}
-        title="Điểm uy tín người bán"
+        title={t('Điểm uy tín người bán')}
         subtitle={display.seller.displayName}
         testID="reputation-info-sheet"
         footerSlot={
@@ -1752,7 +1754,7 @@ export default function ListingScreen() {
             <Pressable
               testID="reputation-sheet-close-btn"
               accessibilityRole="button"
-              accessibilityLabel="Đã hiểu"
+              accessibilityLabel={t('Đã hiểu')}
               onPress={() => setReputationSheetOpen(false)}
               style={({ pressed }) => [
                 styles.secondaryBtn,
@@ -1760,13 +1762,13 @@ export default function ListingScreen() {
                 pressed && styles.secondaryBtnPressed,
               ]}
             >
-              <Text style={styles.secondaryBtnText}>Đã hiểu</Text>
+              <Text style={styles.secondaryBtnText}>{t('Đã hiểu')}</Text>
             </Pressable>
             {display.seller.id ? (
               <Pressable
                 testID="open-seller-reviews-from-sheet"
                 accessibilityRole="button"
-                accessibilityLabel="Xem đánh giá công khai"
+                accessibilityLabel={t('Xem đánh giá công khai')}
                 onPress={() => {
                   setReputationSheetOpen(false);
                   navigation.navigate('SellerReviews', {
@@ -1783,7 +1785,7 @@ export default function ListingScreen() {
                 ]}
               >
                 <Icon name="star" size={15} color={component.button.primaryFg} />
-                <Text style={styles.primaryBtnText}>Xem đánh giá ({display.seller.reviewCount})</Text>
+                <Text style={styles.primaryBtnText}>{t('Xem đánh giá (')}{display.seller.reviewCount})</Text>
               </Pressable>
             ) : null}
           </View>
@@ -1808,22 +1810,20 @@ export default function ListingScreen() {
           <HairlineDivider />
 
           <Text style={styles.bodyText}>
-            Tài khoản kích hoạt bắt đầu với 100 điểm uy tín. Giao dịch đúng hẹn giúp tăng điểm uy
-            tín và mở rộng hạn mức đăng tin.
+            {t('Tài khoản kích hoạt bắt đầu với 100 điểm uy tín. Giao dịch đúng hẹn giúp tăng điểm uy tín và mở rộng hạn mức đăng tin.')}
           </Text>
 
           <View style={styles.reputationTipsList}>
             <View style={styles.reputationTipRow}>
               <Icon name="check-circle" size={16} color={semantic.color.success} />
               <Text style={styles.reputationTipText}>
-                Đạt từ 120 điểm uy tín trở lên được xếp mức Tin cậy cao và đăng tối đa 10 tin công
-                khai.
+                {t('Đạt từ 120 điểm uy tín trở lên được xếp mức Tin cậy cao và đăng tối đa 10 tin công khai.')}
               </Text>
             </View>
             <View style={styles.reputationTipRow}>
               <Icon name="award" size={16} color={semantic.color.textSecondary} />
               <Text style={styles.reputationTipText}>
-                Đánh giá được tổng hợp từ nhận xét của người mua sau các giao dịch hoàn tất.
+                {t('Đánh giá được tổng hợp từ nhận xét của người mua sau các giao dịch hoàn tất.')}
               </Text>
             </View>
           </View>
@@ -1836,7 +1836,7 @@ export default function ListingScreen() {
                 disabled={reportDisabled}
                 onPress={handleReportSellerPress}
                 accessibilityRole="button"
-                accessibilityLabel="Báo cáo người dùng này"
+                accessibilityLabel={t('Báo cáo người dùng này')}
                 accessibilityState={{ disabled: reportDisabled }}
                 style={({ pressed }) => [
                   styles.reportLink,
@@ -1846,7 +1846,7 @@ export default function ListingScreen() {
               >
                 <Icon name="flag" size={14} color={semantic.color.danger} />
                 <Text style={[styles.reportLinkText, { color: semantic.color.danger }]}>
-                  Báo cáo người dùng này
+                  {t('Báo cáo người dùng này')}
                 </Text>
               </Pressable>
             </>
@@ -1858,7 +1858,7 @@ export default function ListingScreen() {
       <ActionSheet
         visible={moreSheetOpen}
         onClose={() => setMoreSheetOpen(false)}
-        title="Tùy chọn tin đăng"
+        title={t('Tùy chọn tin đăng')}
         options={actionSheetOptions}
         testID="listing-action-sheet"
       />

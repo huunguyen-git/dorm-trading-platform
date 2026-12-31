@@ -1,3 +1,4 @@
+import { translate } from '../../i18n';
 import { Fragment } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { component, primitive, semantic } from '../../theme';
@@ -11,6 +12,7 @@ export interface ActionSheetOption {
   description?: string;
   icon?: AppIconName;
   destructive?: boolean;
+  selected?: boolean;
   disabled?: boolean;
   onPress: () => void;
   testID?: string;
@@ -32,7 +34,7 @@ export function ActionSheet({
   title,
   subtitle,
   options,
-  cancelLabel = 'Hủy',
+  cancelLabel = translate('Hủy'),
   testID,
 }: ActionSheetProps) {
   return (
@@ -75,7 +77,7 @@ export function ActionSheet({
               }}
               accessibilityRole="button"
               accessibilityLabel={option.label}
-              accessibilityState={{ disabled: Boolean(option.disabled) }}
+              accessibilityState={{ disabled: Boolean(option.disabled), selected: option.selected }}
               style={({ pressed }) => [
                 styles.row,
                 option.disabled && styles.rowDisabled,

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #435 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#435
 import { useContext, useEffect, useRef } from 'react';
 import {
@@ -81,6 +82,7 @@ export function Toast({
   testID = 'editorial-toast',
   style,
 }: ToastProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
   const insets = useContext(SafeAreaInsetsContext);
   const translateY = useRef(new Animated.Value(visible ? 0 : 28)).current;
@@ -204,7 +206,7 @@ export function Toast({
           onPress={onDismiss}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Đóng thông báo"
+          accessibilityLabel={t('Đóng thông báo')}
           style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
         >
           <Icon name="x" size={14} color={semantic.color.textSecondary} />

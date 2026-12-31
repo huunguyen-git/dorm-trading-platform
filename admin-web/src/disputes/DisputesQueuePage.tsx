@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiError } from '../api/client';
@@ -32,10 +33,10 @@ const EMPTY_COUNTS: DisputeQueueCounts = {
 };
 
 const QUEUE_TABS: { value: DisputeQueueStateFilter; label: string; countKey: keyof DisputeQueueCounts }[] = [
-  { value: 'ALL', label: 'Tất cả', countKey: 'all' },
-  { value: 'READY', label: 'Cần xử lý', countKey: 'ready' },
-  { value: 'WAITING_EVIDENCE', label: 'Chờ bổ sung', countKey: 'waitingEvidence' },
-  { value: 'RESOLVED', label: 'Đã xử lý', countKey: 'resolved' },
+  { value: 'ALL', get label() { return translate('Tất cả'); }, countKey: 'all' },
+  { value: 'READY', get label() { return translate('Cần xử lý'); }, countKey: 'ready' },
+  { value: 'WAITING_EVIDENCE', get label() { return translate('Chờ bổ sung'); }, countKey: 'waitingEvidence' },
+  { value: 'RESOLVED', get label() { return translate('Đã xử lý'); }, countKey: 'resolved' },
 ];
 
 function queueBadgeClass(state: DisputeQueueState): string {
@@ -52,6 +53,7 @@ function queueBadgeClass(state: DisputeQueueState): string {
 }
 
 export default function DisputesQueuePage() {
+  const t = useTranslation();
   const flash = (useLocation().state as { done?: string } | null)?.done ?? '';
 
   const [queueState, setQueueState] = useState<DisputeQueueStateFilter>('ALL');
@@ -83,9 +85,9 @@ export default function DisputesQueuePage() {
       .catch((cause: unknown) => {
         if (!active) return;
         if (cause instanceof ApiError && cause.status === 403) {
-          setError('Tài khoản không có quyền truy cập hàng đợi tranh chấp giao dịch.');
+          setError(t('Tài khoản không có quyền truy cập hàng đợi tranh chấp giao dịch.'));
         } else {
-          setError(cause instanceof Error && cause.message ? cause.message : 'Không thể tải danh sách tranh chấp.');
+          setError(cause instanceof Error && cause.message ? cause.message : t('Không thể tải danh sách tranh chấp.'));
         }
       })
       .finally(() => {
@@ -135,11 +137,10 @@ export default function DisputesQueuePage() {
     <section className="page-content disputes-page">
       <header className="page-heading disputes-page-header">
         <div>
-          <p className="eyebrow">KIỂM DUYỆT GIAO DỊCH</p>
-          <h1>Tranh chấp giao dịch</h1>
+          <p className="eyebrow">{t('KIỂM DUYỆT GIAO DỊCH')}</p>
+          <h1>{t('Tranh chấp giao dịch')}</h1>
           <p>
-            Xem xét các giao dịch đã báo giao nhưng quá 24 giờ chưa xác nhận hoặc có tranh chấp hủy. Giao dịch có
-            chính bạn tham gia không hiển thị trong hàng đợi này.
+            {t('Xem xét các giao dịch đã báo giao nhưng quá 24 giờ chưa xác nhận hoặc có tranh chấp hủy. Giao dịch có chính bạn tham gia không hiển thị trong hàng đợi này.')}
           </p>
         </div>
         <div className="disputes-header-actions">
@@ -149,7 +150,7 @@ export default function DisputesQueuePage() {
             disabled={loading}
             onClick={() => setRefreshNonce((n) => n + 1)}
           >
-            {loading ? 'Đang tải…' : 'Làm mới'}
+            {loading ? t('Đang tải…') : t('Làm mới')}
           </button>
         </div>
       </header>
@@ -160,8 +161,8 @@ export default function DisputesQueuePage() {
         </p>
       )}
 
-      <section className="disputes-card" aria-label="Bộ lọc hàng đợi tranh chấp">
-        <div className="disputes-tabs" role="tablist" aria-label="Trạng thái hàng đợi">
+      <section className="disputes-card" aria-label={t('Bộ lọc hàng đợi tranh chấp')}>
+        <div className="disputes-tabs" role="tablist" aria-label={t('Trạng thái hàng đợi')}>
           {QUEUE_TABS.map((tab) => {
             const selected = queueState === tab.value;
             return (
@@ -182,25 +183,25 @@ export default function DisputesQueuePage() {
 
         <form className="disputes-filter-form" onSubmit={handleSearchSubmit} noValidate>
           <label className="disputes-filter-field" htmlFor="dispute-reason-filter">
-            Lý do chuyển xử lý
+            {t('Lý do chuyển xử lý')}
             <select
               id="dispute-reason-filter"
               value={reason}
               onChange={(event) => handleSelectReason(event.target.value as DisputeReasonFilter)}
             >
-              <option value="ALL">Tất cả lý do</option>
-              <option value="OVERDUE_24H">Quá hạn 24 giờ</option>
-              <option value="CANCEL_DISPUTE">Tranh chấp hủy</option>
+              <option value="ALL">{t('Tất cả lý do')}</option>
+              <option value="OVERDUE_24H">{t('Quá hạn 24 giờ')}</option>
+              <option value="CANCEL_DISPUTE">{t('Tranh chấp hủy')}</option>
             </select>
           </label>
 
           <label className="disputes-filter-field disputes-filter-search" htmlFor="dispute-search-input">
-            Tìm kiếm hồ sơ
+            {t('Tìm kiếm hồ sơ')}
             <input
               id="dispute-search-input"
               type="search"
               maxLength={200}
-              placeholder="Mã giao dịch, tiêu đề tin đăng, tên người mua hoặc người bán…"
+              placeholder={t('Mã giao dịch, tiêu đề tin đăng, tên người mua hoặc người bán…')}
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
             />
@@ -208,11 +209,11 @@ export default function DisputesQueuePage() {
 
           <div className="filter-actions">
             <button type="submit" className="button button-primary button-compact" disabled={loading}>
-              Tìm kiếm
+              {t('Tìm kiếm')}
             </button>
             {hasFilters && (
               <button type="button" className="button button-compact" disabled={loading} onClick={handleResetFilters}>
-                Đặt lại
+                {t('Đặt lại')}
               </button>
             )}
           </div>
@@ -220,18 +221,18 @@ export default function DisputesQueuePage() {
 
         <div className="disputes-reason-summary">
           <span>
-            Quá hạn 24 giờ: <strong>{counts.overdue24h}</strong>
+            {t('Quá hạn 24 giờ:')} <strong>{counts.overdue24h}</strong>
           </span>
           <span>·</span>
           <span>
-            Tranh chấp hủy: <strong>{counts.cancelDispute}</strong>
+            {t('Tranh chấp hủy:')} <strong>{counts.cancelDispute}</strong>
           </span>
           <span>·</span>
-          <span>Hạn phản hồi KDV tiêu chuẩn: 3 ngày làm việc kể từ lúc chuyển Chờ xử lý</span>
+          <span>{t('Hạn phản hồi KDV tiêu chuẩn: 3 ngày làm việc kể từ lúc chuyển Chờ xử lý')}</span>
         </div>
       </section>
 
-      <section className="disputes-card" aria-label="Danh sách giao dịch tranh chấp">
+      <section className="disputes-card" aria-label={t('Danh sách giao dịch tranh chấp')}>
         {error ? (
           <div className="notice notice-error dispute-error-banner" role="alert">
             <span>{error}</span>
@@ -240,21 +241,21 @@ export default function DisputesQueuePage() {
               className="button button-compact"
               onClick={() => setRefreshNonce((n) => n + 1)}
             >
-              Thử lại
+              {t('Thử lại')}
             </button>
           </div>
         ) : loading ? (
           <p className="notice" role="status">
-            Đang tải danh sách giao dịch tranh chấp…
+            {t('Đang tải danh sách giao dịch tranh chấp…')}
           </p>
         ) : items.length === 0 ? (
           <div className="dispute-empty" role="status">
             <p>
               {page > 0
-                ? `Trang ${page + 1} hiện không còn hồ sơ tranh chấp nào.`
+                ? t('Trang {0} hiện không còn hồ sơ tranh chấp nào.', page + 1)
                 : hasFilters
-                  ? 'Không có hồ sơ tranh chấp nào khớp với bộ lọc hiện tại.'
-                  : 'Hiện không có giao dịch quá hạn hoặc tranh chấp nào cần xem xét.'}
+                  ? t('Không có hồ sơ tranh chấp nào khớp với bộ lọc hiện tại.')
+                  : t('Hiện không có giao dịch quá hạn hoặc tranh chấp nào cần xem xét.')}
             </p>
             {(page > 0 || hasFilters) && (
               <div className="filter-actions">
@@ -264,7 +265,7 @@ export default function DisputesQueuePage() {
                     className="button button-primary button-compact"
                     onClick={() => setPage(0)}
                   >
-                    Quay về trang đầu
+                    {t('Quay về trang đầu')}
                   </button>
                 )}
                 {page > 1 && (
@@ -273,12 +274,12 @@ export default function DisputesQueuePage() {
                     className="button button-compact"
                     onClick={() => setPage((prev) => Math.max(0, prev - 1))}
                   >
-                    Trang trước
+                    {t('Trang trước')}
                   </button>
                 )}
                 {hasFilters && (
                   <button type="button" className="button button-compact" onClick={handleResetFilters}>
-                    Xem tất cả hồ sơ
+                    {t('Xem tất cả hồ sơ')}
                   </button>
                 )}
               </div>
@@ -290,13 +291,13 @@ export default function DisputesQueuePage() {
               <table className="admin-table">
                 <thead>
                   <tr>
-                    <th>Mã giao dịch</th>
-                    <th>Tin đăng & giá</th>
-                    <th>Các bên (Zero-PII)</th>
-                    <th>Lý do & chuyển lúc</th>
-                    <th>Hạn phản hồi KDV</th>
-                    <th>Hàng đợi</th>
-                    <th>Thao tác</th>
+                    <th>{t('Mã giao dịch')}</th>
+                    <th>{t('Tin đăng & giá')}</th>
+                    <th>{t('Các bên (Zero-PII)')}</th>
+                    <th>{t('Lý do & chuyển lúc')}</th>
+                    <th>{t('Hạn phản hồi KDV')}</th>
+                    <th>{t('Hàng đợi')}</th>
+                    <th>{t('Thao tác')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -313,21 +314,21 @@ export default function DisputesQueuePage() {
                         <td>
                           <span className="cell-primary">{item.listing.title}</span>
                           <span className="cell-sub">
-                            Giá thỏa thuận: <strong>{formatVnd(item.agreedPriceVnd, item.listing.isFree)}</strong>
+                            {t('Giá thỏa thuận:')} <strong>{formatVnd(item.agreedPriceVnd, item.listing.isFree)}</strong>
                             {item.listing.isCombo ? ' · Combo' : ''}
                           </span>
                         </td>
                         <td>
                           <div className="dispute-party-stack">
                             <div className="dispute-party-row">
-                              <span className="dispute-party-role">Mua:</span>
+                              <span className="dispute-party-role">{t('Mua:')}</span>
                               <strong>{item.buyer.displayName}</strong>
-                              <span className="dispute-reputation">({item.buyer.reputationScore} đ)</span>
+                              <span className="dispute-reputation">({item.buyer.reputationScore} {t('đ)')}</span>
                             </div>
                             <div className="dispute-party-row">
-                              <span className="dispute-party-role">Bán:</span>
+                              <span className="dispute-party-role">{t('Bán:')}</span>
                               <strong>{item.seller.displayName}</strong>
-                              <span className="dispute-reputation">({item.seller.reputationScore} đ)</span>
+                              <span className="dispute-reputation">({item.seller.reputationScore} {t('đ)')}</span>
                             </div>
                           </div>
                         </td>
@@ -341,16 +342,16 @@ export default function DisputesQueuePage() {
                           >
                             {formatEscalationReasonShort(item.escalationReason)}
                           </span>
-                          <span className="cell-sub">Chuyển: {formatDateTime(item.escalatedAt)}</span>
+                          <span className="cell-sub">{t('Chuyển:')} {formatDateTime(item.escalatedAt)}</span>
                           {item.reportedDeliveredAt && (
-                            <span className="cell-sub">Báo giao: {formatDateTime(item.reportedDeliveredAt)}</span>
+                            <span className="cell-sub">{t('Báo giao:')} {formatDateTime(item.reportedDeliveredAt)}</span>
                           )}
                         </td>
                         <td>
                           <div className="dispute-sla-block">
                             <span>{formatDateTime(item.responseDeadlineAt)}</span>
                             {isSlaOverdue && (
-                              <span className="status-badge dispute-badge-overdue">Quá hạn SLA 3 ngày</span>
+                              <span className="status-badge dispute-badge-overdue">{t('Quá hạn SLA 3 ngày')}</span>
                             )}
                             {item.queueState === 'RESOLVED' && item.decisionSummary && (
                               <span className="cell-sub">
@@ -370,7 +371,7 @@ export default function DisputesQueuePage() {
                             className="button button-primary button-compact dispute-action-link"
                             to={`/disputes/${item.orderId}`}
                           >
-                            Mở hồ sơ
+                            {t('Mở hồ sơ')}
                           </Link>
                         </td>
                       </tr>
@@ -383,7 +384,7 @@ export default function DisputesQueuePage() {
             {data && (
               <div className="pagination-bar">
                 <span>
-                  Trang {data.page + 1} / {Math.max(1, data.totalPages)} · Tổng {data.totalElements} hồ sơ
+                  {t('Trang')} {data.page + 1} / {Math.max(1, data.totalPages)} {t('· Tổng')} {data.totalElements} {t('hồ sơ')}
                 </span>
                 <div className="pagination-actions">
                   <button
@@ -392,7 +393,7 @@ export default function DisputesQueuePage() {
                     disabled={loading || data.page <= 0}
                     onClick={() => setPage((prev) => Math.max(0, prev - 1))}
                   >
-                    Trang trước
+                    {t('Trang trước')}
                   </button>
                   <button
                     type="button"
@@ -400,7 +401,7 @@ export default function DisputesQueuePage() {
                     disabled={loading || data.page + 1 >= data.totalPages}
                     onClick={() => setPage((prev) => prev + 1)}
                   >
-                    Trang sau
+                    {t('Trang sau')}
                   </button>
                 </div>
               </div>

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -67,6 +68,7 @@ export function UserAvatar({
   accessibilityLabel,
   style,
 }: UserAvatarProps) {
+  const t = useTranslation();
   const [imageFailed, setImageFailed] = useState(false);
 
   const resolvedUri = uri ? resolveMediaUrl(uri) : '';
@@ -113,7 +115,7 @@ export function UserAvatar({
           style={styles.image}
           resizeMode="cover"
           onError={() => setImageFailed(true)}
-          accessibilityLabel={accessibilityLabel ?? `Ảnh đại diện của ${name || 'thành viên'}`}
+          accessibilityLabel={accessibilityLabel ?? t('Ảnh đại diện của {0}', name || t('thành viên'))}
         />
       ) : initials ? (
         <Text
@@ -171,7 +173,7 @@ export function UserAvatar({
       <Pressable
         testID={testID}
         accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel ?? 'Ảnh đại diện'}
+        accessibilityLabel={accessibilityLabel ?? t('Ảnh đại diện')}
         accessibilityState={{ busy }}
         disabled={busy}
         hitSlop={6}

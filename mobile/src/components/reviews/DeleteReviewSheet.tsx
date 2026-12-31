@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '../../auth/session';
@@ -32,6 +33,7 @@ export function DeleteReviewSheet({
   onConfirmDelete,
   onRefreshState,
 }: DeleteReviewSheetProps) {
+  const t = useTranslation();
   const mountedRef = useRef(true);
   const activeReviewIdRef = useRef(review.id);
   activeReviewIdRef.current = review.id;
@@ -78,7 +80,7 @@ export function DeleteReviewSheet({
       }
       const parsed = extractReviewApiError(
         err,
-        'Không thể xóa đánh giá lúc này. Đánh giá và điểm uy tín vẫn được giữ nguyên để bạn thử lại.',
+        t('Không thể xóa đánh giá lúc này. Đánh giá và điểm uy tín vẫn được giữ nguyên để bạn thử lại.'),
       );
       setDeleteError(parsed.message);
       setErrorCode(parsed.code);
@@ -98,7 +100,7 @@ export function DeleteReviewSheet({
         onClose();
       } else {
         setDeleteError(
-          'Không thể tải lại trạng thái mới nhất do lỗi kết nối. Vui lòng thử lại.',
+          t('Không thể tải lại trạng thái mới nhất do lỗi kết nối. Vui lòng thử lại.'),
         );
       }
     } catch (err) {
@@ -112,7 +114,7 @@ export function DeleteReviewSheet({
       }
       const parsed = extractReviewApiError(
         err,
-        'Không thể tải lại trạng thái mới nhất. Vui lòng thử lại.',
+        t('Không thể tải lại trạng thái mới nhất. Vui lòng thử lại.'),
       );
       setDeleteError(parsed.message);
     } finally {
@@ -134,8 +136,8 @@ export function DeleteReviewSheet({
       onClose={() => {
         if (!isBusy) onClose();
       }}
-      title="Xác nhận xóa đánh giá"
-      subtitle="Đánh giá hiện tại sẽ bị gỡ khỏi giao dịch."
+      title={t('Xác nhận xóa đánh giá')}
+      subtitle={t('Đánh giá hiện tại sẽ bị gỡ khỏi giao dịch.')}
       testID="delete-review-sheet"
       footerSlot={
         <View style={styles.footerRow}>
@@ -143,7 +145,7 @@ export function DeleteReviewSheet({
             testID="delete-review-cancel-button"
             disabled={isBusy}
             accessibilityRole="button"
-            accessibilityLabel="Hủy xóa đánh giá"
+            accessibilityLabel={t('Hủy xóa đánh giá')}
             onPress={onClose}
             style={({ pressed }) => [
               styles.secondaryBtn,
@@ -152,14 +154,14 @@ export function DeleteReviewSheet({
               pressed && !isBusy && styles.pressed,
             ]}
           >
-            <Text style={styles.secondaryBtnText}>Hủy</Text>
+            <Text style={styles.secondaryBtnText}>{t('Hủy')}</Text>
           </Pressable>
 
           <Pressable
             testID="delete-review-confirm-button"
             disabled={isBusy}
             accessibilityRole="button"
-            accessibilityLabel="Xác nhận xóa đánh giá"
+            accessibilityLabel={t('Xác nhận xóa đánh giá')}
             accessibilityState={{ disabled: isBusy, busy: submitting }}
             onPress={() => void handleConfirm()}
             style={({ pressed }) => [
@@ -171,7 +173,7 @@ export function DeleteReviewSheet({
           >
             <Icon name="trash-2" size={15} color={semantic.color.textInverse} />
             <Text style={styles.dangerBtnText}>
-              {submitting ? 'Đang xóa…' : 'Xác nhận xóa'}
+              {submitting ? t('Đang xóa…') : t('Xác nhận xóa')}
             </Text>
           </Pressable>
         </View>
@@ -183,7 +185,7 @@ export function DeleteReviewSheet({
             testID="delete-review-error"
             tone="danger"
             message={deleteError}
-            actionLabel={canRefreshFromError ? 'Tải lại trạng thái' : undefined}
+            actionLabel={canRefreshFromError ? t('Tải lại trạng thái') : undefined}
             actionTestID={canRefreshFromError ? 'delete-review-refresh-conflict' : undefined}
             onActionPress={canRefreshFromError ? () => void handleRefresh() : undefined}
           />
@@ -191,7 +193,7 @@ export function DeleteReviewSheet({
 
         <View style={styles.previewBox}>
           <Text style={styles.previewTitle}>
-            Đánh giá {review.rating} sao ·{' '}
+            {t('Đánh giá')} {review.rating} sao ·{' '}
             {formatAppliedScoreDelta(review.appliedScoreDelta, review.status)}
           </Text>
           {review.comment ? (
@@ -202,20 +204,19 @@ export function DeleteReviewSheet({
         </View>
 
         <View style={styles.consequencesBox} testID="delete-review-consequences">
-          <Text style={styles.consequencesHeading}>Lưu ý khi xóa đánh giá</Text>
+          <Text style={styles.consequencesHeading}>{t('Lưu ý khi xóa đánh giá')}</Text>
 
           <View style={styles.bulletRow}>
             <Icon name="eye-off" size={15} color={semantic.color.danger} />
             <Text style={styles.bulletText}>
-              Đánh giá bị gỡ khỏi hiển thị công khai (và rút khỏi danh sách chờ kiểm duyệt nếu đang
-              chờ xét). Bản ghi vẫn được lưu mềm trong lịch sử để truy vết.
+              {t('Đánh giá bị gỡ khỏi hiển thị công khai (và rút khỏi danh sách chờ kiểm duyệt nếu đang chờ xét). Bản ghi vẫn được lưu mềm trong lịch sử để truy vết.')}
             </Text>
           </View>
 
           <View style={styles.bulletRow}>
             <Icon name="refresh-cw" size={15} color={semantic.color.warning} />
             <Text style={styles.bulletText}>
-              Tác động điểm uy tín đã áp dụng cho người bán (nếu có) sẽ được hoàn lại chính xác.
+              {t('Tác động điểm uy tín đã áp dụng cho người bán (nếu có) sẽ được hoàn lại chính xác.')}
             </Text>
           </View>
 
@@ -227,8 +228,8 @@ export function DeleteReviewSheet({
             />
             <Text style={styles.bulletText}>
               {withinReviewWindow
-                ? `Giao dịch trở lại trạng thái chưa đánh giá — bạn vẫn có thể đánh giá lại trong hạn 15 ngày (${formatDaysRemainingLabel(daysRemaining, true)}).`
-                : 'Giao dịch trở lại trạng thái chưa đánh giá, nhưng đã quá thời hạn 15 ngày nên bạn không thể gửi đánh giá mới.'}
+                ? t('Giao dịch trở lại trạng thái chưa đánh giá — bạn vẫn có thể đánh giá lại trong hạn 15 ngày ({0}).', formatDaysRemainingLabel(daysRemaining, true))
+                : t('Giao dịch trở lại trạng thái chưa đánh giá, nhưng đã quá thời hạn 15 ngày nên bạn không thể gửi đánh giá mới.')}
             </Text>
           </View>
         </View>

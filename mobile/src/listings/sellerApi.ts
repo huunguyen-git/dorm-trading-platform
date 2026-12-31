@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { api, RestrictedAccountError, toPersistableMediaUrl } from '../api/client';
 import {
   normalizeCategory,
@@ -64,35 +65,35 @@ export function extractApiError(error: unknown, fallbackMessage: string): Extrac
 
   const friendlyByCode: Record<string, string> = {
     QUOTA_EXCEEDED:
-      'Bạn đã đạt hạn mức tin đăng đang mở/chờ duyệt. Bạn có thể lưu thành bản nháp hoặc rút bớt tin cũ.',
+      translate('Bạn đã đạt hạn mức tin đăng đang mở/chờ duyệt. Bạn có thể lưu thành bản nháp hoặc rút bớt tin cũ.'),
     VERSION_CONFLICT:
-      'Tin đăng vừa được cập nhật từ thiết bị hoặc thao tác khác. Vui lòng tải lại phiên bản mới nhất trước khi lưu.',
+      translate('Tin đăng vừa được cập nhật từ thiết bị hoặc thao tác khác. Vui lòng tải lại phiên bản mới nhất trước khi lưu.'),
     ITEM_STATUS_CONFLICT:
-      'Một hoặc nhiều đồ vật đã chọn hiện đang được giữ chỗ hoặc đã chuyển giao, không thể sử dụng.',
+      translate('Một hoặc nhiều đồ vật đã chọn hiện đang được giữ chỗ hoặc đã chuyển giao, không thể sử dụng.'),
     ITEM_NOT_OWNED:
-      'Đồ vật được chọn không thuộc quyền sở hữu của tài khoản hiện tại.',
+      translate('Đồ vật được chọn không thuộc quyền sở hữu của tài khoản hiện tại.'),
     LISTING_LOCKED:
-      'Tin đăng hiện đang ở trạng thái khóa hoặc có giao dịch đang giữ chỗ, không thể chỉnh sửa/rút/xóa.',
+      translate('Tin đăng hiện đang ở trạng thái khóa hoặc có giao dịch đang giữ chỗ, không thể chỉnh sửa/rút/xóa.'),
     LISTING_HAS_TRANSACTIONS:
-      'Tin đăng đã phát sinh lịch sử giao dịch nên không thể xóa vĩnh viễn. Vui lòng dùng chức năng "Rút tin".',
+      translate('Tin đăng đã phát sinh lịch sử giao dịch nên không thể xóa vĩnh viễn. Vui lòng dùng chức năng "Rút tin".'),
     INVALID_STATE_TRANSITION:
-      'Không thể thực hiện thao tác này với trạng thái hiện tại của tin đăng.',
+      translate('Không thể thực hiện thao tác này với trạng thái hiện tại của tin đăng.'),
     INVALID_MEDIA:
-      'Ảnh đính kèm không hợp lệ. Chỉ chấp nhận 1–5 ảnh định dạng JPEG, PNG hoặc WebP.',
+      translate('Ảnh đính kèm không hợp lệ. Chỉ chấp nhận 1–5 ảnh định dạng JPEG, PNG hoặc WebP.'),
     FILE_TOO_LARGE:
-      'Kích thước ảnh vượt quá giới hạn cho phép (tối đa 5MB mỗi ảnh).',
+      translate('Kích thước ảnh vượt quá giới hạn cho phép (tối đa 5MB mỗi ảnh).'),
     MEDIA_QUOTA_EXCEEDED:
-      'Bạn đã vượt giới hạn lưu trữ hình ảnh cho phép. Vui lòng thử lại sau.',
+      translate('Bạn đã vượt giới hạn lưu trữ hình ảnh cho phép. Vui lòng thử lại sau.'),
     MEDIA_NOT_FOUND:
-      'Không tìm thấy hình ảnh đã tải lên. Vui lòng chụp hoặc tải ảnh lại.',
+      translate('Không tìm thấy hình ảnh đã tải lên. Vui lòng chụp hoặc tải ảnh lại.'),
     AI_SERVICE_UNAVAILABLE:
-      'Dịch vụ AI phân tích ảnh đang tạm bận. Bạn vẫn có thể tự điền thông tin bài đăng.',
+      translate('Dịch vụ AI phân tích ảnh đang tạm bận. Bạn vẫn có thể tự điền thông tin bài đăng.'),
     AI_SERVICE_DISABLED:
-      'Tính năng tự điền bằng AI đang tạm tắt. Bạn vẫn có thể tự điền thông tin bài đăng.',
+      translate('Tính năng tự điền bằng AI đang tạm tắt. Bạn vẫn có thể tự điền thông tin bài đăng.'),
     RATE_LIMITED:
-      'Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.',
+      translate('Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.'),
     LISTING_NOT_FOUND:
-      'Không tìm thấy tin đăng yêu cầu hoặc tin đăng đã bị xóa.',
+      translate('Không tìm thấy tin đăng yêu cầu hoặc tin đăng đã bị xóa.'),
   };
 
   if (code && code in friendlyByCode) {
@@ -257,7 +258,7 @@ export async function renewListing(id: string, version: number): Promise<Listing
 
 export async function deleteListing(id: string, version: number): Promise<void> {
   if (typeof version !== 'number' || !Number.isFinite(version)) {
-    throw new Error('Thiếu thông tin phiên bản dữ liệu (version) để xóa tin đăng.');
+    throw new Error(translate('Thiếu thông tin phiên bản dữ liệu (version) để xóa tin đăng.'));
   }
   await api<void>(`/listings/${encodeURIComponent(id)}?version=${encodeURIComponent(String(version))}`, {
     method: 'DELETE',

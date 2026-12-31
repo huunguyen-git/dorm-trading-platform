@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -33,20 +34,21 @@ const NON_EDITABLE_STATUSES: ReadonlySet<ListingStatus> = new Set([
 
 function getReadOnlyReason(detail: ListingDetail): string {
   if (detail.status === 'GIU_CHO') {
-    return 'Tin đăng đang được giữ chỗ trong một giao dịch đang hoạt động nên không thể chỉnh sửa.';
+    return translate('Tin đăng đang được giữ chỗ trong một giao dịch đang hoạt động nên không thể chỉnh sửa.');
   }
   if (detail.status === 'KET_THUC') {
-    return 'Tin đăng đã kết thúc giao dịch nên không thể chỉnh sửa.';
+    return translate('Tin đăng đã kết thúc giao dịch nên không thể chỉnh sửa.');
   }
   if (detail.status === 'AN') {
     return detail.hiddenReason
-      ? `Tin đăng đang bị ẩn (${detail.hiddenReason}) nên không thể chỉnh sửa.`
-      : 'Tin đăng đang bị ẩn do kiểm duyệt nên không thể chỉnh sửa.';
+      ? translate('Tin đăng đang bị ẩn ({0}) nên không thể chỉnh sửa.', detail.hiddenReason)
+      : translate('Tin đăng đang bị ẩn do kiểm duyệt nên không thể chỉnh sửa.');
   }
-  return 'Tin đăng hiện không ở trạng thái cho phép chỉnh sửa.';
+  return translate('Tin đăng hiện không ở trạng thái cho phép chỉnh sửa.');
 }
 
 export default function EditListingScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const route = useRoute<EditListingRoute>();
   const listingId = route.params?.id;
@@ -104,13 +106,13 @@ export default function EditListingScreen() {
           setLoadError('');
           return;
         }
-        const parsed = extractApiError(err, 'Không thể tải thông tin chi tiết tin đăng.');
+        const parsed = extractApiError(err, t('Không thể tải thông tin chi tiết tin đăng.'));
         setLoadError(parsed.message);
       } finally {
         setLoadingDetail(false);
       }
     },
-    [listingId, isActiveMember],
+    [t, listingId, isActiveMember],
   );
 
   useEffect(() => {
@@ -138,12 +140,12 @@ export default function EditListingScreen() {
       if (leavingRef.current || !dirty || submitting) return;
       event.preventDefault();
       Alert.alert(
-        'Bỏ thay đổi?',
-        'Bạn đã nhập thông tin cho tin đăng này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.',
+        t('Bỏ thay đổi?'),
+        t('Bạn đã nhập thông tin cho tin đăng này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.'),
         [
-          { text: 'Ở lại', style: 'cancel' },
+          { text: t('Ở lại'), style: 'cancel' },
           {
-            text: 'Thoát',
+            text: t('Thoát'),
             style: 'destructive',
             onPress: () => {
               leavingRef.current = true;
@@ -181,7 +183,7 @@ export default function EditListingScreen() {
       images: detail.images,
       itemIds: detail.items.map((item) => item.id),
     };
-  }, [detail]);
+  }, [t, detail]);
 
   const handleSubmitEdit = async (payload: UpdateListingPayload) => {
     if (!detail || isStatusReadOnly) return;
@@ -194,14 +196,14 @@ export default function EditListingScreen() {
       /* F-18: mang thông báo sang `MyListings` giống luồng Đăng tin, để màn hình đích
          xác nhận đã lưu và tự tắt (thay vì không có phản hồi nào). `navigate` tới
          màn hình đã có trong stack cũng chính là lùi về đó như `goBack`. */
-      const flash = 'Đã lưu thay đổi tin đăng thành công!';
+      const flash = t('Đã lưu thay đổi tin đăng thành công!');
       navigation.navigate('MyListings', { flash });
     } catch (err) {
       if (isRestrictedError(err)) {
         setSubmitError('');
         return;
       }
-      const parsed = extractApiError(err, 'Không thể lưu thay đổi tin đăng.');
+      const parsed = extractApiError(err, t('Không thể lưu thay đổi tin đăng.'));
       if (parsed.code === 'VERSION_CONFLICT') {
         setConflictState({
           type: 'VERSION_CONFLICT',
@@ -226,9 +228,9 @@ export default function EditListingScreen() {
       <View style={styles.gatedScreen}>
         <EmptyState
           icon="log-in"
-          title="Đăng nhập để chỉnh sửa tin"
-          subtitle="Vui lòng đăng nhập bằng tài khoản chủ sở hữu để cập nhật nội dung tin đăng."
-          primaryActionLabel="Đăng nhập"
+          title={t('Đăng nhập để chỉnh sửa tin')}
+          subtitle={t('Vui lòng đăng nhập bằng tài khoản chủ sở hữu để cập nhật nội dung tin đăng.')}
+          primaryActionLabel={t('Đăng nhập')}
           onPrimaryAction={() => navigation.navigate('Login')}
         />
       </View>
@@ -241,11 +243,11 @@ export default function EditListingScreen() {
         <RestrictedAccountNotice />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Quay lại"
+          accessibilityLabel={t('Quay lại')}
           onPress={() => navigation.goBack()}
           style={({ pressed }) => [styles.backBtn, pressed && styles.pressedState]}
         >
-          <Text style={styles.backBtnText}>Quay lại</Text>
+          <Text style={styles.backBtnText}>{t('Quay lại')}</Text>
         </Pressable>
       </View>
     );
@@ -256,9 +258,9 @@ export default function EditListingScreen() {
       <View style={styles.gatedScreen}>
         <EmptyState
           icon="shield"
-          title="Tài khoản chưa đủ điều kiện"
-          subtitle="Tài khoản đang chờ hoàn tất xác minh email hoặc duyệt hồ sơ."
-          primaryActionLabel="Quay lại"
+          title={t('Tài khoản chưa đủ điều kiện')}
+          subtitle={t('Tài khoản đang chờ hoàn tất xác minh email hoặc duyệt hồ sơ.')}
+          primaryActionLabel={t('Quay lại')}
           onPrimaryAction={() => navigation.goBack()}
         />
       </View>
@@ -269,7 +271,7 @@ export default function EditListingScreen() {
     return (
       <View style={styles.loadingScreen} testID="edit-listing-loading">
         <ActivityIndicator color={semantic.color.accent} />
-        <Text style={styles.loadingText}>Đang tải thông tin tin đăng...</Text>
+        <Text style={styles.loadingText}>{t('Đang tải thông tin tin đăng...')}</Text>
       </View>
     );
   }
@@ -279,12 +281,12 @@ export default function EditListingScreen() {
       <View style={styles.gatedScreen}>
         <EmptyState
           icon="alert-circle"
-          title="Không thể mở biểu mẫu chỉnh sửa"
-          subtitle={loadError || 'Không tìm thấy tin đăng.'}
-          primaryActionLabel="Thử tải lại"
+          title={t('Không thể mở biểu mẫu chỉnh sửa')}
+          subtitle={loadError || t('Không tìm thấy tin đăng.')}
+          primaryActionLabel={t('Thử tải lại')}
           primaryActionTestID="edit-listing-retry-btn"
           onPrimaryAction={() => void loadDetail({ incrementKey: true })}
-          secondaryActionLabel="Quay lại"
+          secondaryActionLabel={t('Quay lại')}
           onSecondaryAction={() => navigation.goBack()}
         />
       </View>
@@ -315,7 +317,7 @@ export default function EditListingScreen() {
         headerSlot={
           <View style={styles.statusHeader}>
             <View style={styles.statusStrip} testID="edit-listing-status-strip">
-              <Text style={styles.statusLabel}>Trạng thái:</Text>
+              <Text style={styles.statusLabel}>{t('Trạng thái:')}</Text>
               <StatusIndicator
                 label={statusMeta.label}
                 tone={statusMeta.tone}

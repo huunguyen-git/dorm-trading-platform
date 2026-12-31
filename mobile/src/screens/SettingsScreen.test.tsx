@@ -5,6 +5,7 @@ import { profileApi } from '../profile/api';
 import { useSession, type User } from '../auth/session';
 import { usePreferences } from '../preferences/store';
 import SettingsScreen from './SettingsScreen';
+import { BottomNavBar } from '../components/ui/BottomNavBar';
 
 const mockReset = jest.fn();
 const mockReplace = jest.fn();
@@ -45,6 +46,34 @@ const activeMember: User = {
   profileApproved: true,
   accountStatus: 'HOAT_DONG',
 };
+
+test('chọn ngôn ngữ đổi cả cài đặt và thanh điều hướng ngay, không đổi dữ liệu cá nhân', () => {
+  useSession.setState({ token: 'member-jwt', user: { ...activeMember, name: 'Đăng nhập' } });
+  usePreferences.setState({ maskSensitiveInfo: false });
+  render(<><SettingsScreen /><BottomNavBar activeTab="Profile" /></>);
+
+  fireEvent.press(screen.getByRole('button', { name: 'Ngôn ngữ' }));
+  expect(screen.getByTestId('settings-language-option-vi').props.accessibilityState.selected).toBe(true);
+  fireEvent.press(screen.getByText('English'));
+
+  expect(screen.getByText('Account settings')).toBeTruthy();
+  expect(screen.getByText('App preferences')).toBeTruthy();
+  expect(screen.getByText('Explore')).toBeTruthy();
+  expect(screen.getByText('Profile')).toBeTruthy();
+  expect(screen.getByText('Đăng nhập')).toBeTruthy();
+  expect(screen.getByTestId('settings-header-email').props.children).toBe(activeMember.email);
+  expect(mockReset).not.toHaveBeenCalled();
+
+  fireEvent.press(screen.getByRole('button', { name: 'Language' }));
+  expect(screen.getByTestId('settings-language-option-en').props.accessibilityState.selected).toBe(true);
+  fireEvent.press(screen.getByText('Cancel'));
+  expect(screen.getByText('Account settings')).toBeTruthy();
+
+  fireEvent.press(screen.getByRole('button', { name: 'Language' }));
+  fireEvent.press(screen.getByText('Tiếng Việt'));
+  expect(screen.getByText('Cài đặt tài khoản')).toBeTruthy();
+  expect(screen.getByText('Khám phá')).toBeTruthy();
+});
 
 describe('UC-15 · Tự xóa tài khoản trên màn hình Cài đặt', () => {
   beforeEach(() => {

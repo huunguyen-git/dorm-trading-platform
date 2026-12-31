@@ -1,3 +1,4 @@
+import { locale, translate, useTranslation } from '../i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api as request } from '../api/client';
 import { dateTime, errorMessage, LoadState } from '../gov/shared';
@@ -32,21 +33,22 @@ type AdminTransactionPage = {
 
 const PAGE_SIZE = 20;
 const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'Tất cả trạng thái' },
-  { value: 'YEU_CAU', label: 'Yêu cầu' },
-  { value: 'GIU_CHO', label: 'Giữ chỗ' },
-  { value: 'DANG_GIAO', label: 'Đang giao' },
-  { value: 'CHO_XAC_NHAN', label: 'Chờ xác nhận' },
-  { value: 'CHO_XU_LY', label: 'Chờ xử lý' },
-  { value: 'HOAN_TAT', label: 'Hoàn tất' },
-  { value: 'HUY', label: 'Đã hủy' },
+  { value: '', get label() { return translate('Tất cả trạng thái'); } },
+  { value: 'YEU_CAU', get label() { return translate('Yêu cầu'); } },
+  { value: 'GIU_CHO', get label() { return translate('Giữ chỗ'); } },
+  { value: 'DANG_GIAO', get label() { return translate('Đang giao'); } },
+  { value: 'CHO_XAC_NHAN', get label() { return translate('Chờ xác nhận'); } },
+  { value: 'CHO_XU_LY', get label() { return translate('Chờ xử lý'); } },
+  { value: 'HOAN_TAT', get label() { return translate('Hoàn tất'); } },
+  { value: 'HUY', get label() { return translate('Đã hủy'); } },
 ];
 const STATUS_LABEL: Record<string, string> = Object.fromEntries(
   STATUS_OPTIONS.filter((option) => option.value).map((option) => [option.value, option.label]),
 );
-const price = (value: number) => `${value.toLocaleString('vi-VN')}đ`;
+const price = (value: number) => translate('{0}đ', value.toLocaleString(locale()));
 
 export default function TransactionsPage() {
+  const t = useTranslation();
   const [input, setInput] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -79,49 +81,49 @@ export default function TransactionsPage() {
   return <section className="page-content gov-page">
     <header className="page-heading gov-page-heading">
       <div>
-        <p className="eyebrow">TOÀN HỆ THỐNG</p>
-        <h1>Giao dịch</h1>
-        <p>Tra cứu giao dịch giữa người mua và người bán trên toàn hệ thống.</p>
+        <p className="eyebrow">{t('TOÀN HỆ THỐNG')}</p>
+        <h1>{t('Giao dịch')}</h1>
+        <p>{t('Tra cứu giao dịch giữa người mua và người bán trên toàn hệ thống.')}</p>
       </div>
     </header>
-    <section className="gov-card" aria-label="Danh sách giao dịch">
+    <section className="gov-card" aria-label={t('Danh sách giao dịch')}>
       <form className="gov-toolbar" onSubmit={submit}>
-        <label className="gov-search" htmlFor="transaction-search">Tìm giao dịch
+        <label className="gov-search" htmlFor="transaction-search">{t('Tìm giao dịch')}
           <input id="transaction-search" type="search" value={input} onChange={(event) => setInput(event.target.value)}
-            placeholder="Tiêu đề tin đăng, tên người mua hoặc người bán" />
+            placeholder={t('Tiêu đề tin đăng, tên người mua hoặc người bán')} />
         </label>
-        <label htmlFor="transaction-status">Trạng thái
+        <label htmlFor="transaction-status">{t('Trạng thái')}
           <select id="transaction-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(0); }}>
             {STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
         </label>
-        <button type="submit" className="button">Tìm kiếm</button>
-        <button type="button" className="button" disabled={state.loading} onClick={reload}>Tải lại</button>
+        <button type="submit" className="button">{t('Tìm kiếm')}</button>
+        <button type="button" className="button" disabled={state.loading} onClick={reload}>{t('Tải lại')}</button>
       </form>
       <LoadState loading={state.loading} error={state.error} empty={data !== undefined && items.length === 0}
-        emptyText={q || status ? 'Không có giao dịch phù hợp bộ lọc.' : 'Chưa có giao dịch nào.'} reload={reload} />
+        emptyText={q || status ? t('Không có giao dịch phù hợp bộ lọc.') : t('Chưa có giao dịch nào.')} reload={reload} />
       {items.length > 0 && <div className="gov-table-wrap">
         <table className="gov-table">
-          <caption className="gov-sr-only">Danh sách giao dịch toàn hệ thống</caption>
+          <caption className="gov-sr-only">{t('Danh sách giao dịch toàn hệ thống')}</caption>
           <thead><tr>
-            <th scope="col">Tin đăng</th><th scope="col">Người mua</th><th scope="col">Người bán</th>
-            <th scope="col">Giá thỏa thuận</th><th scope="col">Trạng thái</th><th scope="col">Tạo lúc</th>
+            <th scope="col">{t('Tin đăng')}</th><th scope="col">{t('Người mua')}</th><th scope="col">{t('Người bán')}</th>
+            <th scope="col">{t('Giá thỏa thuận')}</th><th scope="col">{t('Trạng thái')}</th><th scope="col">{t('Tạo lúc')}</th>
           </tr></thead>
           <tbody>{items.map((item) => <tr key={item.id}>
-            <td data-label="Tin đăng"><strong>{item.listingTitle}</strong></td>
-            <td data-label="Người mua">{item.buyerName}</td>
-            <td data-label="Người bán">{item.sellerName}</td>
-            <td data-label="Giá thỏa thuận"><span className="gov-points">{item.agreedPriceVnd === 0 ? 'Miễn phí' : price(item.agreedPriceVnd)}</span></td>
-            <td data-label="Trạng thái"><span className={`status-badge ${item.status === 'HOAN_TAT' ? 'gov-badge-active' : ''}`}>{STATUS_LABEL[item.status] ?? item.status}</span></td>
-            <td data-label="Tạo lúc"><time dateTime={item.createdAt}>{dateTime(item.createdAt)}</time></td>
+            <td data-label={t('Tin đăng')}><strong>{item.listingTitle}</strong></td>
+            <td data-label={t('Người mua')}>{item.buyerName}</td>
+            <td data-label={t('Người bán')}>{item.sellerName}</td>
+            <td data-label={t('Giá thỏa thuận')}><span className="gov-points">{item.agreedPriceVnd === 0 ? t('Miễn phí') : price(item.agreedPriceVnd)}</span></td>
+            <td data-label={t('Trạng thái')}><span className={`status-badge ${item.status === 'HOAN_TAT' ? 'gov-badge-active' : ''}`}>{STATUS_LABEL[item.status] ?? item.status}</span></td>
+            <td data-label={t('Tạo lúc')}><time dateTime={item.createdAt}>{dateTime(item.createdAt)}</time></td>
           </tr>)}</tbody>
         </table>
       </div>}
-      <nav className="gov-pagination" aria-label="Phân trang giao dịch">
-        <span>{data ? `${data.totalElements} kết quả · Trang ${page + 1}/${Math.max(1, data.totalPages)}` : state.loading ? 'Đang tải phân trang…' : 'Không có dữ liệu phân trang.'}</span>
+      <nav className="gov-pagination" aria-label={t('Phân trang giao dịch')}>
+        <span>{data ? t('{0} kết quả · Trang {1}/{2}', data.totalElements, page + 1, Math.max(1, data.totalPages)) : state.loading ? t('Đang tải phân trang…') : t('Không có dữ liệu phân trang.')}</span>
         <div className="gov-actions">
-          <button type="button" className="button" disabled={state.loading || page === 0} onClick={() => setPage(page - 1)}>Trước</button>
-          <button type="button" className="button" disabled={state.loading || (data ? page + 1 >= data.totalPages : true)} onClick={() => setPage(page + 1)}>Sau</button>
+          <button type="button" className="button" disabled={state.loading || page === 0} onClick={() => setPage(page - 1)}>{t('Trước')}</button>
+          <button type="button" className="button" disabled={state.loading || (data ? page + 1 >= data.totalPages : true)} onClick={() => setPage(page + 1)}>{t('Sau')}</button>
         </div>
       </nav>
     </section>

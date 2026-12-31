@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -16,6 +17,7 @@ import { component, primitive, semantic } from '../theme';
 type CreateListingRoute = RouteProp<RootStack, 'CreateListing'>;
 
 export default function CreateListingScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const route = useRoute<CreateListingRoute>();
   const preselectedItemId = route.params?.preselectedItemId;
@@ -78,12 +80,12 @@ export default function CreateListingScreen() {
       if (leavingRef.current || !dirty || submitting) return;
       event.preventDefault();
       Alert.alert(
-        'Bỏ thay đổi?',
-        'Bạn đã nhập thông tin cho tin đăng này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.',
+        t('Bỏ thay đổi?'),
+        t('Bạn đã nhập thông tin cho tin đăng này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.'),
         [
-          { text: 'Ở lại', style: 'cancel' },
+          { text: t('Ở lại'), style: 'cancel' },
           {
-            text: 'Thoát',
+            text: t('Thoát'),
             style: 'destructive',
             onPress: () => {
               leavingRef.current = true;
@@ -99,7 +101,7 @@ export default function CreateListingScreen() {
 
   const handleSubmitCreate = async (payload: CreateListingPayload) => {
     if (!isActiveMember) {
-      setSubmitError('Tài khoản chưa được phép đăng tin.');
+      setSubmitError(t('Tài khoản chưa được phép đăng tin.'));
       return;
     }
 
@@ -111,8 +113,8 @@ export default function CreateListingScreen() {
       // Tính thông báo trước khi ghi state, và không setState trên màn hình sắp bị thay thế (lỗi #7).
       const flash =
         payload.action === 'PUBLISH'
-          ? 'Đã đăng tin thành công! Tin đang hiển thị công khai trên sàn.'
-          : 'Đã lưu tin nháp thành công!';
+          ? t('Đã đăng tin thành công! Tin đang hiển thị công khai trên sàn.')
+          : t('Đã lưu tin nháp thành công!');
       leavingRef.current = true;
       if (typeof navigation.replace === 'function') {
         navigation.replace('MyListings', { flash });
@@ -124,7 +126,7 @@ export default function CreateListingScreen() {
         setSubmitError('');
         return;
       }
-      const parsed = extractApiError(err, 'Không thể tạo tin đăng. Vui lòng thử lại.');
+      const parsed = extractApiError(err, t('Không thể tạo tin đăng. Vui lòng thử lại.'));
       if (parsed.code === 'QUOTA_EXCEEDED') {
         void loadQuota().catch(() => {});
         setConflictState({
@@ -142,9 +144,9 @@ export default function CreateListingScreen() {
       <View style={styles.gatedScreen}>
         <EmptyState
           icon="log-in"
-          title="Đăng nhập để đăng tin"
-          subtitle="Đăng nhập bằng tài khoản sinh viên đã kích hoạt để đăng bán hoặc cho tặng đồ dùng."
-          primaryActionLabel="Đăng nhập"
+          title={t('Đăng nhập để đăng tin')}
+          subtitle={t('Đăng nhập bằng tài khoản sinh viên đã kích hoạt để đăng bán hoặc cho tặng đồ dùng.')}
+          primaryActionLabel={t('Đăng nhập')}
           primaryActionTestID="create-listing-login-btn"
           onPrimaryAction={() => navigation.navigate('Login')}
         />
@@ -159,11 +161,11 @@ export default function CreateListingScreen() {
         <Pressable
           testID="create-listing-back-btn"
           accessibilityRole="button"
-          accessibilityLabel="Quay lại"
+          accessibilityLabel={t('Quay lại')}
           onPress={() => navigation.goBack()}
           style={({ pressed }) => [styles.backBtn, pressed && styles.pressedState]}
         >
-          <Text style={styles.backBtnText}>Quay lại</Text>
+          <Text style={styles.backBtnText}>{t('Quay lại')}</Text>
         </Pressable>
       </View>
     );
@@ -174,9 +176,9 @@ export default function CreateListingScreen() {
       <View style={styles.gatedScreen}>
         <EmptyState
           icon="shield"
-          title="Cần hoàn tất xác minh tài khoản"
-          subtitle="Tài khoản đang chờ hoàn tất xác minh email hoặc duyệt hồ sơ. Bạn chưa thể đăng tin."
-          primaryActionLabel="Quay lại"
+          title={t('Cần hoàn tất xác minh tài khoản')}
+          subtitle={t('Tài khoản đang chờ hoàn tất xác minh email hoặc duyệt hồ sơ. Bạn chưa thể đăng tin.')}
+          primaryActionLabel={t('Quay lại')}
           primaryActionTestID="create-listing-back-btn"
           onPrimaryAction={() => navigation.goBack()}
         />

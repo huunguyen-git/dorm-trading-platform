@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import type { StatusTone } from '../components/ui';
 
 export type DisputePartyRole = 'BUYER' | 'SELLER';
@@ -96,23 +97,23 @@ export function getEscalationReasonMeta(reason: DisputeEscalationReason | null):
 } {
   if (reason === 'OVERDUE_24H') {
     return {
-      label: 'Quá hạn 24 giờ chưa xác nhận',
+      label: translate('Quá hạn 24 giờ chưa xác nhận'),
       description:
-        'Người bán đã báo đã giao nhưng quá 24 giờ chưa có xác nhận nhận hàng từ người mua.',
+        translate('Người bán đã báo đã giao nhưng quá 24 giờ chưa có xác nhận nhận hàng từ người mua.'),
       tone: 'warning',
     };
   }
   if (reason === 'CANCEL_DISPUTE') {
     return {
-      label: 'Tranh chấp yêu cầu hủy',
+      label: translate('Tranh chấp yêu cầu hủy'),
       description:
-        'Yêu cầu hủy giao dịch sau khi báo đã giao chưa đạt đồng thuận giữa hai bên.',
+        translate('Yêu cầu hủy giao dịch sau khi báo đã giao chưa đạt đồng thuận giữa hai bên.'),
       tone: 'danger',
     };
   }
   return {
-    label: 'Chờ Kiểm duyệt viên xem xét',
-    description: 'Giao dịch đang được Kiểm duyệt viên rà soát hồ sơ theo quy định.',
+    label: translate('Chờ Kiểm duyệt viên xem xét'),
+    description: translate('Giao dịch đang được Kiểm duyệt viên rà soát hồ sơ theo quy định.'),
     tone: 'danger',
   };
 }
@@ -120,11 +121,11 @@ export function getEscalationReasonMeta(reason: DisputeEscalationReason | null):
 export function getTargetPartyLabel(party: DisputeTargetParty): string {
   switch (party) {
     case 'BUYER':
-      return 'Người mua';
+      return translate('Người mua');
     case 'SELLER':
-      return 'Người bán';
+      return translate('Người bán');
     case 'BOTH':
-      return 'Cả hai bên';
+      return translate('Cả hai bên');
   }
 }
 
@@ -134,13 +135,13 @@ export function getEvidenceRequestStatusMeta(status: DisputeEvidenceRequestStatu
 } {
   switch (status) {
     case 'CHO_BO_SUNG':
-      return { label: 'Chờ bổ sung', tone: 'warning' };
+      return { label: translate('Chờ bổ sung'), tone: 'warning' };
     case 'DA_PHAN_HOI':
-      return { label: 'Đã phản hồi', tone: 'success' };
+      return { label: translate('Đã phản hồi'), tone: 'success' };
     case 'QUA_HAN':
-      return { label: 'Quá hạn bổ sung', tone: 'danger' };
+      return { label: translate('Quá hạn bổ sung'), tone: 'danger' };
     case 'DA_DONG':
-      return { label: 'Đã đóng', tone: 'neutral' };
+      return { label: translate('Đã đóng'), tone: 'neutral' };
   }
 }
 
@@ -157,24 +158,24 @@ export function isEvidenceRequestExpired(
 export function getTimelineActorLabel(role: DisputeTimelineActorRole): string {
   switch (role) {
     case 'BUYER':
-      return 'Người mua';
+      return translate('Người mua');
     case 'SELLER':
-      return 'Người bán';
+      return translate('Người bán');
     case 'MODERATOR':
-      return 'Kiểm duyệt viên';
+      return translate('Kiểm duyệt viên');
     case 'SYSTEM':
-      return 'Hệ thống';
+      return translate('Hệ thống');
   }
 }
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
-  YEU_CAU: 'Chờ duyệt',
-  GIU_CHO: 'Đang giữ chỗ',
-  DANG_GIAO: 'Đang giao hàng',
-  CHO_XAC_NHAN: 'Chờ xác nhận',
-  CHO_XU_LY: 'Chờ xử lý',
-  HOAN_TAT: 'Hoàn tất',
-  HUY: 'Đã hủy',
+  get YEU_CAU() { return translate('Chờ duyệt'); },
+  get GIU_CHO() { return translate('Đang giữ chỗ'); },
+  get DANG_GIAO() { return translate('Đang giao hàng'); },
+  get CHO_XAC_NHAN() { return translate('Chờ xác nhận'); },
+  get CHO_XU_LY() { return translate('Chờ xử lý'); },
+  get HOAN_TAT() { return translate('Hoàn tất'); },
+  get HUY() { return translate('Đã hủy'); },
 };
 
 export function formatDisputeOrderStatus(status: string | null | undefined): string {
@@ -183,25 +184,25 @@ export function formatDisputeOrderStatus(status: string | null | undefined): str
 }
 
 const TIMELINE_ACTION_LABELS: Record<string, string> = {
-  AUTO_ESCALATED_OVERDUE_24H: 'Tự động chuyển Chờ xử lý (quá hạn 24 giờ)',
-  ORDER_ESCALATED_OVERDUE_24H: 'Chuyển Chờ xử lý do quá hạn 24 giờ',
-  CANCEL_DISPUTE_ESCALATED: 'Chuyển Chờ xử lý do tranh chấp yêu cầu hủy',
-  ORDER_ESCALATED_CANCEL_DISPUTE: 'Chuyển Chờ xử lý do tranh chấp yêu cầu hủy',
-  MODERATOR_REQUESTED_EVIDENCE: 'Kiểm duyệt viên yêu cầu bổ sung bằng chứng',
-  DISPUTE_EVIDENCE_REQUESTED: 'Kiểm duyệt viên yêu cầu bổ sung bằng chứng',
-  EVIDENCE_SUBMITTED: 'Đã gửi bổ sung bằng chứng',
-  DISPUTE_EVIDENCE_SUBMITTED: 'Đã gửi bổ sung bằng chứng',
-  MEMBER_SUBMITTED_EVIDENCE: 'Thành viên gửi bổ sung bằng chứng',
-  EVIDENCE_REQUEST_EXPIRED: 'Hết thời hạn bổ sung bằng chứng',
-  MODERATOR_DECIDED_COMPLETE: 'Kiểm duyệt viên xác nhận hoàn tất giao dịch',
-  MODERATOR_DECIDED_CANCEL: 'Kiểm duyệt viên quyết định hủy giao dịch',
-  DISPUTE_RESOLVED_COMPLETED: 'Kiểm duyệt viên xác nhận hoàn tất giao dịch',
-  DISPUTE_RESOLVED_CANCELLED: 'Kiểm duyệt viên quyết định hủy giao dịch',
-  REPORT_DELIVERED: 'Người bán báo đã giao hàng',
-  BUYER_CONFIRMED_OTP: 'Người mua xác nhận hoàn tất bằng mã OTP',
-  CANCEL_REQUESTED: 'Gửi yêu cầu hủy sau báo giao',
-  CANCEL_REJECTED: 'Từ chối yêu cầu hủy sau báo giao',
-  CANCEL_CONFIRMED: 'Đồng ý hủy giao dịch',
+  get AUTO_ESCALATED_OVERDUE_24H() { return translate('Tự động chuyển Chờ xử lý (quá hạn 24 giờ)'); },
+  get ORDER_ESCALATED_OVERDUE_24H() { return translate('Chuyển Chờ xử lý do quá hạn 24 giờ'); },
+  get CANCEL_DISPUTE_ESCALATED() { return translate('Chuyển Chờ xử lý do tranh chấp yêu cầu hủy'); },
+  get ORDER_ESCALATED_CANCEL_DISPUTE() { return translate('Chuyển Chờ xử lý do tranh chấp yêu cầu hủy'); },
+  get MODERATOR_REQUESTED_EVIDENCE() { return translate('Kiểm duyệt viên yêu cầu bổ sung bằng chứng'); },
+  get DISPUTE_EVIDENCE_REQUESTED() { return translate('Kiểm duyệt viên yêu cầu bổ sung bằng chứng'); },
+  get EVIDENCE_SUBMITTED() { return translate('Đã gửi bổ sung bằng chứng'); },
+  get DISPUTE_EVIDENCE_SUBMITTED() { return translate('Đã gửi bổ sung bằng chứng'); },
+  get MEMBER_SUBMITTED_EVIDENCE() { return translate('Thành viên gửi bổ sung bằng chứng'); },
+  get EVIDENCE_REQUEST_EXPIRED() { return translate('Hết thời hạn bổ sung bằng chứng'); },
+  get MODERATOR_DECIDED_COMPLETE() { return translate('Kiểm duyệt viên xác nhận hoàn tất giao dịch'); },
+  get MODERATOR_DECIDED_CANCEL() { return translate('Kiểm duyệt viên quyết định hủy giao dịch'); },
+  get DISPUTE_RESOLVED_COMPLETED() { return translate('Kiểm duyệt viên xác nhận hoàn tất giao dịch'); },
+  get DISPUTE_RESOLVED_CANCELLED() { return translate('Kiểm duyệt viên quyết định hủy giao dịch'); },
+  get REPORT_DELIVERED() { return translate('Người bán báo đã giao hàng'); },
+  get BUYER_CONFIRMED_OTP() { return translate('Người mua xác nhận hoàn tất bằng mã OTP'); },
+  get CANCEL_REQUESTED() { return translate('Gửi yêu cầu hủy sau báo giao'); },
+  get CANCEL_REJECTED() { return translate('Từ chối yêu cầu hủy sau báo giao'); },
+  get CANCEL_CONFIRMED() { return translate('Đồng ý hủy giao dịch'); },
 };
 
 export function getTimelineActionLabel(
@@ -216,12 +217,12 @@ export function getTimelineActionLabel(
   const fromLabel = formatDisputeOrderStatus(fromStatus);
   const toLabel = formatDisputeOrderStatus(toStatus);
   if (fromLabel && toLabel && fromLabel !== toLabel) {
-    return `Chuyển trạng thái: ${fromLabel} → ${toLabel}`;
+    return translate('Chuyển trạng thái: {0} → {1}', fromLabel, toLabel);
   }
   if (toLabel) {
-    return `Cập nhật trạng thái: ${toLabel}`;
+    return translate('Cập nhật trạng thái: {0}', toLabel);
   }
-  return action || 'Cập nhật hồ sơ xử lý';
+  return action || translate('Cập nhật hồ sơ xử lý');
 }
 
 export function formatEvidenceFileSize(sizeBytes: number): string {

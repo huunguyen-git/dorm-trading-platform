@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { Platform } from 'react-native';
 
 export interface MultipartFileInput {
@@ -38,13 +39,13 @@ function decodeBase64ToUint8Array(base64: string): Uint8Array {
     const buf = Buffer.from(cleaned, 'base64');
     return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   }
-  throw new Error('Thiết bị không hỗ trợ giải mã tệp ảnh.');
+  throw new Error(translate('Thiết bị không hỗ trợ giải mã tệp ảnh.'));
 }
 
 function decodeDataUriToUint8Array(dataUri: string): Uint8Array {
   const commaIndex = dataUri.indexOf(',');
   if (commaIndex < 0) {
-    throw new Error('Đường dẫn dữ liệu ảnh không hợp lệ.');
+    throw new Error(translate('Đường dẫn dữ liệu ảnh không hợp lệ.'));
   }
   const meta = dataUri.slice(0, commaIndex);
   const payload = dataUri.slice(commaIndex + 1);
@@ -70,7 +71,7 @@ async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
     return new Uint8Array(await blob.arrayBuffer());
   }
   if (typeof FileReader === 'undefined') {
-    throw new Error('Thiết bị không hỗ trợ đọc dữ liệu ảnh (FileReader).');
+    throw new Error(translate('Thiết bị không hỗ trợ đọc dữ liệu ảnh (FileReader).'));
   }
   return new Promise<Uint8Array>((resolve, reject) => {
     const reader = new FileReader();
@@ -85,11 +86,11 @@ async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
           reject(err);
         }
       } else {
-        reject(new Error('Không thể đọc dữ liệu nhị phân của ảnh.'));
+        reject(new Error(translate('Không thể đọc dữ liệu nhị phân của ảnh.')));
       }
     };
     reader.onerror = () => {
-      reject(reader.error ?? new Error('Không thể đọc dữ liệu nhị phân của ảnh.'));
+      reject(reader.error ?? new Error(translate('Không thể đọc dữ liệu nhị phân của ảnh.')));
     };
     reader.readAsArrayBuffer(blob);
   });
@@ -98,14 +99,14 @@ async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
 function readUriBytesViaXhrBlob(uri: string): Promise<Uint8Array> {
   return new Promise<Uint8Array>((resolve, reject) => {
     if (typeof XMLHttpRequest === 'undefined') {
-      reject(new Error(`Không thể đọc tệp ảnh cục bộ: ${uri}`));
+      reject(new Error(translate('Không thể đọc tệp ảnh cục bộ: {0}', uri)));
       return;
     }
     const xhr = new XMLHttpRequest();
     xhr.onload = () => {
       const blob = xhr.response as (Blob & { close?: () => void }) | null;
       if (!blob) {
-        reject(new Error('Không thể đọc tệp ảnh từ thiết bị.'));
+        reject(new Error(translate('Không thể đọc tệp ảnh từ thiết bị.')));
         return;
       }
       blobToUint8Array(blob)
@@ -127,10 +128,10 @@ function readUriBytesViaXhrBlob(uri: string): Promise<Uint8Array> {
         });
     };
     xhr.onerror = () => {
-      reject(new Error('Không thể đọc tệp ảnh từ thiết bị.'));
+      reject(new Error(translate('Không thể đọc tệp ảnh từ thiết bị.')));
     };
     xhr.onabort = () => {
-      reject(new Error('Đã hủy đọc tệp ảnh từ thiết bị.'));
+      reject(new Error(translate('Đã hủy đọc tệp ảnh từ thiết bị.')));
     };
     xhr.responseType = 'blob';
     xhr.open('GET', uri, true);
@@ -150,7 +151,7 @@ function readUriBytesViaXhrBlob(uri: string): Promise<Uint8Array> {
 export async function readLocalUriBytes(uri: string): Promise<Uint8Array> {
   const trimmed = uri.trim();
   if (!trimmed) {
-    throw new Error('Thiếu đường dẫn tệp ảnh để tải lên.');
+    throw new Error(translate('Thiếu đường dẫn tệp ảnh để tải lên.'));
   }
 
   if (/^data:/i.test(trimmed)) {

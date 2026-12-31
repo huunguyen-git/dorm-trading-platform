@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
@@ -28,11 +29,12 @@ export function CancelConsentCard({
   submitting = false,
   error,
 }: CancelConsentCardProps) {
+  const t = useTranslation();
   const [pendingDecision, setPendingDecision] = useState<CancelDecision | null>(null);
   const [responseNote, setResponseNote] = useState('');
 
-  const requesterRoleLabel = request.requestedByRole === 'SELLER' ? 'Người bán' : 'Người mua';
-  const responderRoleLabel = request.requestedByRole === 'SELLER' ? 'Người mua' : 'Người bán';
+  const requesterRoleLabel = request.requestedByRole === 'SELLER' ? t('Người bán') : t('Người mua');
+  const responderRoleLabel = request.requestedByRole === 'SELLER' ? t('Người mua') : t('Người bán');
   const requestedTime = formatTransactionDateTime(request.requestedAt);
   const respondedTime = formatTransactionDateTime(request.respondedAt);
 
@@ -61,13 +63,13 @@ export function CancelConsentCard({
       }}
       title={
         pendingDecision === 'AGREE'
-          ? 'Đồng ý hủy giao dịch?'
-          : 'Từ chối yêu cầu hủy?'
+          ? t('Đồng ý hủy giao dịch?')
+          : t('Từ chối yêu cầu hủy?')
       }
       subtitle={
         pendingDecision === 'AGREE'
-          ? 'Hủy đơn và mở lại trạng thái đồ vật'
-          : 'Giữ nguyên đơn và chuyển kiểm duyệt xem xét'
+          ? t('Hủy đơn và mở lại trạng thái đồ vật')
+          : t('Giữ nguyên đơn và chuyển kiểm duyệt xem xét')
       }
       testID="cancel-decision-sheet"
       footerSlot={
@@ -77,7 +79,7 @@ export function CancelConsentCard({
             disabled={submitting}
             onPress={() => setPendingDecision(null)}
             accessibilityRole="button"
-            accessibilityLabel="Quay lại"
+            accessibilityLabel={t('Quay lại')}
             style={({ pressed }) => [
               styles.rejectBtn,
               submitting && styles.disabled,
@@ -85,7 +87,7 @@ export function CancelConsentCard({
             ]}
           >
             <Text style={styles.rejectBtnText} numberOfLines={1}>
-              Quay lại
+              {t('Quay lại')}
             </Text>
           </Pressable>
           <Pressable
@@ -94,7 +96,7 @@ export function CancelConsentCard({
             onPress={() => void confirmDecision()}
             accessibilityRole="button"
             accessibilityLabel={
-              pendingDecision === 'AGREE' ? 'Xác nhận đồng ý hủy' : 'Xác nhận từ chối'
+              pendingDecision === 'AGREE' ? t('Xác nhận đồng ý hủy') : t('Xác nhận từ chối')
             }
             accessibilityState={{ disabled: submitting, busy: submitting }}
             style={({ pressed }) => [
@@ -105,10 +107,10 @@ export function CancelConsentCard({
           >
             <Text style={styles.agreeBtnText} numberOfLines={1}>
               {submitting
-                ? 'Đang xử lý…'
+                ? t('Đang xử lý…')
                 : pendingDecision === 'AGREE'
-                  ? 'Đồng ý hủy'
-                  : 'Xác nhận từ chối'}
+                  ? t('Đồng ý hủy')
+                  : t('Xác nhận từ chối')}
             </Text>
           </Pressable>
         </View>
@@ -119,17 +121,17 @@ export function CancelConsentCard({
           tone={pendingDecision === 'AGREE' ? 'danger' : 'warning'}
           message={
             pendingDecision === 'AGREE'
-              ? 'Giao dịch sẽ chuyển sang Đã hủy và mở lại trạng thái đồ vật nếu không còn giao dịch khác.'
-              : 'Đồ vật vẫn được giữ và hồ sơ kèm ảnh bàn giao sẽ chuyển đội kiểm duyệt xem xét.'
+              ? t('Giao dịch sẽ chuyển sang Đã hủy và mở lại trạng thái đồ vật nếu không còn giao dịch khác.')
+              : t('Đồ vật vẫn được giữ và hồ sơ kèm ảnh bàn giao sẽ chuyển đội kiểm duyệt xem xét.')
           }
         />
         <FormField
           testID="cancel-decision-note-input"
-          label="Ghi chú (không bắt buộc)"
+          label={t('Ghi chú (không bắt buộc)')}
           placeholder={
             pendingDecision === 'AGREE'
-              ? 'VD: Hai bên đã thống nhất hủy…'
-              : 'VD: Hàng giao đúng ảnh bàn giao…'
+              ? t('VD: Hai bên đã thống nhất hủy…')
+              : t('VD: Hàng giao đúng ảnh bàn giao…')
           }
           multiline
           maxLength={500}
@@ -157,11 +159,11 @@ export function CancelConsentCard({
           ) : null}
         </View>
 
-        <Text style={styles.cardTitle}>Yêu cầu hủy bị từ chối</Text>
+        <Text style={styles.cardTitle}>{t('Yêu cầu hủy bị từ chối')}</Text>
 
         <View style={styles.reasonSummaryBox}>
           <View style={styles.metaSplitRow}>
-            <Text style={styles.reasonSummaryLabel}>{requesterRoleLabel} yêu cầu</Text>
+            <Text style={styles.reasonSummaryLabel}>{requesterRoleLabel} {t('yêu cầu')}</Text>
             {requestedTime ? <Text style={styles.metaTime}>{requestedTime}</Text> : null}
           </View>
           <Text style={styles.reasonSummaryValue}>{request.reasonLabel}</Text>
@@ -172,13 +174,13 @@ export function CancelConsentCard({
 
         {request.responseNote ? (
           <View style={styles.responseBox}>
-            <Text style={styles.reasonSummaryLabel}>{responderRoleLabel} từ chối</Text>
+            <Text style={styles.reasonSummaryLabel}>{responderRoleLabel} {t('từ chối')}</Text>
             <Text style={styles.reasonNoteText}>“{request.responseNote}”</Text>
           </View>
         ) : null}
 
         <Text style={styles.helperText}>
-          Đồ vật vẫn đang được giữ trong lúc chờ kiểm duyệt. Hai bên vẫn có thể đồng ý hủy hoặc xác nhận nhận hàng trước khi có kết quả.
+          {t('Đồ vật vẫn đang được giữ trong lúc chờ kiểm duyệt. Hai bên vẫn có thể đồng ý hủy hoặc xác nhận nhận hàng trước khi có kết quả.')}
         </Text>
 
         {error ? <InlineBanner tone="danger" message={error} /> : null}
@@ -189,7 +191,7 @@ export function CancelConsentCard({
             disabled={submitting}
             onPress={() => openGuard('AGREE')}
             accessibilityRole="button"
-            accessibilityLabel="Chuyển sang đồng ý hủy"
+            accessibilityLabel={t('Chuyển sang đồng ý hủy')}
             accessibilityState={{ disabled: submitting }}
             style={({ pressed }) => [
               styles.agreeBtn,
@@ -198,7 +200,7 @@ export function CancelConsentCard({
             ]}
           >
             <Text style={styles.agreeBtnText} numberOfLines={1}>
-              Chuyển sang đồng ý hủy
+              {t('Chuyển sang đồng ý hủy')}
             </Text>
           </Pressable>
         ) : null}
@@ -216,21 +218,21 @@ export function CancelConsentCard({
             variant="urgent"
             tone="warning"
             icon="clock"
-            label="Chờ phản hồi"
+            label={t('Chờ phản hồi')}
           />
           {requestedTime ? <Text style={styles.metaTime}>{requestedTime}</Text> : null}
         </View>
 
-        <Text style={styles.cardTitle}>Đã gửi yêu cầu hủy</Text>
+        <Text style={styles.cardTitle}>{t('Đã gửi yêu cầu hủy')}</Text>
         <View style={styles.reasonSummaryBox}>
-          <Text style={styles.reasonSummaryLabel}>Lý do</Text>
+          <Text style={styles.reasonSummaryLabel}>{t('Lý do')}</Text>
           <Text style={styles.reasonSummaryValue}>{request.reasonLabel}</Text>
           {request.reasonNote ? (
             <Text style={styles.reasonNoteText}>“{request.reasonNote}”</Text>
           ) : null}
         </View>
         <Text style={styles.helperText}>
-          Đồ vật vẫn được giữ trong lúc chờ {responderRoleLabel.toLowerCase()} phản hồi.
+          {t('Đồ vật vẫn được giữ trong lúc chờ')} {responderRoleLabel.toLowerCase()} {t('phản hồi.')}
         </Text>
       </View>
     );
@@ -244,15 +246,15 @@ export function CancelConsentCard({
           variant="urgent"
           tone="warning"
           icon="alert-triangle"
-          label="Yêu cầu hủy"
+          label={t('Yêu cầu hủy')}
         />
         {requestedTime ? <Text style={styles.metaTime}>{requestedTime}</Text> : null}
       </View>
 
-      <Text style={styles.cardTitle}>{requesterRoleLabel} muốn hủy giao dịch</Text>
+      <Text style={styles.cardTitle}>{requesterRoleLabel} {t('muốn hủy giao dịch')}</Text>
 
       <View style={styles.reasonSummaryBox}>
-        <Text style={styles.reasonSummaryLabel}>Lý do</Text>
+        <Text style={styles.reasonSummaryLabel}>{t('Lý do')}</Text>
         <Text style={styles.reasonSummaryValue}>{request.reasonLabel}</Text>
         {request.reasonNote ? (
           <Text style={styles.reasonNoteText}>“{request.reasonNote}”</Text>
@@ -265,11 +267,11 @@ export function CancelConsentCard({
           hitSlop={8}
           onPress={onInspectProof}
           accessibilityRole="button"
-          accessibilityLabel="Xem ảnh bàn giao"
+          accessibilityLabel={t('Xem ảnh bàn giao')}
           style={({ pressed }) => [styles.inspectLink, pressed && styles.pressed]}
         >
           <Icon name="image" size={14} color={semantic.color.accent} />
-          <Text style={styles.inspectLinkText}>Xem ảnh bàn giao</Text>
+          <Text style={styles.inspectLinkText}>{t('Xem ảnh bàn giao')}</Text>
           <Icon name="chevron-right" size={14} color={semantic.color.accent} />
         </Pressable>
       ) : null}
@@ -281,9 +283,9 @@ export function CancelConsentCard({
             <Icon name="x" size={13} color={semantic.color.danger} />
           </View>
           <View style={styles.compareBody}>
-            <Text style={styles.compareTitleAgree}>Đồng ý hủy</Text>
+            <Text style={styles.compareTitleAgree}>{t('Đồng ý hủy')}</Text>
             <Text style={styles.compareDesc}>
-              Hủy đơn và mở lại trạng thái đồ vật
+              {t('Hủy đơn và mở lại trạng thái đồ vật')}
             </Text>
           </View>
         </View>
@@ -293,9 +295,9 @@ export function CancelConsentCard({
             <Icon name="shield" size={13} color={semantic.color.warning} />
           </View>
           <View style={styles.compareBody}>
-            <Text style={styles.compareTitleReject}>Từ chối</Text>
+            <Text style={styles.compareTitleReject}>{t('Từ chối')}</Text>
             <Text style={styles.compareDesc}>
-              Giữ nguyên đơn và chuyển kiểm duyệt xem xét
+              {t('Giữ nguyên đơn và chuyển kiểm duyệt xem xét')}
             </Text>
           </View>
         </View>
@@ -310,7 +312,7 @@ export function CancelConsentCard({
             disabled={submitting}
             onPress={() => openGuard('REJECT')}
             accessibilityRole="button"
-            accessibilityLabel="Từ chối yêu cầu hủy"
+            accessibilityLabel={t('Từ chối yêu cầu hủy')}
             accessibilityState={{ disabled: submitting }}
             style={({ pressed }) => [
               styles.rejectBtn,
@@ -319,7 +321,7 @@ export function CancelConsentCard({
             ]}
           >
             <Text style={styles.rejectBtnText} numberOfLines={1}>
-              Từ chối
+              {t('Từ chối')}
             </Text>
           </Pressable>
 
@@ -328,7 +330,7 @@ export function CancelConsentCard({
             disabled={submitting}
             onPress={() => openGuard('AGREE')}
             accessibilityRole="button"
-            accessibilityLabel="Đồng ý hủy giao dịch"
+            accessibilityLabel={t('Đồng ý hủy giao dịch')}
             accessibilityState={{ disabled: submitting }}
             style={({ pressed }) => [
               styles.agreeBtn,
@@ -337,7 +339,7 @@ export function CancelConsentCard({
             ]}
           >
             <Text style={styles.agreeBtnText} numberOfLines={1}>
-              Đồng ý hủy
+              {t('Đồng ý hủy')}
             </Text>
           </Pressable>
         </View>

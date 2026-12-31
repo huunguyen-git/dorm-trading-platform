@@ -1,3 +1,4 @@
+import { systemText, translate, useTranslation } from '../i18n';
 import {
   useCallback,
   useContext,
@@ -125,9 +126,9 @@ type FieldErrors = Partial<
 >;
 
 const ZONE_GROUP_LABELS: Record<LocationZoneGroup, string> = {
-  KTX: 'Ký túc xá ĐHQG-HCM',
-  TRUONG: 'Trường thành viên',
-  LAN_CAN: 'Khu vực lân cận',
+  get KTX() { return translate('Ký túc xá ĐHQG-HCM'); },
+  get TRUONG() { return translate('Trường thành viên'); },
+  get LAN_CAN() { return translate('Khu vực lân cận'); },
 };
 
 const ZONE_GROUP_ORDER: LocationZoneGroup[] = ['KTX', 'TRUONG', 'LAN_CAN'];
@@ -191,7 +192,7 @@ function getCategoryBreadcrumb(categoryId: string, categories: ListingCategory[]
   let current = byId.get(categoryId);
   let depth = 0;
   while (current && depth < 10) {
-    parts.unshift(current.name);
+    parts.unshift(systemText(current.name));
     current = current.parentId ? byId.get(current.parentId) : undefined;
     depth += 1;
   }
@@ -231,6 +232,7 @@ export default function ListingFormContent({
   onSubmitEdit,
   onDirtyChange,
 }: ListingFormContentProps) {
+  const t = useTranslation();
   const insets = useContext(SafeAreaInsetsContext);
 
   /* Lỗi #2: `KeyboardAvoidingView` tính `frame.y` tương đối trong khung cha nên
@@ -701,7 +703,7 @@ export default function ListingFormContent({
       }
     } catch (err) {
       setLocationGeoError(
-        err instanceof Error ? err.message : 'Không thể định vị vị trí hiện tại.',
+        err instanceof Error ? err.message : t('Không thể định vị vị trí hiện tại.'),
       );
     } finally {
       setLocatingLocation(false);
@@ -1021,10 +1023,10 @@ export default function ListingFormContent({
 
     if (!trimmedTitle) {
       errors.title = strict
-        ? 'Vui lòng nhập tiêu đề tin đăng.'
-        : 'Vui lòng nhập ít nhất tiêu đề để lưu bản nháp.';
+        ? t('Vui lòng nhập tiêu đề tin đăng.')
+        : t('Vui lòng nhập ít nhất tiêu đề để lưu bản nháp.');
     } else if (trimmedTitle.length > 255) {
-      errors.title = 'Tiêu đề không được vượt quá 255 ký tự.';
+      errors.title = t('Tiêu đề không được vượt quá 255 ký tự.');
     }
 
     let resolvedPrice = 0;
@@ -1032,50 +1034,50 @@ export default function ListingFormContent({
       resolvedPrice = 0;
     } else if (priceInput.trim() === '') {
       if (strict) {
-        errors.priceVnd = 'Vui lòng nhập giá bán (VNĐ) hoặc bật Tặng miễn phí (0đ).';
+        errors.priceVnd = t('Vui lòng nhập giá bán (VNĐ) hoặc bật Tặng miễn phí (0đ).');
       } else {
         resolvedPrice = 0;
       }
     } else {
       const parsed = parsePriceInput(priceInput);
       if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) {
-        errors.priceVnd = 'Giá bán phải là số nguyên hợp lệ (VNĐ).';
+        errors.priceVnd = t('Giá bán phải là số nguyên hợp lệ (VNĐ).');
       } else if (parsed < 0) {
-        errors.priceVnd = 'Giá bán không được nhỏ hơn 0đ.';
+        errors.priceVnd = t('Giá bán không được nhỏ hơn 0đ.');
       } else {
         resolvedPrice = parsed;
       }
     }
 
     if (images.length > 5) {
-      errors.images = 'Chỉ được đính kèm tối đa 5 ảnh thực tế.';
+      errors.images = t('Chỉ được đính kèm tối đa 5 ảnh thực tế.');
     }
 
     if (strict) {
       if (selectedItemIds.length === 0) {
-        errors.itemIds = 'Vui lòng chọn ít nhất 1 đồ vật khả dụng từ Kho đồ cá nhân.';
+        errors.itemIds = t('Vui lòng chọn ít nhất 1 đồ vật khả dụng từ Kho đồ cá nhân.');
       } else if (pickerMode === 'combo' && selectedItemIds.length < 2) {
-        errors.itemIds = 'Tin combo cần chọn ít nhất 2 đồ vật. Hãy chọn thêm hoặc chuyển sang Tin đơn.';
+        errors.itemIds = t('Tin combo cần chọn ít nhất 2 đồ vật. Hãy chọn thêm hoặc chuyển sang Tin đơn.');
       }
 
       if (!categoryId) {
-        errors.categoryId = 'Vui lòng chọn danh mục phù hợp.';
+        errors.categoryId = t('Vui lòng chọn danh mục phù hợp.');
       }
 
       if (!trimmedCondition) {
-        errors.condition = 'Vui lòng nhập mô tả tình trạng đồ vật.';
+        errors.condition = t('Vui lòng nhập mô tả tình trạng đồ vật.');
       }
 
       if (!locationCode && !trimmedLocationText) {
-        errors.location = 'Vui lòng chọn khu vực ĐHQG-HCM hoặc nhập điểm hẹn chi tiết.';
+        errors.location = t('Vui lòng chọn khu vực ĐHQG-HCM hoặc nhập điểm hẹn chi tiết.');
       }
 
       if (!trimmedDescription) {
-        errors.description = 'Vui lòng nhập mô tả chi tiết cho tin đăng.';
+        errors.description = t('Vui lòng nhập mô tả chi tiết cho tin đăng.');
       }
 
       if (images.length < 1) {
-        errors.images = 'Vui lòng thêm ít nhất 1 ảnh thực tế để công khai tin.';
+        errors.images = t('Vui lòng thêm ít nhất 1 ảnh thực tế để công khai tin.');
       }
     }
 
@@ -1083,10 +1085,10 @@ export default function ListingFormContent({
     if (Object.keys(errors).length > 0) {
       setFormBannerError(
         targetAction === 'PUBLISH'
-          ? 'Vui lòng kiểm tra và hoàn thiện các trường còn thiếu trước khi công khai tin.'
+          ? t('Vui lòng kiểm tra và hoàn thiện các trường còn thiếu trước khi công khai tin.')
           : targetAction === 'KEEP'
-            ? 'Vui lòng kiểm tra và hoàn thiện các trường còn thiếu trước khi lưu thay đổi.'
-            : 'Vui lòng kiểm tra lại thông tin chưa hợp lệ trước khi lưu nháp.',
+            ? t('Vui lòng kiểm tra và hoàn thiện các trường còn thiếu trước khi lưu thay đổi.')
+            : t('Vui lòng kiểm tra lại thông tin chưa hợp lệ trước khi lưu nháp.'),
       );
       scrollToFirstError(errors);
       return null;
@@ -1139,11 +1141,11 @@ export default function ListingFormContent({
 
   const quotaWarningMessage = quota
     ? publishDisabledByQuota
-      ? `Bạn đã dùng hết hạn mức ${quota.activeCount}/${quota.limit} tin đang mở/giữ chỗ. Bạn vẫn có thể chọn Lưu nháp (không tính vào hạn mức) hoặc rút bớt tin cũ để công khai tin mới.`
+      ? t('Bạn đã dùng hết hạn mức {0}/{1} tin đang mở/giữ chỗ. Bạn vẫn có thể chọn Lưu nháp (không tính vào hạn mức) hoặc rút bớt tin cũ để công khai tin mới.', quota.activeCount, quota.limit)
       : inactiveEditQuotaExhausted
-        ? `Bạn đã dùng hết hạn mức ${quota.activeCount}/${quota.limit} tin đang mở/giữ chỗ. Bạn vẫn có thể lưu thay đổi cho tin này, nhưng cần rút bớt tin cũ trước khi công khai lại hoặc gia hạn.`
+        ? t('Bạn đã dùng hết hạn mức {0}/{1} tin đang mở/giữ chỗ. Bạn vẫn có thể lưu thay đổi cho tin này, nhưng cần rút bớt tin cũ trước khi công khai lại hoặc gia hạn.', quota.activeCount, quota.limit)
         : quotaExhausted
-          ? `Bạn đã đạt hạn mức ${quota.activeCount}/${quota.limit} tin đang mở/giữ chỗ. Bạn vẫn có thể lưu thay đổi cho tin này.`
+          ? t('Bạn đã đạt hạn mức {0}/{1} tin đang mở/giữ chỗ. Bạn vẫn có thể lưu thay đổi cho tin này.', quota.activeCount, quota.limit)
           : undefined
     : undefined;
 
@@ -1172,20 +1174,20 @@ export default function ListingFormContent({
   const readinessSteps = [
     {
       key: 'items',
-      label: 'Đồ vật',
+      label: t('Đồ vật'),
       done: pickerMode === 'combo' ? selectedItemIds.length >= 2 : selectedItemIds.length > 0,
     },
     {
       key: 'details',
-      label: 'Thông tin',
+      label: t('Thông tin'),
       done: Boolean(
         title.trim() && condition.trim() && description.trim() && categoryId.trim(),
       ),
     },
-    { key: 'photos', label: 'Ảnh', done: images.length > 0 },
+    { key: 'photos', label: t('Ảnh'), done: images.length > 0 },
     {
       key: 'pricing',
-      label: 'Giá & Vị trí',
+      label: t('Giá & Vị trí'),
       done: Boolean(
         (isFree || (Number.isFinite(parsedPricePreview) && parsedPricePreview > 0)) &&
           (locationCode || locationText.trim()),
@@ -1195,7 +1197,7 @@ export default function ListingFormContent({
   const readyCount = readinessSteps.filter((s) => s.done).length;
   const readyPercent = Math.round((readyCount / readinessSteps.length) * 100);
 
-  const conditionPresets = ['Mới 99%', 'Mới 95%', 'Mới 90%', 'Dùng tốt'];
+  const conditionPresets = [t('Mới 99%'), t('Mới 95%'), t('Mới 90%'), t('Dùng tốt')];
   const pricePresets = [
     { label: '30k', value: '30000' },
     { label: '50k', value: '50000' },
@@ -1256,7 +1258,7 @@ export default function ListingFormContent({
                 tone="warning"
                 icon="lock"
                 testID="listing-readonly-banner"
-                title="Chế độ chỉ xem"
+                title={t('Chế độ chỉ xem')}
                 message={readOnlyMessage}
               />
             ) : null}
@@ -1265,8 +1267,8 @@ export default function ListingFormContent({
               <InlineBanner
                 tone="neutral"
                 testID="pending-requests-notice"
-                title={`Đang có ${pendingRequestCount} yêu cầu mua chờ xử lý`}
-                message={`Tin đang có ${pendingRequestCount} yêu cầu mua chờ xử lý. Nội dung cập nhật sẽ được hiển thị cho người mua.`}
+                title={t('Đang có {0} yêu cầu mua chờ xử lý', pendingRequestCount)}
+                message={t('Tin đang có {0} yêu cầu mua chờ xử lý. Nội dung cập nhật sẽ được hiển thị cho người mua.', pendingRequestCount)}
               />
             ) : null}
 
@@ -1274,9 +1276,9 @@ export default function ListingFormContent({
               <InlineBanner
                 tone="danger"
                 testID="version-conflict-banner"
-                title="Dữ liệu tin đã thay đổi"
+                title={t('Dữ liệu tin đã thay đổi')}
                 message={conflictState.message}
-                actionLabel={onReloadConflict ? 'Tải lại tin mới nhất' : undefined}
+                actionLabel={onReloadConflict ? t('Tải lại tin mới nhất') : undefined}
                 actionTestID="reload-conflict-button"
                 onActionPress={onReloadConflict}
               />
@@ -1286,9 +1288,9 @@ export default function ListingFormContent({
               <InlineBanner
                 tone="warning"
                 testID="quota-conflict-banner"
-                title="Đã vượt hạn mức đăng tin"
+                title={t('Đã vượt hạn mức đăng tin')}
                 message={conflictState.message}
-                actionLabel={mode === 'create' ? 'Lưu nháp thay thế' : 'Giữ ở bản nháp'}
+                actionLabel={mode === 'create' ? t('Lưu nháp thay thế') : t('Giữ ở bản nháp')}
                 actionTestID="fallback-save-draft-button"
                 onActionPress={() => {
                   if (!submitting) {
@@ -1314,7 +1316,7 @@ export default function ListingFormContent({
                 highTierThreshold={quota.highTierThreshold}
                 standardLimit={quota.standardLimit}
                 highTierLimit={quota.highTierLimit}
-                label="Hạn mức tin đang mở"
+                label={t('Hạn mức tin đang mở')}
                 warningMessage={quotaWarningMessage}
                 warningTestID={quotaWarningTestID}
                 showUnlockCue={false}
@@ -1322,7 +1324,7 @@ export default function ListingFormContent({
               />
               <View style={styles.quotaMetaRow}>
                 <Text style={styles.quotaActiveCount} testID="quota-active-count">
-                  Đang mở/giữ chỗ: {quota.activeCount} / {quota.limit} tin
+                  {t('Đang mở/giữ chỗ:')} {quota.activeCount} / {quota.limit} tin
                 </Text>
                 {reputationSummary ? (
                   <Text style={styles.quotaReputationText} testID="quota-reputation-badge">
@@ -1331,8 +1333,8 @@ export default function ListingFormContent({
                 ) : null}
               </View>
               <Text style={styles.quotaRuleCaption}>
-                Dưới {quota.highTierThreshold} điểm: tối đa {quota.standardLimit} tin · Từ{' '}
-                {quota.highTierThreshold} điểm: tối đa {quota.highTierLimit} tin đang mở.
+                {t('Dưới')} {quota.highTierThreshold} {t('điểm: tối đa')} {quota.standardLimit} {t('tin · Từ')}{' '}
+                {quota.highTierThreshold} {t('điểm: tối đa')} {quota.highTierLimit} {t('tin đang mở.')}
               </Text>
             </View>
             <HairlineDivider />
@@ -1344,7 +1346,7 @@ export default function ListingFormContent({
           <>
             <View style={styles.readinessStrip} testID="form-readiness-strip">
               <View style={styles.readinessHeader}>
-                <Text style={styles.readinessTitle}>Mức độ hoàn thiện tin</Text>
+                <Text style={styles.readinessTitle}>{t('Mức độ hoàn thiện tin')}</Text>
                 <Text
                   style={[
                     styles.readinessCount,
@@ -1352,8 +1354,8 @@ export default function ListingFormContent({
                   ]}
                 >
                   {readyCount === readinessSteps.length
-                    ? 'Sẵn sàng công khai'
-                    : `${readyCount}/${readinessSteps.length} mục`}
+                    ? t('Sẵn sàng công khai')
+                    : t('{0}/{1} mục', readyCount, readinessSteps.length)}
                 </Text>
               </View>
               <View style={styles.readinessTrack}>
@@ -1445,15 +1447,15 @@ export default function ListingFormContent({
 
         {/* Section 4: Core Details */}
         <View style={styles.section} onLayout={recordSectionOffset('details')}>
-          <SectionHeading title="Thông tin chi tiết" />
+          <SectionHeading title={t('Thông tin chi tiết')} />
 
           <View onLayout={recordFieldOffset('title')}>
             <FormField
-              label="Tiêu đề"
+              label={t('Tiêu đề')}
               required
               onFocus={handleFieldFocus}
               testID="listing-title-input"
-              placeholder="VD: Giáo trình Nhập môn CNPM SE100 hoặc Combo bàn + đèn học"
+              placeholder={t('VD: Giáo trình Nhập môn CNPM SE100 hoặc Combo bàn + đèn học')}
               value={title}
               onChangeText={(value) => {
                 clearFieldError('title');
@@ -1463,18 +1465,18 @@ export default function ListingFormContent({
               maxLength={255}
               showCounter
               editable={!formDisabled}
-              helperText="Tiêu đề ngắn gọn, nêu rõ tên món đồ hoặc combo (tối đa 255 ký tự)."
+              helperText={t('Tiêu đề ngắn gọn, nêu rõ tên món đồ hoặc combo (tối đa 255 ký tự).')}
               error={fieldErrors.title}
             />
           </View>
 
           <View style={styles.subGroup} onLayout={recordFieldOffset('condition')}>
             <FormField
-              label="Tình trạng"
+              label={t('Tình trạng')}
               required
               onFocus={handleFieldFocus}
               testID="listing-condition-input"
-              placeholder="VD: Mới 95%, không ghi chú, còn đủ phụ kiện"
+              placeholder={t('VD: Mới 95%, không ghi chú, còn đủ phụ kiện')}
               value={condition}
               onChangeText={(value) => {
                 clearFieldError('condition');
@@ -1524,8 +1526,8 @@ export default function ListingFormContent({
           <View style={styles.subGroup} onLayout={recordFieldParentOffset('priceVnd')}>
             <SwitchRow
               testID="listing-free-toggle"
-              label="Tặng miễn phí (0đ)"
-              description="Chia sẻ miễn phí cho sinh viên trong khu vực"
+              label={t('Tặng miễn phí (0đ)')}
+              description={t('Chia sẻ miễn phí cho sinh viên trong khu vực')}
               value={isFree}
               onValueChange={handleToggleFree}
               disabled={formDisabled}
@@ -1533,13 +1535,13 @@ export default function ListingFormContent({
 
             <View onLayout={recordFieldOffset('priceVnd')}>
               <FormField
-                label="Giá bán"
+                label={t('Giá bán')}
                 required={!isFree}
-                suffix="đ"
+                suffix={t('đ')}
                 onFocus={handleFieldFocus}
                 testID="listing-price-input"
-                accessibilityLabel="Giá bán"
-                placeholder={isFree ? '0' : 'VD: 120000'}
+                accessibilityLabel={t('Giá bán')}
+                placeholder={isFree ? '0' : t('VD: 120000')}
                 keyboardType="numeric"
                 value={isFree ? '0' : priceInput}
                 onChangeText={(value) => {
@@ -1558,7 +1560,7 @@ export default function ListingFormContent({
                 editable={!formDisabled}
                 helperText={
                   !isFree && Number.isFinite(parsedPricePreview) && parsedPricePreview > 0
-                    ? `Hiển thị: ${formatVnd(parsedPricePreview)}`
+                    ? t('Hiển thị: {0}', formatVnd(parsedPricePreview))
                     : undefined
                 }
                 error={fieldErrors.priceVnd}
@@ -1607,8 +1609,8 @@ export default function ListingFormContent({
                 testID="free-price-banner"
                 message={
                   selectedItemIds.length >= 2 || pickerMode === 'combo'
-                    ? 'Combo cho tặng miễn phí (0đ) · Người nhận không cần đề nghị giá.'
-                    : 'Cho tặng miễn phí (0đ) · Người nhận không cần đề nghị giá.'
+                    ? t('Combo cho tặng miễn phí (0đ) · Người nhận không cần đề nghị giá.')
+                    : t('Cho tặng miễn phí (0đ) · Người nhận không cần đề nghị giá.')
                 }
               />
             ) : null}
@@ -1622,7 +1624,7 @@ export default function ListingFormContent({
           >
             <View style={styles.fieldHeaderRow}>
               <View style={styles.fieldLabelWrap}>
-                <Text style={styles.fieldLabel}>Danh mục</Text>
+                <Text style={styles.fieldLabel}>{t('Danh mục')}</Text>
                 <Text style={styles.requiredMark}>*</Text>
               </View>
               {selectedCategoryPath ? (
@@ -1635,7 +1637,7 @@ export default function ListingFormContent({
             {loadingReferences && effectiveTree.length === 0 ? (
               <View style={styles.inlineLoading}>
                 <ActivityIndicator color={semantic.color.accent} size="small" />
-                <Text style={styles.caption}>Đang tải danh mục...</Text>
+                <Text style={styles.caption}>{t('Đang tải danh mục...')}</Text>
               </View>
             ) : (
               <View style={styles.categoryTreeWrap}>
@@ -1666,7 +1668,7 @@ export default function ListingFormContent({
                             parentSelected && styles.chipTextSelected,
                           ]}
                         >
-                          {parent.name}
+                          {systemText(parent.name)}
                         </Text>
                       </Pressable>
 
@@ -1702,7 +1704,7 @@ export default function ListingFormContent({
                                     childSelected && styles.chipTextSelected,
                                   ]}
                                 >
-                                  {child.name}
+                                  {systemText(child.name)}
                                 </Text>
                               </Pressable>
                             );
@@ -1742,11 +1744,11 @@ export default function ListingFormContent({
                   size={16}
                   color={isTextbookSelected ? semantic.color.accent : semantic.color.textSecondary}
                 />
-                <Text style={styles.textbookTitle}>Thông tin giáo trình</Text>
+                <Text style={styles.textbookTitle}>{t('Thông tin giáo trình')}</Text>
                 {isTextbookSelected ? (
                   <StatusIndicator
                     testID="textbook-recommended-badge"
-                    label="Khuyên nhập"
+                    label={t('Khuyên nhập')}
                     tone="accent"
                     variant="soft"
                   />
@@ -1755,7 +1757,7 @@ export default function ListingFormContent({
 
               <View style={styles.textbookToggleRight}>
                 <Text style={styles.toggleLabel}>
-                  {textbookExpanded ? 'Thu gọn' : 'Mở rộng'}
+                  {textbookExpanded ? t('Thu gọn') : t('Mở rộng')}
                 </Text>
                 <Icon
                   name={textbookExpanded ? 'chevron-up' : 'chevron-down'}
@@ -1768,13 +1770,13 @@ export default function ListingFormContent({
             {textbookExpanded ? (
               <View style={styles.textbookFields}>
                 <Text style={styles.caption}>
-                  Giúp sinh viên cùng trường tìm nhanh giáo trình theo mã môn học.
+                  {t('Giúp sinh viên cùng trường tìm nhanh giáo trình theo mã môn học.')}
                 </Text>
                 <FormField
-                  label="Mã môn học"
+                  label={t('Mã môn học')}
                   onFocus={handleFieldFocus}
                   testID="listing-course-code-input"
-                  placeholder="VD: SE100, IT001, MA006"
+                  placeholder={t('VD: SE100, IT001, MA006')}
                   autoCapitalize="characters"
                   value={courseCode}
                   onChangeText={(value) => {
@@ -1784,10 +1786,10 @@ export default function ListingFormContent({
                   editable={!formDisabled}
                 />
                 <FormField
-                  label="Tên môn học"
+                  label={t('Tên môn học')}
                   onFocus={handleFieldFocus}
                   testID="listing-course-name-input"
-                  placeholder="VD: Phương pháp phát triển phần mềm hướng đối tượng"
+                  placeholder={t('VD: Phương pháp phát triển phần mềm hướng đối tượng')}
                   value={courseName}
                   onChangeText={(value) => {
                     clearAiFieldMarker('courseName');
@@ -1796,10 +1798,10 @@ export default function ListingFormContent({
                   editable={!formDisabled}
                 />
                 <FormField
-                  label="Tác giả"
+                  label={t('Tác giả')}
                   onFocus={handleFieldFocus}
                   testID="listing-author-input"
-                  placeholder="VD: Nguyễn Văn A, Ian Sommerville"
+                  placeholder={t('VD: Nguyễn Văn A, Ian Sommerville')}
                   value={author}
                   onChangeText={(value) => {
                     clearAiFieldMarker('author');
@@ -1820,21 +1822,21 @@ export default function ListingFormContent({
               style={[styles.textbookLink, formDisabled && styles.disabledState]}
             >
               <Icon name="book-open" size={16} color={semantic.color.textSecondary} />
-              <Text style={styles.textbookLinkText}>Thêm thông tin giáo trình (không bắt buộc)</Text>
+              <Text style={styles.textbookLinkText}>{t('Thêm thông tin giáo trình (không bắt buộc)')}</Text>
             </Pressable>
           )}
 
           {/* Description */}
           <View onLayout={recordFieldOffset('description')}>
             <FormField
-              label="Mô tả chi tiết"
+              label={t('Mô tả chi tiết')}
               required
               multiline
               numberOfLines={4}
               onFocus={handleFieldFocus}
               testID="listing-description-input"
-              accessibilityLabel="Mô tả chi tiết"
-              placeholder="Mô tả rõ tình trạng, phụ kiện kèm theo, thời gian thuận tiện bàn giao..."
+              accessibilityLabel={t('Mô tả chi tiết')}
+              placeholder={t('Mô tả rõ tình trạng, phụ kiện kèm theo, thời gian thuận tiện bàn giao...')}
               value={description}
               onChangeText={(value) => {
                 clearFieldError('description');
@@ -1884,15 +1886,15 @@ export default function ListingFormContent({
           onLayout={recordSectionOffset('location')}
         >
           <SectionHeading
-            title="Khu vực giao nhận"
-            subtitle="Chọn khu vực, dùng vị trí hiện tại hoặc ghim trực tiếp trên Google Maps."
+            title={t('Khu vực giao nhận')}
+            subtitle={t('Chọn khu vực, dùng vị trí hiện tại hoặc ghim trực tiếp trên Google Maps.')}
           />
 
           <View style={styles.geoActionRow}>
             <Pressable
               testID="listing-form-use-current-location"
               accessibilityRole="button"
-              accessibilityLabel="Lấy vị trí hiện tại trên bản đồ"
+              accessibilityLabel={t('Lấy vị trí hiện tại trên bản đồ')}
               disabled={formDisabled || locatingLocation}
               onPress={() => void handleUseCurrentLocation()}
               style={({ pressed }) => [
@@ -1907,7 +1909,7 @@ export default function ListingFormContent({
                 <Icon name="crosshair" size={15} color={semantic.color.accent} />
               )}
               <Text style={styles.geoActionText}>
-                {locatingLocation ? 'Đang lấy vị trí…' : 'Lấy vị trí hiện tại (GPS)'}
+                {locatingLocation ? t('Đang lấy vị trí…') : t('Lấy vị trí hiện tại (GPS)')}
               </Text>
             </Pressable>
           </View>
@@ -1926,7 +1928,7 @@ export default function ListingFormContent({
             currentLocation={
               latitude !== null && longitude !== null ? { latitude, longitude } : null
             }
-            markerLabel={locationText.trim() || selectedZone?.name || 'Điểm giao nhận'}
+            markerLabel={locationText.trim() || systemText(selectedZone?.name) || t('Điểm giao nhận')}
             locating={locatingLocation}
             onPressCurrentLocation={() => void handleUseCurrentLocation()}
             onSelectZone={handleSelectZone}
@@ -1937,7 +1939,7 @@ export default function ListingFormContent({
           {loadingReferences && groupedLocations.length === 0 ? (
             <View style={styles.inlineLoading}>
               <ActivityIndicator color={semantic.color.accent} size="small" />
-              <Text style={styles.caption}>Đang tải khu vực...</Text>
+              <Text style={styles.caption}>{t('Đang tải khu vực...')}</Text>
             </View>
           ) : (
             <View style={styles.zoneGroupsWrap}>
@@ -1968,7 +1970,7 @@ export default function ListingFormContent({
                               selected && styles.chipTextSelected,
                             ]}
                           >
-                            {zone.name}
+                            {systemText(zone.name)}
                           </Text>
                         </Pressable>
                       );
@@ -1983,15 +1985,15 @@ export default function ListingFormContent({
             <View style={styles.selectedZoneRow}>
               <Icon name="map-pin" size={14} color={semantic.color.accent} />
               <Text style={styles.selectedZoneText} testID="selected-zone-summary">
-                Khu vực đã chọn: {selectedZone.name}
+                {t('Khu vực đã chọn:')} {systemText(selectedZone.name)}
               </Text>
             </View>
           ) : null}
 
           <FormField
-            label="Điểm hẹn chi tiết"
+            label={t('Điểm hẹn chi tiết')}
             testID="listing-location-text-input"
-            placeholder="VD: Sảnh tòa A1 KTX Khu A, Cổng chính UIT..."
+            placeholder={t('VD: Sảnh tòa A1 KTX Khu A, Cổng chính UIT...')}
             value={locationText}
             onChangeText={(value) => {
               clearFieldError('location');
@@ -2011,7 +2013,7 @@ export default function ListingFormContent({
             <Pressable
               testID="submit-draft-listing"
               accessibilityRole="button"
-              accessibilityLabel="Lưu nháp"
+              accessibilityLabel={t('Lưu nháp')}
               accessibilityState={{
                 disabled: !canSaveDraftOrKeep,
                 busy: submitting && activeSubmitAction === 'DRAFT',
@@ -2028,13 +2030,13 @@ export default function ListingFormContent({
               {submitting && activeSubmitAction === 'DRAFT' ? (
                 <ActivityIndicator color={semantic.color.textPrimary} size="small" />
               ) : null}
-              <Text style={styles.secondaryBtnText}>Lưu nháp</Text>
+              <Text style={styles.secondaryBtnText}>{t('Lưu nháp')}</Text>
             </Pressable>
 
             <Pressable
               testID="submit-publish-listing"
               accessibilityRole="button"
-              accessibilityLabel="Công khai tin"
+              accessibilityLabel={t('Công khai tin')}
               accessibilityState={{
                 disabled: !canPublishNow,
                 busy: submitting && activeSubmitAction !== 'DRAFT',
@@ -2051,7 +2053,7 @@ export default function ListingFormContent({
               {submitting && activeSubmitAction !== 'DRAFT' ? (
                 <ActivityIndicator color={component.button.primaryFg} size="small" />
               ) : null}
-              <Text style={styles.primaryBtnText}>Công khai tin</Text>
+              <Text style={styles.primaryBtnText}>{t('Công khai tin')}</Text>
             </Pressable>
           </>
         ) : listingStatus === 'NHAP' ? (
@@ -2059,7 +2061,7 @@ export default function ListingFormContent({
             <Pressable
               testID="submit-save-listing"
               accessibilityRole="button"
-              accessibilityLabel="Lưu thay đổi"
+              accessibilityLabel={t('Lưu thay đổi')}
               accessibilityState={{
                 disabled: !canSaveDraftOrKeep,
                 busy: submitting && activeSubmitAction === 'KEEP',
@@ -2076,13 +2078,13 @@ export default function ListingFormContent({
               {submitting && activeSubmitAction === 'KEEP' ? (
                 <ActivityIndicator color={semantic.color.textPrimary} size="small" />
               ) : null}
-              <Text style={styles.secondaryBtnText}>Lưu thay đổi</Text>
+              <Text style={styles.secondaryBtnText}>{t('Lưu thay đổi')}</Text>
             </Pressable>
 
             <Pressable
               testID="submit-publish-draft-listing"
               accessibilityRole="button"
-              accessibilityLabel="Công khai tin ngay"
+              accessibilityLabel={t('Công khai tin ngay')}
               accessibilityState={{
                 disabled: !canPublishNow,
                 busy: submitting && activeSubmitAction !== 'KEEP',
@@ -2099,7 +2101,7 @@ export default function ListingFormContent({
               {submitting && activeSubmitAction !== 'KEEP' ? (
                 <ActivityIndicator color={component.button.primaryFg} size="small" />
               ) : null}
-              <Text style={styles.primaryBtnText}>Công khai tin ngay</Text>
+              <Text style={styles.primaryBtnText}>{t('Công khai tin ngay')}</Text>
             </Pressable>
           </>
         ) : (
@@ -2107,7 +2109,7 @@ export default function ListingFormContent({
             <Pressable
               testID="cancel-listing-form"
               accessibilityRole="button"
-              accessibilityLabel="Hủy"
+              accessibilityLabel={t('Hủy')}
               accessibilityState={{ disabled: submitting }}
               disabled={submitting}
               onPress={onCancel}
@@ -2118,13 +2120,13 @@ export default function ListingFormContent({
                 pressed && !submitting && styles.pressedState,
               ]}
             >
-              <Text style={styles.secondaryBtnText}>Hủy</Text>
+              <Text style={styles.secondaryBtnText}>{t('Hủy')}</Text>
             </Pressable>
 
             <Pressable
               testID="submit-save-listing"
               accessibilityRole="button"
-              accessibilityLabel="Lưu thay đổi"
+              accessibilityLabel={t('Lưu thay đổi')}
               accessibilityState={{ disabled: !canSaveDraftOrKeep, busy: submitting }}
               disabled={!canSaveDraftOrKeep}
               onPress={() => void handleSubmit('KEEP')}
@@ -2138,7 +2140,7 @@ export default function ListingFormContent({
               {submitting ? (
                 <ActivityIndicator color={component.button.primaryFg} size="small" />
               ) : null}
-              <Text style={styles.primaryBtnText}>Lưu thay đổi</Text>
+              <Text style={styles.primaryBtnText}>{t('Lưu thay đổi')}</Text>
             </Pressable>
           </>
         )}

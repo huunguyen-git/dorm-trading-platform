@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import {
   api,
   apiMultipart,
@@ -148,39 +149,28 @@ function resolveEvidenceFileName(
 }
 
 const REVIEW_FRIENDLY_ERRORS: Record<string, string> = {
-  ACCOUNT_RESTRICTED:
-    'Tài khoản của bạn đang bị hạn chế nên không thể thực hiện thao tác đánh giá.',
-  ACCOUNT_NOT_ACTIVE:
-    'Tài khoản cần được kích hoạt hoàn tất trước khi thực hiện thao tác đánh giá.',
-  REVIEW_DETAILS_REQUIRED:
-    'Đánh giá 1–3 sao bắt buộc nhập nhận xét hoặc đính kèm ít nhất 1 ảnh bằng chứng.',
-  REVIEW_NO_CHANGES: 'Bạn chưa thay đổi số sao, nhận xét hoặc bằng chứng nào so với phiên bản cũ.',
-  REVIEW_ALREADY_EXISTS:
-    'Giao dịch này đã được đánh giá. Bạn có thể chọn "Chỉnh sửa đánh giá" để cập nhật.',
-  REVIEW_WINDOW_EXPIRED:
-    'Đã hết thời hạn 15 ngày kể từ khi giao dịch hoàn tất nên không thể đánh giá hoặc chỉnh sửa.',
-  NO_REVIEW_BONUS_APPLIED:
-    'Giao dịch đã hết hạn 15 ngày và đã cộng +1 điểm uy tín cho người bán nên không thể đánh giá.',
-  NO_REVIEW_BONUS_ALREADY_APPLIED:
-    'Giao dịch đã hết hạn 15 ngày và đã cộng +1 điểm uy tín cho người bán nên không thể đánh giá.',
-  REVIEW_MODERATED:
-    'Đánh giá đã có quyết định xét duyệt từ Kiểm duyệt viên nên không thể chỉnh sửa hoặc xóa.',
-  REVIEW_COMPLAINT_LOCKED:
-    'Đánh giá đang bị khiếu nại hoặc đã có kết quả xử lý khiếu nại nên không thể chỉnh sửa hoặc xóa.',
-  REVIEW_DELETED: 'Đánh giá này đã bị xóa trước đó.',
-  VERSION_CONFLICT:
-    'Đánh giá vừa thay đổi từ thao tác khác. Vui lòng tải lại phiên bản mới nhất trước khi lưu.',
-  ORDER_NOT_COMPLETED: 'Chỉ có thể đánh giá sau khi giao dịch chuyển sang trạng thái Hoàn tất.',
-  ORDER_NOT_FOUND: 'Không tìm thấy giao dịch yêu cầu.',
-  REVIEW_NOT_FOUND: 'Không tìm thấy đánh giá yêu cầu.',
-  EVIDENCE_NOT_FOUND: 'Không tìm thấy ảnh bằng chứng yêu cầu.',
-  EVIDENCE_ALREADY_ATTACHED:
-    'Ảnh bằng chứng này đã được gắn vào đánh giá nên không thể xóa trực tiếp ở bước nháp.',
-  SELLER_NOT_FOUND: 'Không tìm thấy hồ sơ người bán.',
-  INVALID_MEDIA: 'Tệp bằng chứng không hợp lệ. Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP.',
-  FILE_TOO_LARGE: 'Kích thước mỗi ảnh bằng chứng không được vượt quá 5MB.',
-  MEDIA_QUOTA_EXCEEDED: 'Bạn đã vượt giới hạn lưu trữ ảnh bằng chứng. Vui lòng thử lại sau.',
-  FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này trên giao dịch hoặc đánh giá.',
+  get ACCOUNT_RESTRICTED() { return translate('Tài khoản của bạn đang bị hạn chế nên không thể thực hiện thao tác đánh giá.'); },
+  get ACCOUNT_NOT_ACTIVE() { return translate('Tài khoản cần được kích hoạt hoàn tất trước khi thực hiện thao tác đánh giá.'); },
+  get REVIEW_DETAILS_REQUIRED() { return translate('Đánh giá 1–3 sao bắt buộc nhập nhận xét hoặc đính kèm ít nhất 1 ảnh bằng chứng.'); },
+  get REVIEW_NO_CHANGES() { return translate('Bạn chưa thay đổi số sao, nhận xét hoặc bằng chứng nào so với phiên bản cũ.'); },
+  get REVIEW_ALREADY_EXISTS() { return translate('Giao dịch này đã được đánh giá. Bạn có thể chọn "Chỉnh sửa đánh giá" để cập nhật.'); },
+  get REVIEW_WINDOW_EXPIRED() { return translate('Đã hết thời hạn 15 ngày kể từ khi giao dịch hoàn tất nên không thể đánh giá hoặc chỉnh sửa.'); },
+  get NO_REVIEW_BONUS_APPLIED() { return translate('Giao dịch đã hết hạn 15 ngày và đã cộng +1 điểm uy tín cho người bán nên không thể đánh giá.'); },
+  get NO_REVIEW_BONUS_ALREADY_APPLIED() { return translate('Giao dịch đã hết hạn 15 ngày và đã cộng +1 điểm uy tín cho người bán nên không thể đánh giá.'); },
+  get REVIEW_MODERATED() { return translate('Đánh giá đã có quyết định xét duyệt từ Kiểm duyệt viên nên không thể chỉnh sửa hoặc xóa.'); },
+  get REVIEW_COMPLAINT_LOCKED() { return translate('Đánh giá đang bị khiếu nại hoặc đã có kết quả xử lý khiếu nại nên không thể chỉnh sửa hoặc xóa.'); },
+  get REVIEW_DELETED() { return translate('Đánh giá này đã bị xóa trước đó.'); },
+  get VERSION_CONFLICT() { return translate('Đánh giá vừa thay đổi từ thao tác khác. Vui lòng tải lại phiên bản mới nhất trước khi lưu.'); },
+  get ORDER_NOT_COMPLETED() { return translate('Chỉ có thể đánh giá sau khi giao dịch chuyển sang trạng thái Hoàn tất.'); },
+  get ORDER_NOT_FOUND() { return translate('Không tìm thấy giao dịch yêu cầu.'); },
+  get REVIEW_NOT_FOUND() { return translate('Không tìm thấy đánh giá yêu cầu.'); },
+  get EVIDENCE_NOT_FOUND() { return translate('Không tìm thấy ảnh bằng chứng yêu cầu.'); },
+  get EVIDENCE_ALREADY_ATTACHED() { return translate('Ảnh bằng chứng này đã được gắn vào đánh giá nên không thể xóa trực tiếp ở bước nháp.'); },
+  get SELLER_NOT_FOUND() { return translate('Không tìm thấy hồ sơ người bán.'); },
+  get INVALID_MEDIA() { return translate('Tệp bằng chứng không hợp lệ. Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP.'); },
+  get FILE_TOO_LARGE() { return translate('Kích thước mỗi ảnh bằng chứng không được vượt quá 5MB.'); },
+  get MEDIA_QUOTA_EXCEEDED() { return translate('Bạn đã vượt giới hạn lưu trữ ảnh bằng chứng. Vui lòng thử lại sau.'); },
+  get FORBIDDEN() { return translate('Bạn không có quyền thực hiện thao tác này trên giao dịch hoặc đánh giá.'); },
 };
 
 export function extractReviewApiError(error: unknown, fallback: string): ExtractedApiError {
@@ -232,14 +222,14 @@ type EvidenceImage = { asset: PickableImageAsset; mimeType: AllowedImageMimeType
 
 function validateEvidenceImages(assets: PickableImageAsset[], limit: number): EvidenceImage[] {
   if (assets.length > limit) {
-    throw new Error(`Chỉ được tải lên tối đa ${limit} ảnh bằng chứng mỗi lần.`);
+    throw new Error(translate('Chỉ được tải lên tối đa {0} ảnh bằng chứng mỗi lần.', limit));
   }
 
   const validated: EvidenceImage[] = [];
   for (const asset of assets) {
     const check = validateImageAsset(asset);
     if (!check.valid || !check.mimeType) {
-      throw new Error(check.error ?? 'Tệp bằng chứng không hợp lệ.');
+      throw new Error(check.error ?? translate('Tệp bằng chứng không hợp lệ.'));
     }
     validated.push({ asset, mimeType: check.mimeType });
   }

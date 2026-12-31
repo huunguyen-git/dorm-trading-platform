@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { resolveReviewEvidenceUrl } from '../api/client';
 import type { SessionState } from '../auth/sessionTypes';
 import type { StatusTone } from '../components/ui';
@@ -175,38 +176,38 @@ export interface RatingMeta {
 export const REVIEW_RATING_META: Record<number, RatingMeta> = {
   1: {
     stars: 1,
-    label: 'Rất tệ',
+    get label() { return translate('Rất tệ'); },
     scoreDelta: -5,
     requiresModeration: true,
-    hint: 'Đánh giá 1 sao ở trạng thái Chờ kiểm duyệt, chưa công khai và chỉ trừ 5 điểm uy tín sau khi được duyệt.',
+    get hint() { return translate('Đánh giá 1 sao ở trạng thái Chờ kiểm duyệt, chưa công khai và chỉ trừ 5 điểm uy tín sau khi được duyệt.'); },
   },
   2: {
     stars: 2,
-    label: 'Không hài lòng',
+    get label() { return translate('Không hài lòng'); },
     scoreDelta: -3,
     requiresModeration: true,
-    hint: 'Đánh giá 2 sao ở trạng thái Chờ kiểm duyệt, chưa công khai và chỉ trừ 3 điểm uy tín sau khi được duyệt.',
+    get hint() { return translate('Đánh giá 2 sao ở trạng thái Chờ kiểm duyệt, chưa công khai và chỉ trừ 3 điểm uy tín sau khi được duyệt.'); },
   },
   3: {
     stars: 3,
-    label: 'Bình thường',
+    get label() { return translate('Bình thường'); },
     scoreDelta: -1,
     requiresModeration: true,
-    hint: 'Đánh giá 3 sao ở trạng thái Chờ kiểm duyệt, chưa công khai và chỉ trừ 1 điểm uy tín sau khi được duyệt.',
+    get hint() { return translate('Đánh giá 3 sao ở trạng thái Chờ kiểm duyệt, chưa công khai và chỉ trừ 1 điểm uy tín sau khi được duyệt.'); },
   },
   4: {
     stars: 4,
-    label: 'Hài lòng',
+    get label() { return translate('Hài lòng'); },
     scoreDelta: 0,
     requiresModeration: false,
-    hint: 'Đánh giá 4 sao được công khai ngay trên hồ sơ người bán (không thay đổi điểm uy tín).',
+    get hint() { return translate('Đánh giá 4 sao được công khai ngay trên hồ sơ người bán (không thay đổi điểm uy tín).'); },
   },
   5: {
     stars: 5,
-    label: 'Rất hài lòng',
+    get label() { return translate('Rất hài lòng'); },
     scoreDelta: 2,
     requiresModeration: false,
-    hint: 'Đánh giá 5 sao được công khai ngay và cộng +2 điểm uy tín cho người bán.',
+    get hint() { return translate('Đánh giá 5 sao được công khai ngay và cộng +2 điểm uy tín cho người bán.'); },
   },
 };
 
@@ -215,29 +216,29 @@ export const REVIEW_STATUS_META: Record<
   { label: string; tone: StatusTone; description: string }
 > = {
   CHO_XET: {
-    label: 'Chờ kiểm duyệt',
+    get label() { return translate('Chờ kiểm duyệt'); },
     tone: 'warning',
-    description: 'Đánh giá 1–3 sao chưa công khai và chưa trừ điểm cho đến khi Kiểm duyệt viên xét duyệt.',
+    get description() { return translate('Đánh giá 1–3 sao chưa công khai và chưa trừ điểm cho đến khi Kiểm duyệt viên xét duyệt.'); },
   },
   CHAP_NHAN: {
-    label: 'Đã công khai',
+    get label() { return translate('Đã công khai'); },
     tone: 'success',
-    description: 'Đánh giá đã được chấp nhận và hiển thị công khai trên hồ sơ người bán.',
+    get description() { return translate('Đánh giá đã được chấp nhận và hiển thị công khai trên hồ sơ người bán.'); },
   },
   BI_BAC: {
-    label: 'Bị bác',
+    get label() { return translate('Bị bác'); },
     tone: 'danger',
-    description: 'Kiểm duyệt viên đã bác đánh giá này. Đánh giá không công khai và không trừ điểm.',
+    get description() { return translate('Kiểm duyệt viên đã bác đánh giá này. Đánh giá không công khai và không trừ điểm.'); },
   },
   DA_GO: {
-    label: 'Đã gỡ',
+    get label() { return translate('Đã gỡ'); },
     tone: 'neutral',
-    description: 'Đánh giá đã được gỡ theo kết quả xử lý khiếu nại.',
+    get description() { return translate('Đánh giá đã được gỡ theo kết quả xử lý khiếu nại.'); },
   },
   DA_XOA: {
-    label: 'Đã xóa',
+    get label() { return translate('Đã xóa'); },
     tone: 'neutral',
-    description: 'Người mua đã xóa đánh giá này.',
+    get description() { return translate('Người mua đã xóa đánh giá này.'); },
   },
 };
 
@@ -264,13 +265,13 @@ export function formatDaysRemainingLabel(
   withinReviewWindow: boolean,
 ): string {
   if (!withinReviewWindow) {
-    return 'Đã hết hạn đánh giá 15 ngày';
+    return translate('Đã hết hạn đánh giá 15 ngày');
   }
   const safeDays = Number.isFinite(daysRemaining) ? Math.max(0, Math.floor(daysRemaining)) : 0;
   if (safeDays <= 0) {
-    return 'Còn dưới 1 ngày để đánh giá';
+    return translate('Còn dưới 1 ngày để đánh giá');
   }
-  return `Còn ${safeDays} ngày để đánh giá`;
+  return translate('Còn {0} ngày để đánh giá', safeDays);
 }
 
 export function formatEditDaysRemainingLabel(
@@ -278,13 +279,13 @@ export function formatEditDaysRemainingLabel(
   withinReviewWindow: boolean,
 ): string {
   if (!withinReviewWindow) {
-    return 'Đã hết hạn chỉnh sửa 15 ngày';
+    return translate('Đã hết hạn chỉnh sửa 15 ngày');
   }
   const safeDays = Number.isFinite(daysRemaining) ? Math.max(0, Math.floor(daysRemaining)) : 0;
   if (safeDays <= 0) {
-    return 'Còn dưới 1 ngày để chỉnh sửa (tính từ ngày hoàn tất giao dịch).';
+    return translate('Còn dưới 1 ngày để chỉnh sửa (tính từ ngày hoàn tất giao dịch).');
   }
-  return `Còn ${safeDays} ngày để chỉnh sửa (tính từ ngày hoàn tất giao dịch).`;
+  return translate('Còn {0} ngày để chỉnh sửa (tính từ ngày hoàn tất giao dịch).', safeDays);
 }
 
 export function getReviewLockExplanation(
@@ -296,24 +297,24 @@ export function getReviewLockExplanation(
 
   switch (lockReason) {
     case 'ACCOUNT_RESTRICTED':
-      return 'Tài khoản của bạn đang bị hạn chế hoặc khóa nên không thể gửi, chỉnh sửa hay xóa đánh giá.';
+      return translate('Tài khoản của bạn đang bị hạn chế hoặc khóa nên không thể gửi, chỉnh sửa hay xóa đánh giá.');
     case 'ACCOUNT_NOT_ACTIVE':
-      return 'Tài khoản cần được kích hoạt hoàn tất trước khi gửi, chỉnh sửa hoặc xóa đánh giá.';
+      return translate('Tài khoản cần được kích hoạt hoàn tất trước khi gửi, chỉnh sửa hoặc xóa đánh giá.');
     case 'REVIEW_WINDOW_EXPIRED':
-      return 'Giao dịch đã quá thời hạn 15 ngày kể từ lúc hoàn tất nên không thể tạo hoặc chỉnh sửa đánh giá.';
+      return translate('Giao dịch đã quá thời hạn 15 ngày kể từ lúc hoàn tất nên không thể tạo hoặc chỉnh sửa đánh giá.');
     case 'NO_REVIEW_BONUS_APPLIED':
     case 'NO_REVIEW_BONUS_ALREADY_APPLIED':
-      return 'Giao dịch đã quá hạn 15 ngày và hệ thống đã cộng +1 điểm uy tín không đánh giá cho người bán.';
+      return translate('Giao dịch đã quá hạn 15 ngày và hệ thống đã cộng +1 điểm uy tín không đánh giá cho người bán.');
     case 'REVIEW_MODERATED':
-      return 'Đánh giá đã có quyết định xét duyệt từ Kiểm duyệt viên nên không thể chỉnh sửa hoặc xóa.';
+      return translate('Đánh giá đã có quyết định xét duyệt từ Kiểm duyệt viên nên không thể chỉnh sửa hoặc xóa.');
     case 'REVIEW_COMPLAINT_PENDING':
-      return 'Đánh giá đang trong quá trình xử lý khiếu nại nên tạm khóa chỉnh sửa và xóa.';
+      return translate('Đánh giá đang trong quá trình xử lý khiếu nại nên tạm khóa chỉnh sửa và xóa.');
     case 'REVIEW_COMPLAINT_RESOLVED':
-      return 'Đánh giá đã có kết quả giải quyết khiếu nại nên không thể chỉnh sửa hoặc xóa.';
+      return translate('Đánh giá đã có kết quả giải quyết khiếu nại nên không thể chỉnh sửa hoặc xóa.');
     case 'NOT_BUYER':
-      return 'Chỉ người mua của giao dịch mới có quyền gửi, chỉnh sửa hoặc xóa đánh giá.';
+      return translate('Chỉ người mua của giao dịch mới có quyền gửi, chỉnh sửa hoặc xóa đánh giá.');
     case 'ORDER_NOT_COMPLETED':
-      return 'Chỉ có thể đánh giá sau khi giao dịch chuyển sang trạng thái Hoàn tất.';
+      return translate('Chỉ có thể đánh giá sau khi giao dịch chuyển sang trạng thái Hoàn tất.');
     default:
       return '';
   }
@@ -321,21 +322,21 @@ export function getReviewLockExplanation(
 
 export function formatAppliedScoreDelta(delta: number, status: ReviewStatus): string {
   if (status === 'CHO_XET') {
-    return 'Chưa trừ điểm · Chờ xét duyệt';
+    return translate('Chưa trừ điểm · Chờ xét duyệt');
   }
   if (status === 'BI_BAC') {
-    return 'Không trừ điểm (bị bác)';
+    return translate('Không trừ điểm (bị bác)');
   }
   if (status === 'DA_GO' || status === 'DA_XOA') {
-    return 'Tác động điểm đã được hoàn lại';
+    return translate('Tác động điểm đã được hoàn lại');
   }
   if (delta > 0) {
-    return `+${delta} điểm uy tín`;
+    return translate('+{0} điểm uy tín', delta);
   }
   if (delta < 0) {
-    return `${delta} điểm uy tín`;
+    return translate('{0} điểm uy tín', delta);
   }
-  return '0 điểm uy tín';
+  return translate('0 điểm uy tín');
 }
 
 export interface ReviewFormValidationInput {
@@ -387,7 +388,7 @@ export function validateReviewFormInput(
   ) {
     return {
       valid: false,
-      ratingError: 'Vui lòng chọn số sao từ 1 đến 5.',
+      ratingError: translate('Vui lòng chọn số sao từ 1 đến 5.'),
     };
   }
 
@@ -395,7 +396,7 @@ export function validateReviewFormInput(
   if (trimmedComment.length > MAX_REVIEW_COMMENT_LENGTH) {
     return {
       valid: false,
-      commentError: `Nhận xét tối đa ${MAX_REVIEW_COMMENT_LENGTH} ký tự.`,
+      commentError: translate('Nhận xét tối đa {0} ký tự.', MAX_REVIEW_COMMENT_LENGTH),
     };
   }
 
@@ -403,14 +404,14 @@ export function validateReviewFormInput(
   if (cleanEvidenceIds.length > MAX_REVIEW_EVIDENCE) {
     return {
       valid: false,
-      generalError: `Chỉ được đính kèm tối đa ${MAX_REVIEW_EVIDENCE} ảnh bằng chứng.`,
+      generalError: translate('Chỉ được đính kèm tối đa {0} ảnh bằng chứng.', MAX_REVIEW_EVIDENCE),
     };
   }
 
   if (input.rating <= 3 && trimmedComment.length === 0 && cleanEvidenceIds.length === 0) {
     return {
       valid: false,
-      commentError: 'Đánh giá 1–3 sao bắt buộc nhập nhận xét hoặc đính kèm ít nhất 1 bằng chứng.',
+      commentError: translate('Đánh giá 1–3 sao bắt buộc nhập nhận xét hoặc đính kèm ít nhất 1 bằng chứng.'),
     };
   }
 
@@ -423,7 +424,7 @@ export function validateReviewFormInput(
     ) {
       return {
         valid: false,
-        generalError: 'Bạn chưa thay đổi số sao, nhận xét hoặc bằng chứng nào để lưu.',
+        generalError: translate('Bạn chưa thay đổi số sao, nhận xét hoặc bằng chứng nào để lưu.'),
       };
     }
   }
@@ -497,7 +498,7 @@ function normalizePartySummary(raw: unknown): ReviewPartySummary {
   const rec = asRecord(raw);
   return {
     id: asString(rec.id),
-    displayName: asString(rec.displayName ?? rec.name, 'Thành viên').trim() || 'Thành viên',
+    displayName: asString(rec.displayName ?? rec.name, translate('Thành viên')).trim() || translate('Thành viên'),
     reputationScore: asNumber(rec.reputationScore, 100),
     avatarUrl: asNullableString(rec.avatarUrl ?? rec.avatar_url),
   };
@@ -550,9 +551,9 @@ export function normalizeReviewDetail(raw: unknown): ReviewDetail {
     listingId: asString(rec.listingId),
     listingTitle: asString(rec.listingTitle),
     buyerId: asString(rec.buyerId),
-    buyerDisplayName: asString(rec.buyerDisplayName, 'Người mua').trim() || 'Người mua',
+    buyerDisplayName: asString(rec.buyerDisplayName, translate('Người mua')).trim() || translate('Người mua'),
     sellerId: asString(rec.sellerId),
-    sellerDisplayName: asString(rec.sellerDisplayName, 'Người bán').trim() || 'Người bán',
+    sellerDisplayName: asString(rec.sellerDisplayName, translate('Người bán')).trim() || translate('Người bán'),
     rating: Math.max(1, Math.min(5, asNumber(rec.rating, 5))),
     comment: asNullableString(rec.comment),
     status: normalizeReviewStatus(rec.status),
@@ -614,7 +615,7 @@ export function normalizePublicReviewItem(raw: unknown): PublicReviewItem {
     id: asString(rec.id),
     listingId: asNullableString(rec.listingId),
     listingTitle: asNullableString(rec.listingTitle),
-    buyerDisplayName: asString(rec.buyerDisplayName, 'Thành viên').trim() || 'Thành viên',
+    buyerDisplayName: asString(rec.buyerDisplayName, translate('Thành viên')).trim() || translate('Thành viên'),
     buyerAvatarUrl: asNullableString(rec.buyerAvatarUrl ?? rec.buyer_avatar_url),
     rating: Math.max(1, Math.min(5, asNumber(rec.rating, 5))),
     comment: asNullableString(rec.comment),
@@ -649,7 +650,7 @@ export function normalizeSellerReviewsResponse(raw: unknown): SellerReviewsRespo
   return {
     seller: {
       id: asString(rawSeller.id),
-      displayName: asString(rawSeller.displayName ?? rawSeller.name, 'Thành viên').trim() || 'Thành viên',
+      displayName: asString(rawSeller.displayName ?? rawSeller.name, translate('Thành viên')).trim() || translate('Thành viên'),
       reputationScore: asNumber(rawSeller.reputationScore, 100),
       averageRating: asNullableNumber(rawSeller.averageRating),
       reviewCount: Math.max(0, asNumber(rawSeller.reviewCount, totalElements)),
@@ -807,26 +808,26 @@ export function formatComplaintStatusLabel(
   status: ComplaintStatus,
   conclusion?: ComplaintConclusion,
 ): string {
-  if (status === 'DA_RUT') return 'Đã rút khiếu nại';
+  if (status === 'DA_RUT') return translate('Đã rút khiếu nại');
   if (status === 'DA_XU_LY') {
-    if (conclusion === 'CHAP_NHAN_KHIEU_NAI') return 'Đã xử lý · Chấp nhận khiếu nại';
-    if (conclusion === 'BAC_KHIEU_NAI') return 'Đã xử lý · Bác khiếu nại';
-    return 'Đã xử lý';
+    if (conclusion === 'CHAP_NHAN_KHIEU_NAI') return translate('Đã xử lý · Chấp nhận khiếu nại');
+    if (conclusion === 'BAC_KHIEU_NAI') return translate('Đã xử lý · Bác khiếu nại');
+    return translate('Đã xử lý');
   }
-  return 'Chờ xử lý';
+  return translate('Chờ xử lý');
 }
 
 export function formatReviewStatusLabel(status: ReviewStatus): string {
   switch (status) {
     case 'CHO_XET':
-      return 'Chờ kiểm duyệt';
+      return translate('Chờ kiểm duyệt');
     case 'CHAP_NHAN':
-      return 'Đang công khai';
+      return translate('Đang công khai');
     case 'BI_BAC':
-      return 'Bị bác';
+      return translate('Bị bác');
     case 'DA_GO':
-      return 'Đã gỡ sau khiếu nại';
+      return translate('Đã gỡ sau khiếu nại');
     case 'DA_XOA':
-      return 'Đã xóa';
+      return translate('Đã xóa');
   }
 }

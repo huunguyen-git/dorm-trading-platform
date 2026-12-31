@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
@@ -42,43 +43,43 @@ import {
 import { component, primitive, semantic } from '../theme';
 
 const ROLE_OPTIONS: SegmentedOption<TransactionRoleFilter>[] = [
-  { value: 'ALL', label: 'Tất cả', testID: 'tx-role-ALL' },
-  { value: 'SELLER', label: 'Đơn bán', testID: 'tx-role-SELLER' },
-  { value: 'BUYER', label: 'Đơn mua', testID: 'tx-role-BUYER' },
+  { value: 'ALL', get label() { return translate('Tất cả'); }, testID: 'tx-role-ALL' },
+  { value: 'SELLER', get label() { return translate('Đơn bán'); }, testID: 'tx-role-SELLER' },
+  { value: 'BUYER', get label() { return translate('Đơn mua'); }, testID: 'tx-role-BUYER' },
 ];
 
 function getRoleBadgeMeta(viewerRole: TransactionViewerRole): { label: string; tone: StatusTone } {
-  if (viewerRole === 'SELLER') return { label: 'Đơn bán', tone: 'accent' };
-  if (viewerRole === 'BUYER') return { label: 'Đơn mua', tone: 'neutral' };
-  if (viewerRole === 'SENIOR_ADMIN') return { label: 'Quản trị', tone: 'warning' };
-  return { label: 'Kiểm duyệt', tone: 'warning' };
+  if (viewerRole === 'SELLER') return { label: translate('Đơn bán'), tone: 'accent' };
+  if (viewerRole === 'BUYER') return { label: translate('Đơn mua'), tone: 'neutral' };
+  if (viewerRole === 'SENIOR_ADMIN') return { label: translate('Quản trị'), tone: 'warning' };
+  return { label: translate('Kiểm duyệt'), tone: 'warning' };
 }
 
 function getUrgentActionCue(item: TransactionSummary): string | null {
   if (item.hasPendingCancelRequest) {
     if (item.viewerRole === 'SELLER') {
       return item.needsViewerAction
-        ? 'Có yêu cầu hủy chờ bạn phản hồi'
-        : 'Đã gửi yêu cầu hủy · Chờ phản hồi';
+        ? translate('Có yêu cầu hủy chờ bạn phản hồi')
+        : translate('Đã gửi yêu cầu hủy · Chờ phản hồi');
     }
-    return 'Có yêu cầu hủy đang chờ xác nhận';
+    return translate('Có yêu cầu hủy đang chờ xác nhận');
   }
   if (item.status === 'DANG_GIAO' && item.viewerRole === 'SELLER') {
-    return 'Chụp ảnh bàn giao & báo đã giao';
+    return translate('Chụp ảnh bàn giao & báo đã giao');
   }
   if (item.status === 'CHO_XAC_NHAN') {
     if (item.viewerRole === 'BUYER') {
-      return 'Kiểm tra ảnh & xác nhận nhận hàng';
+      return translate('Kiểm tra ảnh & xác nhận nhận hàng');
     }
     if (item.viewerRole === 'SELLER') {
-      return 'Đã báo giao · Chờ người mua xác nhận';
+      return translate('Đã báo giao · Chờ người mua xác nhận');
     }
-    return 'Chờ người mua xác nhận';
+    return translate('Chờ người mua xác nhận');
   }
   if (item.status === 'CHO_XU_LY') {
     return item.escalationReason === 'OVERDUE_24H'
-      ? 'Quá 24 giờ · Chờ kiểm duyệt'
-      : 'Chưa thống nhất hủy · Chờ kiểm duyệt';
+      ? translate('Quá 24 giờ · Chờ kiểm duyệt')
+      : translate('Chưa thống nhất hủy · Chờ kiểm duyệt');
   }
   return null;
 }
@@ -95,6 +96,7 @@ function matchesClientSearch(item: TransactionSummary, query: string): boolean {
 }
 
 export default function TransactionsScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteProp<RootStack, 'Transactions'>>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -177,30 +179,30 @@ export default function TransactionsScreen() {
   const statusTabs = useMemo<UnderlineTabItem<TransactionListStatusFilter>[]>(() => {
     const fallbackActionCount = pendingActionCount > 0 ? pendingActionCount : undefined;
     return [
-      { value: '', label: 'Tất cả', count: counts?.all, testID: 'tx-status-ALL' },
+      { value: '', label: t('Tất cả'), count: counts?.all, testID: 'tx-status-ALL' },
       {
         value: 'ACTION_REQUIRED',
-        label: 'Cần xử lý',
+        label: t('Cần xử lý'),
         count: counts ? counts.actionRequired : fallbackActionCount,
         testID: 'tx-status-ACTION_REQUIRED',
       },
-      { value: 'DANG_GIAO', label: 'Đang giao', count: counts?.dangGiao, testID: 'tx-status-DANG_GIAO' },
+      { value: 'DANG_GIAO', label: t('Đang giao'), count: counts?.dangGiao, testID: 'tx-status-DANG_GIAO' },
       {
         value: 'CHO_XAC_NHAN',
-        label: 'Chờ xác nhận',
+        label: t('Chờ xác nhận'),
         count: counts?.choXacNhan,
         testID: 'tx-status-CHO_XAC_NHAN',
       },
       {
         value: 'CHO_XU_LY',
-        label: 'Chờ kiểm duyệt',
+        label: t('Chờ kiểm duyệt'),
         count: counts?.choXuLy,
         testID: 'tx-status-CHO_XU_LY',
       },
-      { value: 'HOAN_TAT', label: 'Hoàn tất', count: counts?.hoanTat, testID: 'tx-status-HOAN_TAT' },
-      { value: 'HUY', label: 'Đã hủy', count: counts?.huy, testID: 'tx-status-HUY' },
+      { value: 'HOAN_TAT', label: t('Hoàn tất'), count: counts?.hoanTat, testID: 'tx-status-HOAN_TAT' },
+      { value: 'HUY', label: t('Đã hủy'), count: counts?.huy, testID: 'tx-status-HUY' },
     ];
-  }, [counts, pendingActionCount]);
+  }, [t, counts, pendingActionCount]);
 
   // Client-side fallback filter ensures instant response even when mock/offline payload ignores `q`
   const visibleItems = useMemo(() => {
@@ -290,22 +292,22 @@ export default function TransactionsScreen() {
             onPress={handleBack}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Quay lại"
+            accessibilityLabel={t('Quay lại')}
             style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
           >
             <Icon name="chevron-left" size={22} color={semantic.color.textPrimary} />
           </Pressable>
           <Text accessibilityRole="header" style={styles.screenTitle} numberOfLines={1}>
-            Giao dịch của tôi
+            {t('Giao dịch của tôi')}
           </Text>
         </View>
         <HairlineDivider />
         <View style={styles.gatedBody}>
           <EmptyState
             icon="log-in"
-            title="Đăng nhập để theo dõi giao dịch"
-            subtitle="Đăng nhập bằng tài khoản sinh viên để bàn giao, xác nhận nhận hàng và quản lý đơn."
-            primaryActionLabel="Đăng nhập"
+            title={t('Đăng nhập để theo dõi giao dịch')}
+            subtitle={t('Đăng nhập bằng tài khoản sinh viên để bàn giao, xác nhận nhận hàng và quản lý đơn.')}
+            primaryActionLabel={t('Đăng nhập')}
             primaryActionTestID="transactions-login-btn"
             onPrimaryAction={() => navigation.navigate('Login')}
           />
@@ -323,22 +325,22 @@ export default function TransactionsScreen() {
             onPress={handleBack}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Quay lại"
+            accessibilityLabel={t('Quay lại')}
             style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
           >
             <Icon name="chevron-left" size={22} color={semantic.color.textPrimary} />
           </Pressable>
           <Text accessibilityRole="header" style={styles.screenTitle} numberOfLines={1}>
-            Giao dịch của tôi
+            {t('Giao dịch của tôi')}
           </Text>
         </View>
         <HairlineDivider />
         <View style={styles.gatedBody}>
           <EmptyState
             icon="shield"
-            title="Tài khoản chưa kích hoạt"
-            subtitle="Hoàn tất xác minh email và chờ duyệt hồ sơ để bắt đầu giao dịch trên sàn."
-            primaryActionLabel="Về hồ sơ"
+            title={t('Tài khoản chưa kích hoạt')}
+            subtitle={t('Hoàn tất xác minh email và chờ duyệt hồ sơ để bắt đầu giao dịch trên sàn.')}
+            primaryActionLabel={t('Về hồ sơ')}
             onPrimaryAction={() => navigation.navigate('Profile')}
           />
         </View>
@@ -359,7 +361,7 @@ export default function TransactionsScreen() {
           onPress={handleBack}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Quay lại"
+          accessibilityLabel={t('Quay lại')}
           style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
         >
           <Icon name="chevron-left" size={22} color={semantic.color.textPrimary} />
@@ -367,14 +369,14 @@ export default function TransactionsScreen() {
 
         <View style={styles.titleRow}>
           <Text accessibilityRole="header" style={styles.screenTitle} numberOfLines={1}>
-            Giao dịch của tôi
+            {t('Giao dịch của tôi')}
           </Text>
           {headerActionCount > 0 ? (
             <StatusIndicator
               testID="transactions-pending-badge"
               variant="urgent"
               tone="accent"
-              label={`${headerActionCount} cần xử lý`}
+              label={t('{0} cần xử lý', headerActionCount)}
             />
           ) : null}
         </View>
@@ -390,9 +392,9 @@ export default function TransactionsScreen() {
             onChangeText={handleSearchChange}
             onSubmitEditing={handleSearchSubmit}
             returnKeyType="search"
-            placeholder="Tìm theo tên món hoặc người giao dịch…"
+            placeholder={t('Tìm theo tên món hoặc người giao dịch…')}
             placeholderTextColor={semantic.color.textSecondary}
-            accessibilityLabel="Tìm giao dịch theo tên món hoặc người giao dịch"
+            accessibilityLabel={t('Tìm giao dịch theo tên món hoặc người giao dịch')}
             style={styles.searchInput}
           />
           {hasActiveSearch ? (
@@ -401,7 +403,7 @@ export default function TransactionsScreen() {
               onPress={handleClearSearch}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Xóa từ khóa tìm kiếm"
+              accessibilityLabel={t('Xóa từ khóa tìm kiếm')}
               style={({ pressed }) => [styles.searchClearBtn, pressed && styles.pressed]}
             >
               <Icon name="x" size={14} color={semantic.color.textSecondary} />
@@ -414,7 +416,7 @@ export default function TransactionsScreen() {
       <View style={styles.roleFilterWrap}>
         <SegmentedControl
           testID="transactions-role-filter"
-          accessibilityLabel="Lọc theo vai trò giao dịch"
+          accessibilityLabel={t('Lọc theo vai trò giao dịch')}
           options={ROLE_OPTIONS}
           value={roleFilter}
           onChange={handleRoleChange}
@@ -424,7 +426,7 @@ export default function TransactionsScreen() {
       {/* Status UnderlineTabs with Live Per-Tab Counts */}
       <UnderlineTabs
         testID="transactions-status-tabs"
-        accessibilityLabel="Lọc theo trạng thái giao dịch"
+        accessibilityLabel={t('Lọc theo trạng thái giao dịch')}
         items={statusTabs}
         value={statusFilter}
         onChange={handleStatusChange}
@@ -437,7 +439,7 @@ export default function TransactionsScreen() {
             <InlineBanner
               tone="danger"
               message={error}
-              actionLabel="Thử lại"
+              actionLabel={t('Thử lại')}
               onActionPress={handleRefresh}
             />
           ) : null}
@@ -465,20 +467,20 @@ export default function TransactionsScreen() {
             <EmptyState
               testID="transactions-empty"
               icon={hasActiveSearch ? 'search' : 'shopping-bag'}
-              title={hasActiveSearch ? 'Không tìm thấy giao dịch phù hợp' : 'Chưa có giao dịch nào'}
+              title={hasActiveSearch ? t('Không tìm thấy giao dịch phù hợp') : t('Chưa có giao dịch nào')}
               subtitle={
                 hasActiveSearch
-                  ? `Không có giao dịch khớp với “${searchDraft.trim()}”. Thử từ khóa ngắn hơn hoặc bỏ bộ lọc.`
+                  ? t('Không có giao dịch khớp với “{0}”. Thử từ khóa ngắn hơn hoặc bỏ bộ lọc.', searchDraft.trim())
                   : statusFilter
-                    ? 'Không tìm thấy giao dịch ở trạng thái này. Hãy thử chuyển sang mục Tất cả.'
-                    : 'Các giao dịch mua, bán và cho tặng đồ dùng KTX sẽ hiển thị tại đây.'
+                    ? t('Không tìm thấy giao dịch ở trạng thái này. Hãy thử chuyển sang mục Tất cả.')
+                    : t('Các giao dịch mua, bán và cho tặng đồ dùng KTX sẽ hiển thị tại đây.')
               }
               primaryActionLabel={
                 hasActiveSearch
-                  ? 'Xóa từ khóa tìm kiếm'
+                  ? t('Xóa từ khóa tìm kiếm')
                   : statusFilter
-                    ? 'Xem tất cả giao dịch'
-                    : 'Khám phá đồ dùng'
+                    ? t('Xem tất cả giao dịch')
+                    : t('Khám phá đồ dùng')
               }
               primaryActionTestID="transactions-empty-cta"
               onPrimaryAction={() => {
@@ -501,7 +503,7 @@ export default function TransactionsScreen() {
                 disabled={loading}
                 onPress={handleLoadMore}
                 accessibilityRole="button"
-                accessibilityLabel="Tải thêm giao dịch"
+                accessibilityLabel={t('Tải thêm giao dịch')}
                 style={({ pressed }) => [
                   styles.loadMoreBtn,
                   loading && styles.disabled,
@@ -509,7 +511,7 @@ export default function TransactionsScreen() {
                 ]}
               >
                 <Text style={styles.loadMoreText}>
-                  {loading ? 'Đang tải…' : 'Tải thêm giao dịch'}
+                  {loading ? t('Đang tải…') : t('Tải thêm giao dịch')}
                 </Text>
               </Pressable>
             </View>
@@ -530,14 +532,14 @@ export default function TransactionsScreen() {
             item.status === 'CHO_XU_LY';
           const appointmentText = formatTransactionDateTime(item.appointmentAt);
           const relativeUpdated = formatRelativeTime(item.updatedAt);
-          const counterpartyPrefix = isSeller ? 'Mua:' : isBuyer ? 'Bán:' : 'Đối tác:';
+          const counterpartyPrefix = isSeller ? t('Mua:') : isBuyer ? t('Bán:') : t('Đối tác:');
 
           return (
             <Pressable
               testID={`transaction-row-${item.id}`}
               onPress={() => navigation.navigate('TransactionDetail', { id: item.id })}
               accessibilityRole="button"
-              accessibilityLabel={`Mở giao dịch ${item.listingTitle}`}
+              accessibilityLabel={t('Mở giao dịch {0}', item.listingTitle)}
               style={({ pressed }) => [
                 styles.row,
                 item.needsViewerAction && styles.rowUrgent,
@@ -575,7 +577,7 @@ export default function TransactionsScreen() {
                         testID={`transaction-combo-${item.id}`}
                         variant="soft"
                         tone="neutral"
-                        label={`Combo · ${item.itemCount} món`}
+                        label={t('Combo · {0} món', item.itemCount)}
                       />
                     ) : null}
                   </View>

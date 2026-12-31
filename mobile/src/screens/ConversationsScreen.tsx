@@ -1,3 +1,4 @@
+import { locale, useTranslation } from '../i18n';
 import {
   FlatList,
   Pressable,
@@ -37,6 +38,7 @@ function formatConversationTime(iso?: string | null): string | null {
 }
 
 export default function ConversationsScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const token = useSession((s) => s.token);
   const user = useSession((s) => s.user);
@@ -51,7 +53,7 @@ export default function ConversationsScreen() {
 
   const renderConversationCard = ({ item }: { item: ConversationSummary }) => {
     const listingTitle =
-      item.listing?.title ?? item.listingTitle ?? 'Tin đăng đã bị gỡ hoặc không còn tồn tại';
+      item.listing?.title ?? item.listingTitle ?? t('Tin đăng đã bị gỡ hoặc không còn tồn tại');
     const isListingRemoved = item.listingId === null;
     const isFree = item.listingType === 'CHO_TANG' || item.listingPrice === 0;
     const isCounterpartyRestricted = Boolean(
@@ -62,15 +64,15 @@ export default function ConversationsScreen() {
       ? item.lastMessage.content && item.lastMessage.content.trim().length > 0
         ? `${item.lastMessage.senderName}: ${item.lastMessage.content}`
         : item.lastMessage.type === 'DE_NGHI_GIA' || item.lastMessage.messageType === 'DE_NGHI_GIA'
-          ? `${item.lastMessage.senderName}: Đề nghị giá ${(item.lastMessage.offeredPrice ?? 0).toLocaleString('vi-VN')} ₫`
+          ? t('{0}: Đề nghị giá {1} ₫', item.lastMessage.senderName, (item.lastMessage.offeredPrice ?? 0).toLocaleString(locale()))
           : `${item.lastMessage.senderName}:`
-      : 'Chưa có tin nhắn nào.';
+      : t('Chưa có tin nhắn nào.');
 
     const roleLabel =
       user?.id && item.buyerId === user.id
-        ? 'Vai trò: Mua'
+        ? t('Vai trò: Mua')
         : user?.id && item.sellerId === user.id
-          ? 'Vai trò: Bán'
+          ? t('Vai trò: Bán')
           : null;
     const isBuyerRole = Boolean(user?.id && item.buyerId === user.id);
     const counterpartyAvatar = isBuyerRole ? item.seller?.avatarUrl : item.buyer?.avatarUrl;
@@ -78,18 +80,18 @@ export default function ConversationsScreen() {
 
     const orderCue =
       item.activeOrderStatus === 'YEU_CAU'
-        ? { label: 'Đã gửi yêu cầu giữ chỗ', tone: 'warning' as const }
+        ? { label: t('Đã gửi yêu cầu giữ chỗ'), tone: 'warning' as const }
         : item.activeOrderStatus
-          ? { label: 'Đang giữ chỗ', tone: 'accent' as const }
+          ? { label: t('Đang giữ chỗ'), tone: 'accent' as const }
           : isBuyerRole && item.agreedPrice != null && item.listingStatus === 'CONG_KHAI'
-            ? { label: 'Sẵn sàng giữ chỗ →', tone: 'success' as const }
+            ? { label: t('Sẵn sàng giữ chỗ →'), tone: 'success' as const }
             : null;
 
     return (
       <Pressable
         testID={`conversation-item-${item.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`Hội thoại với ${item.counterpartyName}`}
+        accessibilityLabel={t('Hội thoại với {0}', item.counterpartyName)}
         onPress={() => navigation.navigate('Chat', { conversationId: item.id })}
         style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
       >
@@ -133,7 +135,7 @@ export default function ConversationsScreen() {
                 ) : null}
                 {isCounterpartyRestricted ? (
                   <View style={[styles.badge, styles.badgeDanger]}>
-                    <Text style={styles.badgeDangerText}>Tài khoản hạn chế</Text>
+                    <Text style={styles.badgeDangerText}>{t('Tài khoản hạn chế')}</Text>
                   </View>
                 ) : null}
               </View>
@@ -158,14 +160,14 @@ export default function ConversationsScreen() {
               ]}
               numberOfLines={1}
             >
-              {isListingRemoved ? 'Tin đăng đã bị gỡ' : listingTitle}
+              {isListingRemoved ? t('Tin đăng đã bị gỡ') : listingTitle}
             </Text>
 
             <View style={styles.priceRow}>
               {item.agreedPrice != null ? (
                 <View style={[styles.badge, styles.badgeSuccess]}>
                   <Text style={styles.badgeSuccessText}>
-                    Giá thỏa thuận: {item.agreedPrice.toLocaleString('vi-VN')} ₫
+                    {t('Giá thỏa thuận:')} {item.agreedPrice.toLocaleString(locale())} ₫
                   </Text>
                 </View>
               ) : null}
@@ -174,25 +176,25 @@ export default function ConversationsScreen() {
               item.agreedPrice < item.listingPrice ? (
                 <View style={[styles.badge, styles.badgeNeutral]}>
                   <Text style={styles.badgeNeutralText}>
-                    -{(item.listingPrice - item.agreedPrice).toLocaleString('vi-VN')} ₫
+                    -{(item.listingPrice - item.agreedPrice).toLocaleString(locale())} ₫
                   </Text>
                 </View>
               ) : null}
               {item.pendingOfferPrice != null ? (
                 <View style={[styles.badge, styles.badgePending]}>
                   <Text style={styles.badgePendingText}>
-                    Đề nghị đang chờ: {item.pendingOfferPrice.toLocaleString('vi-VN')} ₫
+                    {t('Đề nghị đang chờ:')} {item.pendingOfferPrice.toLocaleString(locale())} ₫
                   </Text>
                 </View>
               ) : null}
               {item.agreedPrice == null && item.pendingOfferPrice == null ? (
                 isFree && !isListingRemoved ? (
                   <View style={[styles.badge, styles.badgeNeutral]}>
-                    <Text style={styles.badgeNeutralText}>Cho tặng miễn phí (0 ₫)</Text>
+                    <Text style={styles.badgeNeutralText}>{t('Cho tặng miễn phí (0 ₫)')}</Text>
                   </View>
                 ) : item.listingPrice != null ? (
                   <Text style={styles.listingPriceText}>
-                    Giá niêm yết: {item.listingPrice.toLocaleString('vi-VN')} ₫
+                    {t('Giá niêm yết:')} {item.listingPrice.toLocaleString(locale())} ₫
                   </Text>
                 ) : null
               ) : null}
@@ -243,16 +245,16 @@ export default function ConversationsScreen() {
           <Icon name="message-circle" size={12} color={semantic.color.accent} />
           <Text style={ui.brand}>UNIPASS</Text>
         </View>
-        <Text style={styles.pageTitle}>Hộp thư cá nhân</Text>
+        <Text style={styles.pageTitle}>{t('Hộp thư cá nhân')}</Text>
         <Text style={ui.caption}>
-          Trao đổi trực tiếp về tình trạng đồ, địa điểm hẹn gặp và thương lượng mức giá.
+          {t('Trao đổi trực tiếp về tình trạng đồ, địa điểm hẹn gặp và thương lượng mức giá.')}
         </Text>
         <View style={styles.actionsBar}>
           <Action
             secondary
             compact
             icon="refresh-cw"
-            title="Làm mới"
+            title={t('Làm mới')}
             testID="refresh-conversations-button"
             disabled={!token || Boolean(user && !user.roles.includes('MEMBER'))}
             onPress={refresh}
@@ -290,7 +292,7 @@ export default function ConversationsScreen() {
             disabled={loadingMoreConversations}
             style={{ alignSelf: 'center', padding: primitive.space[3] }}
           >
-            <Text style={ui.caption}>{loadingMoreConversations ? 'Đang tải…' : 'Xem thêm hội thoại'}</Text>
+            <Text style={ui.caption}>{loadingMoreConversations ? t('Đang tải…') : t('Xem thêm hội thoại')}</Text>
           </Pressable>
         ) : undefined}
         ListEmptyComponent={
@@ -299,9 +301,9 @@ export default function ConversationsScreen() {
               <View style={styles.emptyIconCircle}>
                 <Icon name="inbox" size={24} color={semantic.color.accent} />
               </View>
-              <Text style={styles.emptyTitle}>Chưa có cuộc hội thoại nào</Text>
+              <Text style={styles.emptyTitle}>{t('Chưa có cuộc hội thoại nào')}</Text>
               <Text style={[ui.caption, styles.emptyCaption]}>
-                Hãy chọn một tin đăng công khai và nhấn &quot;Nhắn tin&quot; hoặc &quot;Thương lượng giá&quot; để bắt đầu trao đổi.
+                {t('Hãy chọn một tin đăng công khai và nhấn "Nhắn tin" hoặc "Thương lượng giá" để bắt đầu trao đổi.')}
               </Text>
             </View>
           ) : undefined

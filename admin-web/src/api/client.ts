@@ -1,3 +1,4 @@
+import { systemText, translate } from '../i18n';
 let accessToken: string | null = null;
 let refreshFlight: Promise<void> | null = null;
 let epoch = 0;
@@ -8,7 +9,7 @@ export class ApiError extends Error {
     message: string,
     public readonly code?: string,
   ) {
-    super(message);
+    super(systemText(message));
   }
 }
 const baseUrl = () => {
@@ -26,7 +27,7 @@ export async function refreshSession() {
     const rotate = async () => {
       const response = await fetch(`${baseUrl()}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: 'admin-web' }) });
       if (!response.ok) {
-        let message = response.status === 401 ? 'Phiên đã hết hạn. Vui lòng đăng nhập lại.' : 'Chưa thể làm mới phiên. Vui lòng thử lại.';
+        let message = response.status === 401 ? translate('Phiên đã hết hạn. Vui lòng đăng nhập lại.') : translate('Chưa thể làm mới phiên. Vui lòng thử lại.');
         let code: string | undefined;
         try {
           const parsed = JSON.parse(await response.text()) as { code?: string; message?: string };
@@ -118,7 +119,7 @@ export async function attachment(path: string): Promise<Blob | null> {
   }
   if (response.status === 404) return null;
   if (!response.ok) {
-    let message = 'Không tải được tệp đính kèm.';
+    let message = translate('Không tải được tệp đính kèm.');
     let code: string | undefined;
     try {
       const parsed = JSON.parse(await response.text()) as { code?: string; message?: string };

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -191,6 +192,7 @@ export function InlineBanner({
   style,
   testID,
 }: InlineBannerProps) {
+  const t = useTranslation();
   const cfg = BANNER_TONE_CONFIG[tone];
   const resolvedIcon = icon === false ? null : (icon ?? cfg.defaultIcon);
   const isAlert = tone === 'danger' || tone === 'warning';
@@ -239,7 +241,7 @@ export function InlineBanner({
           onPress={onDismiss}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Đóng thông báo"
+          accessibilityLabel={t('Đóng thông báo')}
           style={({ pressed }) => [styles.bannerDismiss, pressed && styles.pressed]}
         >
           <Icon name="x" size={16} color={cfg.iconColor} />

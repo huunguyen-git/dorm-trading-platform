@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { create } from 'zustand';
 import { useSession } from '../auth/session';
 import { useDiscovery } from '../listings/discoveryStore';
@@ -191,7 +192,7 @@ export const useTransactions = create<TransactionsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = txApi.extractTransactionError(err, 'Không thể tải danh sách giao dịch.');
+      const parsed = txApi.extractTransactionError(err, translate('Không thể tải danh sách giao dịch.'));
       set({ error: parsed.message });
       throw err;
     } finally {
@@ -235,7 +236,7 @@ export const useTransactions = create<TransactionsState>((set, get) => ({
         set({ detailError: null });
         throw err;
       }
-      const parsed = txApi.extractTransactionError(err, 'Không thể tải chi tiết giao dịch.');
+      const parsed = txApi.extractTransactionError(err, translate('Không thể tải chi tiết giao dịch.'));
       set({
         detailError: parsed.message,
         detailNotFound: parsed.status === 404 || parsed.code === 'TRANSACTION_NOT_FOUND',
@@ -283,7 +284,7 @@ export const useTransactions = create<TransactionsState>((set, get) => ({
       return updated;
     } catch (err) {
       syncRestrictionIfNeeded(err);
-      const parsed = txApi.extractTransactionError(err, 'Không thể xác nhận mã.');
+      const parsed = txApi.extractTransactionError(err, translate('Không thể xác nhận mã.'));
       // Synchronize local OTP attempt telemetry immediately from structured backend error
       set((state) => {
         const cur = state.selectedDetail;

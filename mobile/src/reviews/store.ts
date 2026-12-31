@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { create } from 'zustand';
 import { useSession } from '../auth/session';
 import { useDiscovery } from '../listings/discoveryStore';
@@ -126,7 +127,7 @@ export const useReviews = create<ReviewsState>((set, get) => ({
       }
       const parsed = reviewApi.extractReviewApiError(
         err,
-        'Không thể tải thông tin đánh giá của giao dịch.',
+        translate('Không thể tải thông tin đánh giá của giao dịch.'),
       );
       set({ orderReviewLoading: false, orderReviewError: parsed.message });
       return null;
@@ -262,7 +263,7 @@ export const useReviews = create<ReviewsState>((set, get) => ({
         set({
           sellerReviewsLoading: false,
           sellerReviewsRefreshing: false,
-          sellerReviewsError: 'Không tìm thấy dữ liệu đánh giá của người bán.',
+          sellerReviewsError: translate('Không tìm thấy dữ liệu đánh giá của người bán.'),
         });
         return null;
       }
@@ -290,7 +291,7 @@ export const useReviews = create<ReviewsState>((set, get) => ({
       }
       const parsed = reviewApi.extractReviewApiError(
         err,
-        'Không thể tải danh sách đánh giá công khai.',
+        translate('Không thể tải danh sách đánh giá công khai.'),
       );
       set({
         sellerReviewsLoading: false,

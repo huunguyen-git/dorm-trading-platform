@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { create } from 'zustand';
 import { useSession } from '../auth/session';
 import { useDiscovery } from '../listings/discoveryStore';
@@ -147,7 +148,7 @@ export const useOrders = create<OrdersState>((set, get) => ({
         set({ loading: false, refreshing: false, error: null });
         return;
       }
-      const parsed = extractApiError(err, 'Không thể tải danh sách giao dịch.');
+      const parsed = extractApiError(err, translate('Không thể tải danh sách giao dịch.'));
       set({ loading: false, refreshing: false, error: parsed.message });
     }
   },
@@ -176,7 +177,7 @@ export const useOrders = create<OrdersState>((set, get) => ({
         set({ detailLoading: false, detailError: null, detailRestrictedOrderId: orderId });
         return null;
       }
-      const parsed = extractApiError(err, 'Không thể tải chi tiết giao dịch.');
+      const parsed = extractApiError(err, translate('Không thể tải chi tiết giao dịch.'));
       set({ detailLoading: false, detailError: parsed.message, detailRestrictedOrderId: null });
       return null;
     }

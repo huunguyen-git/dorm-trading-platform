@@ -5,6 +5,7 @@ import { semantic } from '../../theme';
 export type AppIconName =
   | 'home'
   | 'compass'
+  | 'globe'
   | 'tag'
   | 'plus-circle'
   | 'package'

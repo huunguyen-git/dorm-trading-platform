@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { resolveMediaUrl } from '../api/client';
 
 export type InventoryItemStatus = 'KHA_DUNG' | 'DANG_GIU' | 'DA_CHUYEN_GIAO';
@@ -46,7 +47,7 @@ export interface UpdateInventoryItemInput {
 
 export function normalizeInventoryItem(raw: any): InventoryItem {
   if (!raw) {
-    throw new Error('Dữ liệu đồ vật không hợp lệ.');
+    throw new Error(translate('Dữ liệu đồ vật không hợp lệ.'));
   }
 
   const rawImages = raw.hinhAnh ?? raw.hinh_anh ?? raw.images ?? [];

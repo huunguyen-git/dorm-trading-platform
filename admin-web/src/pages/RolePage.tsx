@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../api/client';
 import type { Role } from '../auth/session';
@@ -13,6 +14,7 @@ export default function RolePage({ permission, role }: { permission: string; rol
 }
 
 function RolePageContent({ permission, endpoint }: { permission: string; endpoint: string }) {
+  const t = useTranslation();
   const [data, setData] = useState<unknown>();
   const [error, setError] = useState('');
 
@@ -20,12 +22,12 @@ function RolePageContent({ permission, endpoint }: { permission: string; endpoin
     let active = true;
     void api<unknown>(endpoint).then((result) => { if (active) setData(result); })
       .catch((cause: Error) => {
-        if (active) setError(cause instanceof ApiError && cause.status === 404 ? 'API endpoint chưa được triển khai.' : cause.message);
+        if (active) setError(cause instanceof ApiError && cause.status === 404 ? t('API endpoint chưa được triển khai.') : cause.message);
       });
     return () => { active = false; };
   }, [endpoint]);
 
   return <section className="page-content"><h1>{permission.replace('-', ' ')}</h1>
-    {error ? <p className="error" role="alert">{error}</p> : data === undefined ? <p role="status">Đang tải…</p> : <pre className="data-view">{JSON.stringify(data, null, 2)}</pre>}
+    {error ? <p className="error" role="alert">{error}</p> : data === undefined ? <p role="status">{t('Đang tải…')}</p> : <pre className="data-view">{JSON.stringify(data, null, 2)}</pre>}
   </section>;
 }

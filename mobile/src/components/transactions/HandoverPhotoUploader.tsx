@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useState } from 'react';
 import {
   Image,
@@ -36,6 +37,7 @@ export function HandoverPhotoUploader({
   isCombo = false,
   onFeedback,
 }: HandoverPhotoUploaderProps) {
+  const t = useTranslation();
   const [localError, setLocalError] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [picking, setPicking] = useState(false);
@@ -53,7 +55,7 @@ export function HandoverPhotoUploader({
       next[replaceIndex] = incoming[0];
       onChange(next);
       setActiveIndex(replaceIndex);
-      onFeedback?.(`Đã cập nhật ảnh ${replaceIndex + 1}.`);
+      onFeedback?.(t('Đã cập nhật ảnh {0}.', replaceIndex + 1));
       return;
     }
     const existingUris = new Set(photos.map((p) => p.uri));
@@ -70,14 +72,14 @@ export function HandoverPhotoUploader({
     onChange(merged);
     setActiveIndex(Math.max(0, merged.length - 1));
     if (added > 0) {
-      onFeedback?.(`Đã thêm ${added} ảnh (${merged.length}/${maxPhotos}).`);
+      onFeedback?.(t('Đã thêm {0} ảnh ({1}/{2}).', added, merged.length, maxPhotos));
     }
   };
 
   const handleCamera = async (replaceIndex?: number) => {
     if (busy) return;
     if (replaceIndex === undefined && remaining <= 0) {
-      setLocalError(`Tối đa ${maxPhotos} ảnh bàn giao.`);
+      setLocalError(t('Tối đa {0} ảnh bàn giao.', maxPhotos));
       return;
     }
     setLocalError('');
@@ -88,7 +90,7 @@ export function HandoverPhotoUploader({
         appendUnique([photo], replaceIndex);
       }
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Không thể chụp ảnh.');
+      setLocalError(err instanceof Error ? err.message : t('Không thể chụp ảnh.'));
     } finally {
       setPicking(false);
     }
@@ -98,7 +100,7 @@ export function HandoverPhotoUploader({
     if (busy) return;
     const slots = replaceIndex !== undefined ? 1 : remaining;
     if (slots <= 0) {
-      setLocalError(`Tối đa ${maxPhotos} ảnh bàn giao.`);
+      setLocalError(t('Tối đa {0} ảnh bàn giao.', maxPhotos));
       return;
     }
     setLocalError('');
@@ -109,7 +111,7 @@ export function HandoverPhotoUploader({
         appendUnique(picked, replaceIndex);
       }
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Không thể chọn ảnh từ thư viện.');
+      setLocalError(err instanceof Error ? err.message : t('Không thể chọn ảnh từ thư viện.'));
     } finally {
       setPicking(false);
     }
@@ -123,7 +125,7 @@ export function HandoverPhotoUploader({
     next.unshift(selected);
     onChange(next);
     setActiveIndex(0);
-    onFeedback?.('Đã đặt làm ảnh chính.');
+    onFeedback?.(t('Đã đặt làm ảnh chính.'));
   };
 
   const handleRemove = (index: number) => {
@@ -140,7 +142,7 @@ export function HandoverPhotoUploader({
     <View style={styles.container} testID="handover-photo-uploader">
       <View style={styles.headerRow}>
         <View style={styles.titleGroup}>
-          <Text style={styles.sectionLabel}>Ảnh bàn giao</Text>
+          <Text style={styles.sectionLabel}>{t('Ảnh bàn giao')}</Text>
           <Text style={styles.requiredMark}>*</Text>
         </View>
         <Text style={styles.counterText} testID="handover-photo-count">
@@ -153,21 +155,21 @@ export function HandoverPhotoUploader({
         <View style={styles.tipChip}>
           <Icon name="package" size={12} color={semantic.color.accent} />
           <Text style={styles.tipChipText} numberOfLines={1}>
-            {isCombo ? 'Đủ món combo' : 'Rõ đồ'}
+            {isCombo ? t('Đủ món combo') : t('Rõ đồ')}
           </Text>
         </View>
         <View style={styles.tipDivider} />
         <View style={styles.tipChip}>
           <Icon name="sun" size={12} color={semantic.color.accent} />
           <Text style={styles.tipChipText} numberOfLines={1}>
-            Đủ sáng
+            {t('Đủ sáng')}
           </Text>
         </View>
         <View style={styles.tipDivider} />
         <View style={styles.tipChip}>
           <Icon name="map-pin" size={12} color={semantic.color.accent} />
           <Text style={styles.tipChipText} numberOfLines={1}>
-            Tại điểm hẹn
+            {t('Tại điểm hẹn')}
           </Text>
         </View>
       </View>
@@ -178,7 +180,7 @@ export function HandoverPhotoUploader({
             source={{ uri: activePhoto.uri }}
             style={styles.previewImage}
             resizeMode="cover"
-            accessibilityLabel={`Ảnh bàn giao ${safeIndex + 1}`}
+            accessibilityLabel={t('Ảnh bàn giao {0}', safeIndex + 1)}
           />
 
           {/* Top overlay badges: Ảnh chính + File size + Privacy lock */}
@@ -187,12 +189,12 @@ export function HandoverPhotoUploader({
               {safeIndex === 0 ? (
                 <View style={styles.coverBadge} testID="handover-cover-badge">
                   <Icon name="star" size={10} color={semantic.color.textInverse} />
-                  <Text style={styles.badgeText}>Ảnh chính</Text>
+                  <Text style={styles.badgeText}>{t('Ảnh chính')}</Text>
                 </View>
               ) : (
                 <View style={styles.indexBadge}>
                   <Text style={styles.badgeText}>
-                    Ảnh {safeIndex + 1}/{photos.length}
+                    {t('Ảnh')} {safeIndex + 1}/{photos.length}
                   </Text>
                 </View>
               )}
@@ -206,7 +208,7 @@ export function HandoverPhotoUploader({
 
             <View style={styles.privacyChip}>
               <Icon name="lock" size={10} color={semantic.color.textInverse} />
-              <Text style={styles.badgeText}>Riêng tư</Text>
+              <Text style={styles.badgeText}>{t('Riêng tư')}</Text>
             </View>
           </View>
 
@@ -219,7 +221,7 @@ export function HandoverPhotoUploader({
                 disabled={busy}
                 onPress={() => handlePromoteCover(safeIndex)}
                 accessibilityRole="button"
-                accessibilityLabel="Đặt làm ảnh chính"
+                accessibilityLabel={t('Đặt làm ảnh chính')}
                 style={({ pressed }) => [
                   styles.overlayBtn,
                   styles.overlayBtnAccent,
@@ -228,7 +230,7 @@ export function HandoverPhotoUploader({
                 ]}
               >
                 <Icon name="star" size={12} color={semantic.color.textInverse} />
-                <Text style={styles.overlayBtnText}>Đặt làm ảnh chính</Text>
+                <Text style={styles.overlayBtnText}>{t('Đặt làm ảnh chính')}</Text>
               </Pressable>
             ) : null}
 
@@ -238,7 +240,7 @@ export function HandoverPhotoUploader({
               disabled={busy}
               onPress={() => void handleCamera(safeIndex)}
               accessibilityRole="button"
-              accessibilityLabel="Đổi ảnh này"
+              accessibilityLabel={t('Đổi ảnh này')}
               style={({ pressed }) => [
                 styles.overlayBtn,
                 busy && styles.disabledState,
@@ -246,7 +248,7 @@ export function HandoverPhotoUploader({
               ]}
             >
               <Icon name="camera" size={12} color={semantic.color.textInverse} />
-              <Text style={styles.overlayBtnText}>Đổi ảnh</Text>
+              <Text style={styles.overlayBtnText}>{t('Đổi ảnh')}</Text>
             </Pressable>
 
             <Pressable
@@ -255,7 +257,7 @@ export function HandoverPhotoUploader({
               disabled={busy}
               onPress={() => handleRemove(safeIndex)}
               accessibilityRole="button"
-              accessibilityLabel={`Xóa ảnh ${safeIndex + 1}`}
+              accessibilityLabel={t('Xóa ảnh {0}', safeIndex + 1)}
               style={({ pressed }) => [
                 styles.overlayBtn,
                 styles.overlayBtnDanger,
@@ -264,7 +266,7 @@ export function HandoverPhotoUploader({
               ]}
             >
               <Icon name="trash-2" size={12} color={semantic.color.textInverse} />
-              <Text style={styles.overlayBtnText}>Xóa</Text>
+              <Text style={styles.overlayBtnText}>{t('Xóa')}</Text>
             </Pressable>
           </View>
         </View>
@@ -274,7 +276,7 @@ export function HandoverPhotoUploader({
           disabled={busy}
           onPress={() => void handleCamera()}
           accessibilityRole="button"
-          accessibilityLabel="Chụp ảnh ngay khi bàn giao"
+          accessibilityLabel={t('Chụp ảnh ngay khi bàn giao')}
           style={({ pressed }) => [
             styles.dropzone,
             busy && styles.disabledState,
@@ -284,9 +286,9 @@ export function HandoverPhotoUploader({
           <View style={styles.dropzoneIconWrap}>
             <Icon name="camera" size={24} color={semantic.color.accent} />
           </View>
-          <Text style={styles.dropzoneTitle}>Chụp ảnh bàn giao</Text>
+          <Text style={styles.dropzoneTitle}>{t('Chụp ảnh bàn giao')}</Text>
           <Text style={styles.dropzoneSub}>
-            JPEG, PNG, WebP · Tối đa 5MB/ảnh
+            {t('JPEG, PNG, WebP · Tối đa 5MB/ảnh')}
           </Text>
         </Pressable>
       )}
@@ -308,8 +310,8 @@ export function HandoverPhotoUploader({
                 accessibilityRole="button"
                 accessibilityLabel={
                   index === 0
-                    ? 'Xem trước ảnh bàn giao chính'
-                    : `Xem trước ảnh bàn giao ${index + 1}`
+                    ? t('Xem trước ảnh bàn giao chính')
+                    : t('Xem trước ảnh bàn giao {0}', index + 1)
                 }
                 accessibilityState={{ selected }}
                 style={[styles.thumbItem, selected && styles.thumbItemSelected]}
@@ -317,7 +319,7 @@ export function HandoverPhotoUploader({
                 <Image source={{ uri: item.uri }} style={styles.thumbImage} resizeMode="cover" />
                 {index === 0 ? (
                   <View style={styles.thumbCoverTag} testID="handover-thumb-cover-0">
-                    <Text style={styles.thumbCoverTagText}>Chính</Text>
+                    <Text style={styles.thumbCoverTagText}>{t('Chính')}</Text>
                   </View>
                 ) : null}
               </Pressable>
@@ -333,7 +335,7 @@ export function HandoverPhotoUploader({
           disabled={busy || remaining <= 0}
           onPress={() => void handleCamera()}
           accessibilityRole="button"
-          accessibilityLabel="Chụp ảnh bàn giao"
+          accessibilityLabel={t('Chụp ảnh bàn giao')}
           accessibilityState={{ disabled: busy || remaining <= 0 }}
           style={({ pressed }) => [
             styles.cameraBtn,
@@ -343,7 +345,7 @@ export function HandoverPhotoUploader({
         >
           <Icon name="camera" size={16} color={semantic.color.accent} />
           <Text style={styles.cameraBtnText}>
-            {photos.length > 0 ? 'Chụp thêm' : 'Chụp ảnh'}
+            {photos.length > 0 ? t('Chụp thêm') : t('Chụp ảnh')}
           </Text>
         </Pressable>
 
@@ -352,7 +354,7 @@ export function HandoverPhotoUploader({
           disabled={busy || remaining <= 0}
           onPress={() => void handleLibrary()}
           accessibilityRole="button"
-          accessibilityLabel="Chọn từ thư viện"
+          accessibilityLabel={t('Chọn từ thư viện')}
           accessibilityState={{ disabled: busy || remaining <= 0 }}
           style={({ pressed }) => [
             styles.libraryBtn,
@@ -361,7 +363,7 @@ export function HandoverPhotoUploader({
           ]}
         >
           <Icon name="image" size={16} color={semantic.color.textPrimary} />
-          <Text style={styles.libraryBtnText}>Thư viện</Text>
+          <Text style={styles.libraryBtnText}>{t('Thư viện')}</Text>
         </Pressable>
       </View>
 

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #439 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#439
 import { useEffect, useRef } from 'react';
 import {
@@ -86,11 +87,12 @@ export function TransactionListSkeleton({
   rows = 4,
   testID = 'transactions-loading-skeleton',
 }: TransactionListSkeletonProps) {
+  const t = useTranslation();
   return (
     <View
       testID={testID}
       accessibilityRole="progressbar"
-      accessibilityLabel="Đang tải danh sách giao dịch"
+      accessibilityLabel={t('Đang tải danh sách giao dịch')}
       style={styles.listRoot}
     >
       {Array.from({ length: rows }, (_, idx) => (
@@ -121,11 +123,12 @@ export interface TransactionDetailSkeletonProps {
 export function TransactionDetailSkeleton({
   testID = 'transaction-detail-loading',
 }: TransactionDetailSkeletonProps) {
+  const t = useTranslation();
   return (
     <View
       testID={testID}
       accessibilityRole="progressbar"
-      accessibilityLabel="Đang tải chi tiết giao dịch"
+      accessibilityLabel={t('Đang tải chi tiết giao dịch')}
       style={styles.detailRoot}
     >
       {/* Hero Pass Skeleton */}

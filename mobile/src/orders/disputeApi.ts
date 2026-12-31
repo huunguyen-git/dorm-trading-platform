@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { api, apiMultipart, attachment } from '../api/client';
 import { appendMultipartFile } from '../api/multipart';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
@@ -259,31 +260,31 @@ export async function submitDisputeEvidenceResponse(
   const cleanedOrderId = orderId.trim();
   const cleanedRequestId = requestId.trim();
   if (!cleanedOrderId || !cleanedRequestId) {
-    throw new Error('Thiếu mã giao dịch hoặc mã yêu cầu bổ sung bằng chứng.');
+    throw new Error(translate('Thiếu mã giao dịch hoặc mã yêu cầu bổ sung bằng chứng.'));
   }
 
   const trimmedNote = (note ?? '').trim();
   if (trimmedNote.length < DISPUTE_EVIDENCE_NOTE_MIN_LENGTH) {
     throw new Error(
-      `Nội dung bổ sung bằng chứng cần tối thiểu ${DISPUTE_EVIDENCE_NOTE_MIN_LENGTH} ký tự.`,
+      translate('Nội dung bổ sung bằng chứng cần tối thiểu {0} ký tự.', DISPUTE_EVIDENCE_NOTE_MIN_LENGTH),
     );
   }
   if (trimmedNote.length > DISPUTE_EVIDENCE_NOTE_MAX_LENGTH) {
     throw new Error(
-      `Nội dung bổ sung bằng chứng tối đa ${DISPUTE_EVIDENCE_NOTE_MAX_LENGTH} ký tự.`,
+      translate('Nội dung bổ sung bằng chứng tối đa {0} ký tự.', DISPUTE_EVIDENCE_NOTE_MAX_LENGTH),
     );
   }
 
   const fileList = Array.isArray(files) ? files : [];
   if (fileList.length > MAX_DISPUTE_EVIDENCE_FILES) {
-    throw new Error(`Chỉ được đính kèm tối đa ${MAX_DISPUTE_EVIDENCE_FILES} ảnh bằng chứng.`);
+    throw new Error(translate('Chỉ được đính kèm tối đa {0} ảnh bằng chứng.', MAX_DISPUTE_EVIDENCE_FILES));
   }
 
   const validated: Array<{ asset: PickableImageAsset; mimeType: AllowedImageMimeType }> = [];
   for (const asset of fileList) {
     const check = validateImageAsset(asset);
     if (!check.valid || !check.mimeType) {
-      throw new Error(check.error ?? 'Ảnh bằng chứng không hợp lệ.');
+      throw new Error(check.error ?? translate('Ảnh bằng chứng không hợp lệ.'));
     }
     validated.push({ asset, mimeType: check.mimeType });
   }
@@ -309,7 +310,7 @@ export async function submitDisputeEvidenceResponse(
 
   const normalized = normalizeMemberDispute(raw);
   if (!normalized) {
-    throw new Error('Phản hồi từ máy chủ không hợp lệ sau khi gửi bằng chứng.');
+    throw new Error(translate('Phản hồi từ máy chủ không hợp lệ sau khi gửi bằng chứng.'));
   }
   return normalized;
 }
@@ -331,13 +332,12 @@ export async function fetchDisputeEvidenceDataUri(rawUrl: string): Promise<strin
 }
 
 const DISPUTE_FRIENDLY_ERRORS: Record<string, string> = {
-  DISPUTE_ALREADY_RESOLVED:
-    'Giao dịch này đã có quyết định của Kiểm duyệt viên. Hồ sơ đang được cập nhật kết quả mới nhất.',
-  EVIDENCE_REQUEST_CLOSED: 'Yêu cầu bổ sung bằng chứng này đã đóng.',
-  EVIDENCE_REQUEST_EXPIRED: 'Yêu cầu bổ sung bằng chứng này đã quá thời hạn nộp.',
-  EVIDENCE_ALREADY_SUBMITTED: 'Bạn đã gửi phản hồi cho yêu cầu bổ sung này.',
-  DISPUTE_FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này trên hồ sơ tranh chấp.',
-  DISPUTE_NOT_FOUND: 'Không tìm thấy hồ sơ tranh chấp cho giao dịch này.',
+  get DISPUTE_ALREADY_RESOLVED() { return translate('Giao dịch này đã có quyết định của Kiểm duyệt viên. Hồ sơ đang được cập nhật kết quả mới nhất.'); },
+  get EVIDENCE_REQUEST_CLOSED() { return translate('Yêu cầu bổ sung bằng chứng này đã đóng.'); },
+  get EVIDENCE_REQUEST_EXPIRED() { return translate('Yêu cầu bổ sung bằng chứng này đã quá thời hạn nộp.'); },
+  get EVIDENCE_ALREADY_SUBMITTED() { return translate('Bạn đã gửi phản hồi cho yêu cầu bổ sung này.'); },
+  get DISPUTE_FORBIDDEN() { return translate('Bạn không có quyền thực hiện thao tác này trên hồ sơ tranh chấp.'); },
+  get DISPUTE_NOT_FOUND() { return translate('Không tìm thấy hồ sơ tranh chấp cho giao dịch này.'); },
 };
 
 export function extractDisputeError(error: unknown, fallbackMessage: string): string {
