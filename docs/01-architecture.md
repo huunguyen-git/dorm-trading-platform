@@ -9,6 +9,7 @@ flowchart LR
     B --> D[("PostgreSQL")]
     B --> F["Kho ảnh và bằng chứng"]
     B --> S["SMTP / OTP"]
+    B -.->|"OpenAI-compatible Vision API (AI-01)"| V["Vision Gateway (9Router / OpenCode)"]
 ```
 
 P0-02 tạo `mobile/` và `admin-web/`. P0-03 tạo `infra/` cho cấu hình dịch vụ dùng chung. `docs/` chứa quy trình, kế hoạch, spec và quyết định kỹ thuật. Theo kế hoạch kiến trúc, P0-01 dựng backend Modular Monolith. Backend dùng một Maven module, tổ chức mã theo [quyết định P0-01](decisions/P0-01-khung-backend.md). Các miền nghiệp vụ cốt lõi gồm `iam` (tài khoản và quyền), `catalog` (kho và tin), `chat` (thương lượng), `order` (giữ chỗ và bàn giao), `review` (đánh giá và uy tín), `gov` (kiểm duyệt và quản trị).
@@ -66,3 +67,9 @@ Vai trò MEMBER/MODERATOR/SENIOR_ADMIN, scope client và trạng thái tài kho�
 ### Cập nhật xác thực · 17/11/2026
 
 P1-01 dùng mật khẩu 8–128 code point NFC; change trả 204 và thu hồi mọi phiên. Sau ghép P1-05 ngày24/11, BI_KHOA có phiên hạn chế trên mobile, không được sửa hồ sơ/đổi mật khẩu; web từ chối đăng nhập. VO_HIEU_HOA bị từ chối. Reset kiểm email đã xác minh và tài khoản còn hiệu lực tại từng bước. HTTP 429 có retryAfter/Retry-After; CORS expose header thời gian chờ. P1-01 không thêm migration; giữ V5 của P1-04/P1-05 trên main. Xem [quyết định](decisions/P1-01-cap-nhat-constraint.md) và [spec](specs/P1-01.md).
+
+## Tích hợp Trợ lý Chụp ảnh AI (AI-01) · 02/01/2027
+
+- **Module backend (`com.dormtrading.catalog.ai`)**: Endpoint `POST /api/v1/listings/ai-draft` (`ROLE_MEMBER`, trạng thái `HOAT_DONG`) thực thi pipeline lai 4 tầng gồm kiểm quyền sở hữu media nội bộ & chống SSRF (`NFR-01`), giải mã ảnh subsampled giới hạn bộ nhớ (`<= 1600px`) + đánh giá chất lượng ảnh Laplacian/luminance + quét mã vạch ISBN-13/EAN-13 bằng ZXing (`3.5.3`) + tra cứu danh mục môn học UIT/ĐHQG-HCM và ISBN có TTL cache, gọi Vision Gateway tương thích OpenAI qua HTTP/1.1 với chuỗi primary/fallback + cooldown chọn lọc & giới hạn tổng thời gian (`55s`), và lưu đệm kết quả theo chủ sở hữu tại bảng `ai_listing_draft_cache` (`V31__ai_listing_draft_cache.sql`) kèm lịch dọn tự động (`AiListingDraftCacheCleanupScheduler`).
+- **Cấu hình môi trường**: Điều khiển qua nhóm biến `AI_LISTING_ENABLED`, `AI_VISION_BASE_URL`, `AI_VISION_API_KEY`, `AI_VISION_MODEL`, `AI_VISION_FALLBACK_MODELS`, `AI_ISBN_LOOKUP_ENABLED` (khai báo mẫu trong [`.env.example`](../.env.example), không lưu key thật trong git). Khi thiếu key hoặc gateway bận, API trả `503 AI_SERVICE_UNAVAILABLE` và người bán vẫn đăng tin thủ công bình thường.
+- **Mobile**: Component `AiPhotoAssistantCard` tích hợp vào `ListingFormContent` (`CreateListingScreen`, `EditListingScreen`) và `InventoryFormScreen`, dùng `MediaImage` để hiển thị ảnh riêng tư có xác thực trên Android Expo Go. Xem [spec AI-01](specs/AI-01-photo-to-listing.md) và [quyết định kỹ thuật](decisions/AI-01-photo-to-listing-architecture.md).

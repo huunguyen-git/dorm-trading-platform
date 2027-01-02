@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,9 +15,10 @@ import {
   uploadListingImages,
   validateImageUrl,
 } from '../media/imagePicker';
-import { buildMediaImageSource, toPersistableMediaUrl } from '../api/client';
+import { toPersistableMediaUrl } from '../api/client';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { useSession } from '../auth/session';
+import { MediaImage } from './MediaImage';
 import { ActionSheet, Icon, InlineBanner, type ActionSheetOption } from './ui';
 import { component, primitive, semantic } from '../theme';
 
@@ -75,9 +75,10 @@ function ListingThumb({
 
   return (
     <>
-      <Image
+      <MediaImage
         key={`${uri}-${attempt}`}
-        source={buildMediaImageSource(uri, token)}
+        uri={uri}
+        authToken={token}
         style={styles.photoImage}
         resizeMode="cover"
         onError={() => setFailed(true)}

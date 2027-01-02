@@ -2,7 +2,6 @@ import { useCallback, useContext, useEffect, useRef, useState, type ComponentRef
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -17,7 +16,7 @@ import type { RouteProp } from '@react-navigation/native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource, RestrictedAccountError, toPersistableMediaUrl } from '../api/client';
+import { RestrictedAccountError, toPersistableMediaUrl } from '../api/client';
 import { useSession } from '../auth/session';
 import { useInventory } from '../inventory/store';
 import {
@@ -28,6 +27,9 @@ import {
   validateImageUrl,
 } from '../media/imagePicker';
 import { Action, Field, ui } from '../components/AuthUI';
+import AiPhotoAssistantCard from '../components/AiPhotoAssistantCard';
+import { MediaImage } from '../components/MediaImage';
+import type { AiApplicableField, AiApplyResult, AiListingDraftResponse } from '../ai/types';
 import { HairlineDivider, Icon, InlineBanner, SectionHeading } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
 
@@ -173,10 +175,11 @@ function InventoryThumb({
   }
 
   return (
-    <Image
+    <MediaImage
       key={`${imgUri}-${attempt}`}
       testID={`image-thumb-${index}`}
-      source={buildMediaImageSource(imgUri, token)}
+      uri={imgUri}
+      authToken={token}
       style={styles.thumbImage}
       resizeMode="cover"
       onError={() => setFailed(true)}
@@ -226,6 +229,9 @@ export default function InventoryFormScreen() {
   const [hinhAnh, setHinhAnh] = useState<string[]>(existingItem?.hinhAnh || []);
   const [newImageUrl, setNewImageUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiSuggestedFields, setAiSuggestedFields] = useState<Set<AiApplicableField>>(new Set());
+  const [aiSnapshot, setAiSnapshot] = useState<{ ten: string; tinhTrang: string } | null>(null);
   const [error, setError] = useState(
     isBlocked
       ? 'Đồ vật này đang nằm trong tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.'
@@ -370,6 +376,97 @@ export default function InventoryFormScreen() {
     setHinhAnh(hinhAnh.filter((_, idx) => idx !== indexToRemove));
   };
 
+  const handleReplaceImageAt = (index: number, newUrl: string) => {
+    setError('');
+    setHinhAnh((prev) => prev.map((img, idx) => (idx === index ? newUrl : img)));
+  };
+
+  const aiFormStateRef = useRef({
+    ten,
+    tinhTrang,
+    aiSuggestedFields,
+    aiSnapshot,
+  });
+  aiFormStateRef.current = {
+    ten,
+    tinhTrang,
+    aiSuggestedFields,
+    aiSnapshot,
+  };
+
+  const clearAiFieldMarker = (field: AiApplicableField) => {
+    if (aiFormStateRef.current.aiSuggestedFields.has(field)) {
+      const updated = new Set(aiFormStateRef.current.aiSuggestedFields);
+      updated.delete(field);
+      aiFormStateRef.current.aiSuggestedFields = updated;
+    }
+    setAiSuggestedFields((prev) => {
+      if (!prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.delete(field);
+      return next;
+    });
+  };
+
+  const handleApplyAiDraft = (
+    draft: AiListingDraftResponse,
+    options: { overwriteExisting: boolean },
+  ): AiApplyResult => {
+    const current = aiFormStateRef.current;
+    if (!current.aiSnapshot) {
+      const snapshot = { ten: current.ten, tinhTrang: current.tinhTrang };
+      aiFormStateRef.current.aiSnapshot = snapshot;
+      setAiSnapshot(snapshot);
+    }
+    const appliedFields: AiApplicableField[] = [];
+    const skippedFields: AiApplicableField[] = [];
+    const nextMarkers = new Set(current.aiSuggestedFields);
+
+    const suggestedName = draft.suggested.itemName || draft.suggested.title;
+    if (suggestedName) {
+      if (
+        options.overwriteExisting ||
+        !current.ten.trim() ||
+        current.aiSuggestedFields.has('itemName')
+      ) {
+        setTen(suggestedName);
+        appliedFields.push('itemName');
+        nextMarkers.add('itemName');
+      } else {
+        skippedFields.push('itemName');
+      }
+    }
+
+    if (draft.suggested.condition) {
+      if (
+        options.overwriteExisting ||
+        !current.tinhTrang.trim() ||
+        current.aiSuggestedFields.has('condition')
+      ) {
+        setTinhTrang(draft.suggested.condition);
+        appliedFields.push('condition');
+        nextMarkers.add('condition');
+      } else {
+        skippedFields.push('condition');
+      }
+    }
+
+    aiFormStateRef.current.aiSuggestedFields = nextMarkers;
+    setAiSuggestedFields(nextMarkers);
+    return { appliedFields, skippedFields };
+  };
+
+  const handleUndoAiApply = () => {
+    const snapshot = aiFormStateRef.current.aiSnapshot;
+    if (!snapshot) return;
+    setTen(snapshot.ten);
+    setTinhTrang(snapshot.tinhTrang);
+    aiFormStateRef.current.aiSuggestedFields = new Set();
+    aiFormStateRef.current.aiSnapshot = null;
+    setAiSuggestedFields(new Set());
+    setAiSnapshot(null);
+  };
+
   const handleSubmit = async () => {
     if (uploadingImage) return;
     if (isBlocked) {
@@ -427,7 +524,7 @@ export default function InventoryFormScreen() {
     }
   };
 
-  const isDisabled = busy || uploadingImage || isBlocked;
+  const isDisabled = busy || uploadingImage || aiBusy || isBlocked;
   const canAddMoreImages = !isDisabled && hinhAnh.length < MAX_LISTING_IMAGES;
 
   const measureWindowTopOffset = useCallback(() => {
@@ -576,6 +673,19 @@ export default function InventoryFormScreen() {
               : 'Lưu đồ vật vào kho cá nhân với mô tả và ảnh thực tế trước khi đăng bán.'}
           </Text>
           {error ? <InlineBanner tone="danger" message={error} /> : null}
+          {!isBlocked ? (
+            <AiPhotoAssistantCard
+              contextMode="INVENTORY"
+              images={hinhAnh}
+              disabled={busy || uploadingImage}
+              onAddUploadedImages={appendUniqueImages}
+              onReplaceImageAt={handleReplaceImageAt}
+              onApplyDraft={handleApplyAiDraft}
+              onUndoAiApply={handleUndoAiApply}
+              canUndo={Boolean(aiSnapshot)}
+              onBusyChange={setAiBusy}
+            />
+          ) : null}
         </View>
 
         {/* Section 1: Item Details */}
@@ -587,7 +697,10 @@ export default function InventoryFormScreen() {
             testID="input-item-name"
             placeholder="VD: Bàn học gấp gọn, Nồi cơm điện..."
             value={ten}
-            onChangeText={setTen}
+            onChangeText={(value) => {
+              clearAiFieldMarker('itemName');
+              setTen(value);
+            }}
             editable={!isDisabled}
             required
             hint="Tên ngắn gọn, rõ ràng của món đồ."
@@ -601,7 +714,10 @@ export default function InventoryFormScreen() {
             </Text>
             <ConditionInput
               value={tinhTrang}
-              onChangeText={setTinhTrang}
+              onChangeText={(value) => {
+                clearAiFieldMarker('condition');
+                setTinhTrang(value);
+              }}
               editable={!isDisabled}
               onFocus={handleInputFocus}
             />

@@ -16,6 +16,7 @@
         <testcontainers.version>1.21.3</testcontainers.version>
         <rest-assured.version>5.4.0</rest-assured.version>
         <minio.version>8.5.17</minio.version>
+        <zxing.version>3.5.3</zxing.version>
     </properties>
     <dependencies>
         <dependency>
@@ -32,6 +33,17 @@
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
             <version>1.86</version>
+        </dependency>
+        <!-- AI-01: Quét mã vạch ISBN/EAN/UPC thực tế trên ảnh bìa sách -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>${zxing.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>javase</artifactId>
+            <version>${zxing.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
