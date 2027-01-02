@@ -1,12 +1,17 @@
 package com.dormtrading.catalog.ai;
 
+import com.dormtrading.catalog.discovery.DiscoveryService;
+import com.dormtrading.catalog.media.MediaStorage;
 import com.dormtrading.common.BaseIntegrationTest;
+import com.dormtrading.iam.auth.AuthFailure;
 import com.dormtrading.iam.auth.AuthService;
 import com.dormtrading.iam.auth.OtpDelivery;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.restassured.http.ContentType;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -14,8 +19,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.SimpleMailMessage;
@@ -24,14 +31,18 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -47,6 +58,33 @@ class AiListingApiIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private JdbcTemplate db;
 
+    @Autowired
+    private AiListingDraftService aiListingDraftService;
+
+    @Autowired
+    private MediaStorage mediaStorage;
+
+    @Autowired
+    private DiscoveryService discoveryService;
+
+    @Autowired
+    private ImageQualityAnalyzer qualityAnalyzer;
+
+    @Autowired
+    private BarcodeScannerService barcodeScanner;
+
+    @Autowired
+    private IsbnLookupService isbnLookupService;
+
+    @Autowired
+    private CourseCatalogMatcher courseMatcher;
+
+    @Autowired
+    private AiListingPromptBuilder promptBuilder;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @MockitoBean
     private JavaMailSender mail;
 
@@ -59,6 +97,7 @@ class AiListingApiIntegrationTest extends BaseIntegrationTest {
     private String sellerToken;
     private UUID sellerId;
     private String otherToken;
+    private UUID otherId;
     private String pendingToken;
 
     @BeforeEach
@@ -80,10 +119,24 @@ class AiListingApiIntegrationTest extends BaseIntegrationTest {
         String s2 = UUID.randomUUID().toString().substring(0, 10);
         String email2 = "ai_other_" + s2 + "@student.edu.vn";
         otherToken = registerUser(s2, email2, true);
+        otherId = db.queryForObject("SELECT user_id FROM thanh_viens WHERE email = ?", UUID.class, email2);
 
         String s3 = UUID.randomUUID().toString().substring(0, 10);
         String email3 = "ai_pending_" + s3 + "@student.edu.vn";
         pendingToken = registerUser(s3, email3, false);
+    }
+
+    @AfterEach
+    void cleanupUploadedMediaFiles() {
+        List<String> keys = db.queryForList(
+                "SELECT storage_key FROM media_files WHERE owner_id IN (?, ?)",
+                String.class,
+                sellerId,
+                otherId
+        );
+        for (String key : keys) {
+            mediaStorage.deleteQuietly(key);
+        }
     }
 
     private String registerUser(String studentId, String email, boolean activate) {
@@ -346,5 +399,275 @@ class AiListingApiIntegrationTest extends BaseIntegrationTest {
                 .then()
                 .statusCode(403)
                 .body("code", equalTo("ACCOUNT_RESTRICTED"));
+    }
+
+    @Test
+    void validatesOverFiveImagesDeduplicatesUrlsAndForwardsInventoryModeAndSellerHint() throws Exception {
+        BufferedImage sharp = createSharpTestImage(800, 600);
+        byte[] jpeg = AiListingUnitTest.toJpeg(sharp);
+        String mediaUrl = uploadImage(sellerToken, "desk_lamp.jpg", jpeg);
+
+        // 1. > 5 images -> 400 INVALID_INPUT
+        List<String> sixUrls = List.of(mediaUrl, mediaUrl, mediaUrl, mediaUrl, mediaUrl, mediaUrl);
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", sixUrls))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(400)
+                .body("code", equalTo("INVALID_INPUT"));
+
+        // 2. Duplicate URLs deduped to 1 photo + INVENTORY contextMode + sellerHint forwarded to Vision prompt
+        String lampJson = """
+                {
+                  "detectedItemSummary": "Đèn học LED để bàn Rạng Đông",
+                  "overallConfidence": "HIGH",
+                  "isTextbook": false,
+                  "suggested": {
+                    "itemName": "Đèn học LED Rạng Đông",
+                    "title": "Đèn học LED Rạng Đông chống cận còn mới",
+                    "categoryId": "THIET_BI_DIEN",
+                    "condition": "Mới 95%, đầy đủ hộp, ánh sáng ổn định.",
+                    "description": "Đèn học sinh viên dùng 2 tháng."
+                  },
+                  "defects": [],
+                  "missingAngles": []
+                }
+                """;
+        when(visionClient.analyze(any())).thenReturn(
+                new VisionGatewayClient.VisionResult("oc/muse-ember-1.1-free", lampJson, 900, 210, 1400)
+        );
+
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of(
+                        "mediaUrls", List.of(mediaUrl, mediaUrl),
+                        "contextMode", "INVENTORY",
+                        "sellerHint", "Mua 2 tháng, còn hộp đầy đủ"
+                ))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(200)
+                .body("photoQuality", hasSize(1))
+                .body("photoQuality[0].mediaUrl", equalTo(mediaUrl))
+                .body("suggested.itemName", equalTo("Đèn học LED Rạng Đông"));
+
+        ArgumentCaptor<VisionGatewayClient.VisionRequest> captor =
+                ArgumentCaptor.forClass(VisionGatewayClient.VisionRequest.class);
+        verify(visionClient, times(1)).analyze(captor.capture());
+        assertThat(captor.getValue().images()).hasSize(1);
+        assertThat(captor.getValue().userPrompt()).contains("Thêm đồ vật vào Kho cá nhân");
+        assertThat(captor.getValue().userPrompt()).contains("Mua 2 tháng, còn hộp đầy đủ");
+    }
+
+    @Test
+    void isolatesCacheAcrossOwnersRemapsCachedMediaUrlsAndCleansExpiredEntries() throws Exception {
+        BufferedImage sharp = createSharpTestImage(800, 600);
+        byte[] identicalBytes = AiListingUnitTest.toJpeg(sharp);
+
+        String sellerUrl1 = uploadImage(sellerToken, "fan_a1.jpg", identicalBytes);
+        String otherUrl1 = uploadImage(otherToken, "fan_b1.jpg", identicalBytes);
+        String sellerUrl2 = uploadImage(sellerToken, "fan_a2.jpg", identicalBytes);
+        assertThat(sellerUrl2).isNotEqualTo(sellerUrl1);
+
+        String fanJson = """
+                {
+                  "detectedItemSummary": "Quạt bàn Senko",
+                  "overallConfidence": "HIGH",
+                  "isTextbook": false,
+                  "suggested": {
+                    "itemName": "Quạt bàn Senko",
+                    "title": "Quạt bàn Senko 3 cánh còn mới",
+                    "categoryId": "THIET_BI_DIEN",
+                    "condition": "Mới 90%, chạy êm.",
+                    "description": "Quạt bàn dùng trong KTX."
+                  },
+                  "defects": [],
+                  "missingAngles": []
+                }
+                """;
+        when(visionClient.analyze(any())).thenReturn(
+                new VisionGatewayClient.VisionResult("oc/muse-ember-1.1-free", fanJson, 950, 220, 1200)
+        );
+
+        // 1. Seller A generates draft -> cached=false
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", List.of(sellerUrl1)))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(200)
+                .body("cached", equalTo(false))
+                .body("photoQuality[0].mediaUrl", equalTo(sellerUrl1));
+
+        // 2. Seller B with identical image bytes (same sha256) MUST NOT hit Seller A's cache
+        given()
+                .auth().oauth2(otherToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", List.of(otherUrl1)))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(200)
+                .body("cached", equalTo(false))
+                .body("photoQuality[0].mediaUrl", equalTo(otherUrl1));
+
+        verify(visionClient, times(2)).analyze(any());
+
+        // 3. Seller A re-uploads identical bytes with a new UUID -> cache HIT with remapped mediaUrl!
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", List.of(sellerUrl2)))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(200)
+                .body("cached", equalTo(true))
+                .body("photoQuality[0].mediaUrl", equalTo(sellerUrl2));
+
+        verify(visionClient, times(2)).analyze(any());
+
+        // 4. Expire Seller A's cache row, keep Seller B's active -> scheduler removes ONLY expired rows
+        db.update(
+                "UPDATE ai_listing_draft_cache SET expires_at = NOW() - INTERVAL '1 hour' WHERE owner_id = ?",
+                sellerId
+        );
+        AiListingDraftCacheCleanupScheduler cleanupScheduler =
+                new AiListingDraftCacheCleanupScheduler(aiListingDraftService);
+        cleanupScheduler.cleanupExpiredDrafts();
+
+        Integer sellerRows = db.queryForObject(
+                "SELECT COUNT(*) FROM ai_listing_draft_cache WHERE owner_id = ?",
+                Integer.class,
+                sellerId
+        );
+        Integer otherRows = db.queryForObject(
+                "SELECT COUNT(*) FROM ai_listing_draft_cache WHERE owner_id = ?",
+                Integer.class,
+                otherId
+        );
+        assertThat(sellerRows).isZero();
+        assertThat(otherRows).isEqualTo(1);
+
+        // 5. After expiration & cleanup, Seller A gets fresh analysis (cached=false)
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", List.of(sellerUrl2)))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(200)
+                .body("cached", equalTo(false));
+
+        verify(visionClient, times(3)).analyze(any());
+    }
+
+    @Test
+    void enforcesRateLimitWithRetryAfterAndDoesNotConsumeQuotaOn503OrDisabledService() throws Exception {
+        BufferedImage sharp = createSharpTestImage(800, 600);
+        String mediaUrl = uploadImage(sellerToken, "quota_test.jpg", AiListingUnitTest.toJpeg(sharp));
+
+        // 1. Disabled feature returns 503 AI_SERVICE_DISABLED immediately
+        AiListingProperties disabledProps = new AiListingProperties(
+                false, "http://127.0.0.1:20128/v1", "key", "m", "", 10, 20, 2400, 1280, 60, 24, 4, 600, false, 1000
+        );
+        AiListingDraftService disabledService = new AiListingDraftService(
+                db, mediaStorage, discoveryService, qualityAnalyzer, barcodeScanner,
+                isbnLookupService, courseMatcher, promptBuilder, visionClient,
+                disabledProps, objectMapper, Clock.systemUTC()
+        );
+        assertThatThrownBy(() -> disabledService.generateDraft(
+                sellerId,
+                new AiListingDtos.AiDraftRequest(List.of(mediaUrl), "LISTING", null, false)
+        ))
+                .isInstanceOf(AuthFailure.class)
+                .satisfies(ex -> {
+                    AuthFailure failure = (AuthFailure) ex;
+                    assertThat(failure.status).isEqualTo(503);
+                    assertThat(failure.code).isEqualTo("AI_SERVICE_DISABLED");
+                });
+
+        // 2. Repeated 503 AI_SERVICE_UNAVAILABLE from gateway MUST NOT consume seller's rate-limit quota
+        doThrow(new AuthFailure(503, "AI_SERVICE_UNAVAILABLE", "Trợ lý AI đang tạm bận."))
+                .when(visionClient).analyze(any());
+        for (int i = 0; i < 5; i++) {
+            given()
+                    .auth().oauth2(sellerToken)
+                    .contentType(ContentType.JSON)
+                    .body(Map.of("mediaUrls", List.of(mediaUrl), "forceRefresh", true))
+                    .post("/api/v1/listings/ai-draft")
+                    .then()
+                    .statusCode(503)
+                    .body("code", equalTo("AI_SERVICE_UNAVAILABLE"));
+        }
+
+        // 3. Once gateway recovers, seller still has all 4 slots (application-test.properties: max=4),
+        //    and the 5th uncached request returns 429 RATE_LIMITED with Retry-After header!
+        String okJson = """
+                {
+                  "detectedItemSummary": "Chuột không dây Logitech",
+                  "overallConfidence": "HIGH",
+                  "isTextbook": false,
+                  "suggested": {
+                    "itemName": "Chuột không dây Logitech",
+                    "title": "Chuột không dây Logitech còn mới",
+                    "categoryId": "TB_DIEN_TU",
+                    "condition": "Mới 95%, hoạt động tốt.",
+                    "description": "Chuột văn phòng ít dùng."
+                  },
+                  "defects": [],
+                  "missingAngles": []
+                }
+                """;
+        doReturn(new VisionGatewayClient.VisionResult("oc/muse-ember-1.1-free", okJson, 800, 200, 900))
+                .when(visionClient).analyze(any());
+
+        for (int i = 0; i < 4; i++) {
+            given()
+                    .auth().oauth2(sellerToken)
+                    .contentType(ContentType.JSON)
+                    .body(Map.of("mediaUrls", List.of(mediaUrl), "forceRefresh", true))
+                    .post("/api/v1/listings/ai-draft")
+                    .then()
+                    .statusCode(200)
+                    .body("cached", equalTo(false));
+        }
+
+        String retryAfterHeader = given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", List.of(mediaUrl), "forceRefresh", true))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(429)
+                .body("code", equalTo("RATE_LIMITED"))
+                .header("Retry-After", notNullValue())
+                .extract()
+                .header("Retry-After");
+
+        assertThat(Long.parseLong(retryAfterHeader)).isGreaterThanOrEqualTo(1L);
+    }
+
+    private String uploadImage(String token, String filename, byte[] bytes) {
+        return given()
+                .auth().oauth2(token)
+                .multiPart("files", filename, bytes, "image/jpeg")
+                .post("/api/v1/media/images")
+                .then()
+                .statusCode(201)
+                .extract().jsonPath().getString("items[0].url");
+    }
+
+    private static BufferedImage createSharpTestImage(int width, int height) {
+        BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                boolean white = ((x / 16) + (y / 16)) % 2 == 0;
+                img.setRGB(x, y, white ? 0xE8E8E8 : 0x262626);
+            }
+        }
+        return img;
     }
 }
