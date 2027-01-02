@@ -174,42 +174,59 @@ public class AiListingDraftService {
         int externalIsbnLookups = 0;
         long isbnDeadlineNanos = System.nanoTime() + (MAX_ISBN_BUDGET_MS * 1_000_000L);
 
-        for (int i = 0; i < ownedMedia.size(); i++) {
-            OwnedMediaRecord media = ownedMedia.get(i);
-            byte[] rawBytes = readMediaBytes(media);
-            ImageQualityAnalyzer.QualityResult qualityResult = qualityAnalyzer.analyze(
-                    i,
-                    media.canonicalUrl(),
-                    rawBytes,
-                    media.contentType()
-            );
-            photoQualities.add(qualityResult.dto());
+        try {
+            for (int i = 0; i < ownedMedia.size(); i++) {
+                OwnedMediaRecord media = ownedMedia.get(i);
+                byte[] rawBytes = readMediaBytes(media);
+                ImageQualityAnalyzer.QualityResult qualityResult = qualityAnalyzer.analyze(
+                        i,
+                        media.canonicalUrl(),
+                        rawBytes,
+                        media.contentType()
+                );
+                photoQualities.add(qualityResult.dto());
 
-            BufferedImage boundedDecoded = qualityResult.decodedImage();
-            if (boundedDecoded != null) {
-                List<BarcodeScannerService.ScannedBarcode> found = barcodeScanner.scan(boundedDecoded, i);
-                for (BarcodeScannerService.ScannedBarcode b : found) {
-                    String dedupKey = b.format() + ":" + b.rawValue();
-                    if (!seenBarcodes.add(dedupKey)) {
-                        continue;
+                boolean unreadable = qualityResult.dto().issues().contains("UNREADABLE");
+                BufferedImage boundedDecoded = qualityResult.decodedImage();
+                if (boundedDecoded != null) {
+                    List<BarcodeScannerService.ScannedBarcode> found = barcodeScanner.scan(boundedDecoded, i);
+                    for (BarcodeScannerService.ScannedBarcode b : found) {
+                        String dedupKey = b.format() + ":" + b.rawValue();
+                        if (!seenBarcodes.add(dedupKey)) {
+                            continue;
+                        }
+                        boolean allowExternalLookup = externalIsbnLookups < MAX_ISBN_LOOKUPS_PER_REQUEST
+                                && System.nanoTime() < isbnDeadlineNanos;
+                        if (b.isbn13() != null && allowExternalLookup) {
+                            externalIsbnLookups++;
+                        }
+                        scannedBarcodes.add(enrichBarcode(b, "ZXING_BARCODE", allowExternalLookup));
                     }
-                    boolean allowExternalLookup = externalIsbnLookups < MAX_ISBN_LOOKUPS_PER_REQUEST
-                            && System.nanoTime() < isbnDeadlineNanos;
-                    if (b.isbn13() != null && allowExternalLookup) {
-                        externalIsbnLookups++;
-                    }
-                    scannedBarcodes.add(enrichBarcode(b, "ZXING_BARCODE", allowExternalLookup));
                 }
+
+                // Skip corrupt/undecodable non-WebP files from Vision payload while keeping valid WebP & readable images
+                if (!unreadable) {
+                    ImageQualityAnalyzer.VisionImagePayload visionPayload = qualityAnalyzer.prepareForVision(
+                            boundedDecoded,
+                            rawBytes,
+                            media.contentType(),
+                            properties.getMaxImageEdge()
+                    );
+                    visionImages.add(new VisionGatewayClient.VisionImage(i, visionPayload.contentType(), visionPayload.bytes()));
+                }
+                // boundedDecoded goes out of scope immediately at end of iteration -> eligible for GC before next photo & Vision API call
             }
 
-            ImageQualityAnalyzer.VisionImagePayload visionPayload = qualityAnalyzer.prepareForVision(
-                    boundedDecoded,
-                    rawBytes,
-                    media.contentType(),
-                    properties.getMaxImageEdge()
-            );
-            visionImages.add(new VisionGatewayClient.VisionImage(i, visionPayload.contentType(), visionPayload.bytes()));
-            // boundedDecoded goes out of scope immediately at end of iteration -> eligible for GC before next photo & Vision API call
+            if (visionImages.isEmpty()) {
+                throw new AuthFailure(
+                        400,
+                        "INVALID_INPUT",
+                        "Không thể đọc dữ liệu ảnh đã tải lên. Vui lòng chụp hoặc chọn lại ảnh JPEG, PNG hoặc WebP hợp lệ."
+                );
+            }
+        } catch (RuntimeException ex) {
+            releaseRateLimitSlot(sellerId, rateLimitSlot);
+            throw ex;
         }
 
         // Load live UniPass categories from PostgreSQL so categoryId is always grounded
@@ -347,8 +364,10 @@ public class AiListingDraftService {
                 categoryById
         );
 
+        // Keep isTextbook strictly consistent with resolvedCategory so non-textbook categories
+        // are never paired with isTextbook=true (and verified ISBN books reconcile to a textbook category).
         boolean isTextbook = isTextbookCategory(resolvedCategory)
-                || (primaryBookBarcode != null && primaryBookBarcode.isbn13() != null);
+                || (resolvedCategory == null && primaryBookBarcode != null && primaryBookBarcode.isbn13() != null);
 
         String title = clamp(nullableTrimmed(suggestedNode.path("title").asText(null)), ListingValidation.MAX_TITLE_LENGTH);
         String itemName = clamp(nullableTrimmed(suggestedNode.path("itemName").asText(null)), ListingValidation.MAX_TITLE_LENGTH);
@@ -536,11 +555,13 @@ public class AiListingDraftService {
             AiListingDtos.BarcodeMatchDto bookBarcode,
             Map<String, ListingDtos.ListingCategoryDto> categoryById
     ) {
-        if (rawCategoryId != null) {
-            ListingDtos.ListingCategoryDto exact = categoryById.get(rawCategoryId.toUpperCase(Locale.ROOT));
-            if (exact != null) {
-                return exact;
-            }
+        ListingDtos.ListingCategoryDto exact = rawCategoryId != null
+                ? categoryById.get(rawCategoryId.toUpperCase(Locale.ROOT))
+                : null;
+        boolean hasVerifiedIsbn = bookBarcode != null && bookBarcode.isbn13() != null;
+
+        if (exact != null && (!hasVerifiedIsbn || isTextbookCategory(exact))) {
+            return exact;
         }
         if (bookBarcode != null && bookBarcode.matchedCourseCode() != null) {
             Optional<CourseCatalogMatcher.CourseMatch> match = courseMatcher.matchByCourseCode(bookBarcode.matchedCourseCode());
@@ -548,10 +569,10 @@ public class AiListingDraftService {
                 return categoryById.get(match.get().suggestedCategoryId());
             }
         }
-        if (isTextbookFlag && categoryById.containsKey("GIAO_TRINH")) {
+        if ((hasVerifiedIsbn || isTextbookFlag) && categoryById.containsKey("GIAO_TRINH")) {
             return categoryById.get("GIAO_TRINH");
         }
-        return null;
+        return exact;
     }
 
     private static boolean isTextbookCategory(ListingDtos.ListingCategoryDto category) {
@@ -636,7 +657,9 @@ public class AiListingDraftService {
             if (AiListingDtos.PhotoQualityStatus.POOR.name().equals(q.status())) {
                 coveredRetakes.add(q.photoIndex());
                 String label;
-                if (q.issues().contains("BLURRY")) {
+                if (q.issues().contains("UNREADABLE")) {
+                    label = "Chụp lại Ảnh #" + (q.photoIndex() + 1) + " bị lỗi";
+                } else if (q.issues().contains("BLURRY")) {
                     label = "Chụp lại Ảnh #" + (q.photoIndex() + 1) + " rõ nét hơn";
                 } else if (q.issues().contains("TOO_DARK")) {
                     label = "Chụp lại Ảnh #" + (q.photoIndex() + 1) + " đủ sáng hơn";

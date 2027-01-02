@@ -592,6 +592,149 @@ class AiListingUnitTest {
         }
     }
 
+    @Test
+    void visionClientParsesContentArrayHandlesTruncatedLengthFailoverAndNarrows400Cooldown() throws Exception {
+        // 1. Narrowed HTTP 400 check: image format error must NOT globally cooldown model,
+        //    while explicit "model is not supported" DOES cooldown.
+        assertThat(OpenAiCompatibleVisionClient.shouldCooldownModel(
+                400, "Image format image/webp is not supported by this endpoint"
+        )).isFalse();
+        assertThat(OpenAiCompatibleVisionClient.shouldCooldownModel(
+                400, "Requested model is not supported in this region"
+        )).isTrue();
+        assertThat(OpenAiCompatibleVisionClient.shouldCooldownModel(
+                400, "Unsupported model: oc/legacy"
+        )).isTrue();
+
+        // 2. Truncated finish_reason=length on model-1 fails over cleanly to model-2 returning content[] parts
+        List<String> requestedModels = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String model = objectMapper.readTree(reqBody).path("model").asText();
+            requestedModels.add(model);
+
+            String body;
+            if ("model-truncated".equals(model)) {
+                body = """
+                        {
+                          "model": "model-truncated",
+                          "choices": [
+                            {
+                              "finish_reason": "length",
+                              "message": {
+                                "role": "assistant",
+                                "content": "{\\"detectedItemSummary\\":\\"Bị cắt giữa chừng"
+                              }
+                            }
+                          ],
+                          "usage": { "completion_tokens_details": { "reasoning_tokens": 3000 } }
+                        }
+                        """;
+            } else {
+                body = """
+                        {
+                          "model": "model-parts",
+                          "choices": [
+                            {
+                              "finish_reason": "stop",
+                              "message": {
+                                "role": "assistant",
+                                "content": [
+                                  { "type": "text", "text": "Kết quả phân tích: " },
+                                  { "type": "text", "text": "{\\"detectedItemSummary\\":\\"Bàn học gấp\\",\\"overallConfidence\\":\\"HIGH\\"}" }
+                                ]
+                              }
+                            }
+                          ],
+                          "usage": { "prompt_tokens": 600, "completion_tokens": 110 }
+                        }
+                        """;
+            }
+            byte[] respBytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, respBytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(respBytes);
+            }
+        });
+        server.start();
+
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            AiListingProperties props = new AiListingProperties(
+                    true, baseUrl, "key", "model-truncated", "model-parts",
+                    10, 20, 2400, 1280, 120, 24, 20, 600, false, 1000
+            );
+            OpenAiCompatibleVisionClient client = new OpenAiCompatibleVisionClient(props, objectMapper, Clock.systemUTC());
+            var req = new VisionGatewayClient.VisionRequest(
+                    "sys", "user", List.of(new VisionGatewayClient.VisionImage(0, "image/jpeg", new byte[]{1, 2, 3}))
+            );
+
+            VisionGatewayClient.VisionResult result = client.analyze(req);
+            assertThat(result.modelUsed()).isEqualTo("model-parts");
+            assertThat(objectMapper.readTree(result.rawJsonContent()).path("detectedItemSummary").asText())
+                    .isEqualTo("Bàn học gấp");
+            assertThat(requestedModels).containsExactly("model-truncated", "model-parts");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void isbnLookupFallsBackToGoogleBooksWhenOpenLibraryReturnsEmpty() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/books", exchange -> {
+            byte[] bytes = "{}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.createContext("/books/v1/volumes", exchange -> {
+            String body = """
+                    {
+                      "totalItems": 1,
+                      "items": [
+                        {
+                          "volumeInfo": {
+                            "title": "Clean Code",
+                            "authors": ["Robert C. Martin"],
+                            "publisher": "Prentice Hall",
+                            "publishedDate": "2008-08-01"
+                          }
+                        }
+                      ]
+                    }
+                    """;
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.start();
+
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            AiListingProperties props = new AiListingProperties(
+                    true, "http://localhost:20128/v1", "k", "m", "", 10, 2000, 1280, 60, 24, 20, 600, true, 1500
+            );
+            IsbnLookupService service = new IsbnLookupService(props, objectMapper, Clock.systemUTC(), baseUrl, baseUrl);
+
+            Optional<IsbnLookupService.BookMetadata> found = service.lookup("9780132350884");
+            assertThat(found).isPresent();
+            assertThat(found.get().title()).isEqualTo("Clean Code");
+            assertThat(found.get().authors()).containsExactly("Robert C. Martin");
+            assertThat(found.get().publisher()).isEqualTo("Prentice Hall");
+            assertThat(found.get().publishYear()).isEqualTo("2008");
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private static byte[] createMinimalVp8xWebp(int width, int height) {
         ByteBuffer buf = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN);
         buf.put("RIFF".getBytes(StandardCharsets.US_ASCII));

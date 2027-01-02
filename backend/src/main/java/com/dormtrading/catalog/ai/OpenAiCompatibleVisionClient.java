@@ -184,7 +184,9 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
                     || lower.contains("does not exist")
                     || lower.contains("unknown model")
                     || lower.contains("invalid model")
-                    || lower.contains("not supported");
+                    || lower.contains("model is not supported")
+                    || lower.contains("model not supported")
+                    || lower.contains("unsupported model");
         }
         return false;
     }

@@ -43,6 +43,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -648,6 +649,150 @@ class AiListingApiIntegrationTest extends BaseIntegrationTest {
                 .header("Retry-After");
 
         assertThat(Long.parseLong(retryAfterHeader)).isGreaterThanOrEqualTo(1L);
+    }
+
+    @Test
+    void returns404WhenStoredFileMissingOnDiskAndSkipsCorruptUnreadablePhotosFromVision() throws Exception {
+        BufferedImage sharp = createSharpTestImage(800, 600);
+        String goodUrl = uploadImage(sellerToken, "good.jpg", AiListingUnitTest.toJpeg(sharp));
+        String missingDiskUrl = uploadImage(sellerToken, "gone.jpg", AiListingUnitTest.toJpeg(sharp));
+        String corruptUrl = uploadImage(sellerToken, "corrupt.jpg", AiListingUnitTest.toJpeg(sharp));
+
+        // 1. Delete underlying file from disk -> 404 MEDIA_NOT_FOUND without calling Vision
+        UUID missingId = UUID.fromString(missingDiskUrl.substring(missingDiskUrl.lastIndexOf('/') + 1));
+        String missingKey = db.queryForObject("SELECT storage_key FROM media_files WHERE id = ?", String.class, missingId);
+        mediaStorage.deleteQuietly(missingKey);
+
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", List.of(missingDiskUrl)))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(404)
+                .body("code", equalTo("MEDIA_NOT_FOUND"));
+
+        verify(visionClient, never()).analyze(any());
+
+        // 2. Replace stored bytes with corrupt non-WebP payload to test UNREADABLE handling
+        UUID corruptId = UUID.fromString(corruptUrl.substring(corruptUrl.lastIndexOf('/') + 1));
+        String corruptKey = db.queryForObject("SELECT storage_key FROM media_files WHERE id = ?", String.class, corruptId);
+        mediaStorage.store(corruptKey, new byte[]{(byte) 0xFF, (byte) 0xD8, 0x00, 0x11, 0x22, 0x33});
+
+        // 2a. All-unreadable request fails fast with 400 INVALID_INPUT and NEVER hits Vision API
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", List.of(corruptUrl)))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(400)
+                .body("code", equalTo("INVALID_INPUT"));
+
+        verify(visionClient, never()).analyze(any());
+
+        // 2b. Mixed request (1 valid + 1 corrupt): only valid photo sent to Vision, corrupt photo gets "bị lỗi" retake prompt
+        String validJson = """
+                {
+                  "detectedItemSummary": "Bàn học gấp gọn",
+                  "overallConfidence": "HIGH",
+                  "isTextbook": false,
+                  "suggested": {
+                    "itemName": "Bàn học gấp gọn",
+                    "title": "Bàn học gấp gọn sinh viên KTX",
+                    "categoryId": "NOI_THAT_TRO",
+                    "condition": "Mới 90%, mặt bàn sạch.",
+                    "description": "Bàn học gấp gọn dễ cất."
+                  },
+                  "defects": [],
+                  "missingAngles": []
+                }
+                """;
+        doReturn(new VisionGatewayClient.VisionResult("oc/muse-ember-1.1-free", validJson, 700, 180, 1000))
+                .when(visionClient).analyze(any());
+
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of("mediaUrls", List.of(goodUrl, corruptUrl)))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(200)
+                .body("photoQuality", hasSize(2))
+                .body("photoQuality[0].status", equalTo("GOOD"))
+                .body("photoQuality[1].status", equalTo("POOR"))
+                .body("photoQuality[1].issues", hasItem("UNREADABLE"))
+                .body("missingAngles[0].code", equalTo("RETAKE_QUALITY_2"))
+                .body("missingAngles[0].label", equalTo("Chụp lại Ảnh #2 bị lỗi"))
+                .body("missingAngles[0].retakePhotoIndex", equalTo(1));
+
+        ArgumentCaptor<VisionGatewayClient.VisionRequest> captor =
+                ArgumentCaptor.forClass(VisionGatewayClient.VisionRequest.class);
+        verify(visionClient, times(1)).analyze(captor.capture());
+        assertThat(captor.getValue().images()).hasSize(1);
+        assertThat(captor.getValue().images().getFirst().index()).isEqualTo(0);
+    }
+
+    @Test
+    void clampsSellerHintTo200CharsEnrichesVisionOcrIsbnAndReconcilesTextbookCategory() throws Exception {
+        BufferedImage sharp = createSharpTestImage(800, 600);
+        String mediaUrl = uploadImage(sellerToken, "cover_no_barcode.jpg", AiListingUnitTest.toJpeg(sharp));
+
+        // 250-char sellerHint -> must be clamped to 200 chars before entering prompt
+        String keptPrefix = "Ghi chú người bán ".repeat(11); // 198 chars
+        String overflowTail = "TAIL_SHOULD_BE_CLAMPED_OUT_BEYOND_200_CHARS";
+        String longHint = keptPrefix + overflowTail;
+        assertThat(longHint.length()).isGreaterThan(220);
+
+        // VLM hallucinates non-textbook categoryId=THIET_BI_DIEN, while reporting valid ISBN via Vision OCR
+        String ocrJson = """
+                {
+                  "detectedItemSummary": "Sách Software Engineering",
+                  "overallConfidence": "HIGH",
+                  "isTextbook": true,
+                  "suggested": {
+                    "itemName": "Giáo trình Software Engineering",
+                    "title": "Giáo trình Software Engineering 10th Ed",
+                    "categoryId": "THIET_BI_DIEN",
+                    "condition": "Mới 90%, bìa còn phẳng.",
+                    "description": "Sách tiếng Anh chuyên ngành CNPM.",
+                    "isbnDetected": "ISBN-13: 978-0-13-394303-0",
+                    "courseCode": null,
+                    "courseName": null,
+                    "author": null
+                  },
+                  "defects": [],
+                  "missingAngles": []
+                }
+                """;
+        doReturn(new VisionGatewayClient.VisionResult("oc/muse-ember-1.1-free", ocrJson, 850, 210, 1100))
+                .when(visionClient).analyze(any());
+
+        given()
+                .auth().oauth2(sellerToken)
+                .contentType(ContentType.JSON)
+                .body(Map.of(
+                        "mediaUrls", List.of(mediaUrl),
+                        "sellerHint", longHint
+                ))
+                .post("/api/v1/listings/ai-draft")
+                .then()
+                .statusCode(200)
+                .body("isTextbook", equalTo(true))
+                .body("suggested.categoryId", equalTo("GT_CNTT")) // reconciled from non-textbook to verified textbook category
+                .body("suggested.courseCode", equalTo("SE100"))
+                .body("suggested.author", equalTo("Ian Sommerville"))
+                .body("barcodes", hasSize(1))
+                .body("barcodes[0].source", equalTo("VISION_OCR"))
+                .body("barcodes[0].isbn13", equalTo("9780133943030"))
+                .body("barcodes[0].matchedCourseCode", equalTo("SE100"));
+
+        ArgumentCaptor<VisionGatewayClient.VisionRequest> captor =
+                ArgumentCaptor.forClass(VisionGatewayClient.VisionRequest.class);
+        verify(visionClient, times(1)).analyze(captor.capture());
+        String sentPrompt = captor.getValue().userPrompt();
+        assertThat(sentPrompt).contains(keptPrefix.strip());
+        assertThat(sentPrompt).doesNotContain(overflowTail);
     }
 
     private String uploadImage(String token, String filename, byte[] bytes) {
