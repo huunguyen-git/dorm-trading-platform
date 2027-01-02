@@ -129,6 +129,8 @@ export default function AiPhotoAssistantCard({
   onReplaceImageAtRef.current = onReplaceImageAt;
   const onApplyDraftRef = useRef(onApplyDraft);
   onApplyDraftRef.current = onApplyDraft;
+  const onBusyChangeRef = useRef(onBusyChange);
+  onBusyChangeRef.current = onBusyChange;
 
   const analyzableUrls = useMemo(() => extractAnalyzableMediaUrls(images), [images]);
   const currentImagesKey = analyzableUrls.join('|');
@@ -144,6 +146,7 @@ export default function AiPhotoAssistantCard({
       isMountedRef.current = false;
       activeAbortRef.current?.abort();
       activeAbortRef.current = null;
+      onBusyChangeRef.current?.(false);
     };
   }, []);
 

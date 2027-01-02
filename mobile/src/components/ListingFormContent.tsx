@@ -1004,6 +1004,7 @@ export default function ListingFormContent({
           'Không thể tạo nhanh đồ vật vào kho. Bạn có thể tạo thủ công tại Kho đồ.',
         );
         setFormBannerError(parsed.message);
+        scrollViewRef.current?.scrollTo({ y: 0, animated: true });
       }
     } finally {
       setQuickCreatingInventory(false);

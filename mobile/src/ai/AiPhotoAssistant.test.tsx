@@ -8,13 +8,20 @@ import * as inventoryApi from '../inventory/api';
 import * as imagePicker from '../media/imagePicker';
 import * as sellerApi from '../listings/sellerApi';
 import { useSellerListings } from '../listings/sellerStore';
-import type { CategoryTreeNode, ListingCategory, ListingQuota, LocationZone } from '../listings/types';
+import type {
+  CategoryTreeNode,
+  ListingCategory,
+  ListingDetail,
+  ListingQuota,
+  LocationZone,
+} from '../listings/types';
 import * as aiApi from './api';
 import { extractAnalyzableMediaUrls, isAnalyzableMediaUrl } from './api';
 import { normalizeAiListingDraft, type AiListingDraftResponse } from './types';
 import AiPhotoAssistantCard from '../components/AiPhotoAssistantCard';
 import ListingImageManager from '../components/ListingImageManager';
 import CreateListingScreen from '../screens/CreateListingScreen';
+import EditListingScreen from '../screens/EditListingScreen';
 import InventoryFormScreen from '../screens/InventoryFormScreen';
 
 jest.setTimeout(15000);
@@ -59,6 +66,7 @@ jest.mock('../listings/sellerApi', () => {
     ...actual,
     fetchListingQuota: jest.fn(),
     fetchReferenceData: jest.fn(),
+    fetchSellerListingDetail: jest.fn(),
     createListing: jest.fn(),
   };
 });
@@ -837,6 +845,280 @@ describe('AI Photo-to-Listing Auto-Fill (AI-01)', () => {
       });
       expect(fetchMediaSpy).toHaveBeenCalledTimes(2);
       expect(screen.getByLabelText('Ảnh tin đăng 1')).toBeTruthy();
+    } finally {
+      fetchMediaSpy.mockRestore();
+    }
+  });
+
+  test('deleting photo targeted by retakePhotoIndex falls back to adding a new photo instead of replacing wrong slot', async () => {
+    const blurryDraft: AiListingDraftResponse = {
+      ...TEXTBOOK_DRAFT,
+      photoQuality: [
+        {
+          photoIndex: 0,
+          mediaUrl: MEDIA_1,
+          status: 'POOR',
+          sharpnessScore: 15,
+          brightnessScore: 130,
+          width: 800,
+          height: 600,
+          issues: ['BLURRY'],
+          guidance: 'Ảnh #1 bị mờ',
+        },
+        {
+          photoIndex: 1,
+          mediaUrl: MEDIA_2,
+          status: 'GOOD',
+          sharpnessScore: 220,
+          brightnessScore: 130,
+          width: 800,
+          height: 600,
+          issues: [],
+          guidance: null,
+        },
+      ],
+      missingAngles: [
+        {
+          code: 'RETAKE_QUALITY_1',
+          label: 'Chụp lại Ảnh #1 rõ nét hơn',
+          reason: 'Ảnh bị mờ.',
+          priority: 'REQUIRED',
+          retakePhotoIndex: 0,
+        },
+      ],
+    };
+
+    jest
+      .mocked(aiApi.generateAiListingDraft)
+      .mockResolvedValueOnce(blurryDraft)
+      .mockResolvedValueOnce({ ...blurryDraft, missingAngles: [] });
+
+    jest.mocked(imagePicker.takePhotoWithCamera).mockResolvedValueOnce({
+      uri: 'file:///new_angle.jpg',
+      mimeType: 'image/jpeg',
+      fileName: 'new_angle.jpg',
+    });
+    jest.mocked(imagePicker.uploadListingImages).mockResolvedValueOnce([
+      { id: '3333', url: MEDIA_3, contentType: 'image/jpeg', sizeBytes: 15000 },
+    ]);
+
+    const onAddUploadedImages = jest.fn();
+    const onReplaceImageAt = jest.fn();
+    const onApplyDraft = jest.fn(() => ({ appliedFields: [], skippedFields: [] }));
+
+    const { rerender } = render(
+      <AiPhotoAssistantCard
+        contextMode="LISTING"
+        images={[MEDIA_1, MEDIA_2]}
+        onAddUploadedImages={onAddUploadedImages}
+        onReplaceImageAt={onReplaceImageAt}
+        onApplyDraft={onApplyDraft}
+      />,
+    );
+
+    fireEvent.press(screen.getByTestId('ai-analyze-existing-btn'));
+    await waitFor(() => {
+      expect(screen.getByText('Chụp lại #1')).toBeTruthy();
+    });
+
+    // User deletes MEDIA_1 (the blurry photo) -> only MEDIA_2 remains
+    rerender(
+      <AiPhotoAssistantCard
+        contextMode="LISTING"
+        images={[MEDIA_2]}
+        onAddUploadedImages={onAddUploadedImages}
+        onReplaceImageAt={onReplaceImageAt}
+        onApplyDraft={onApplyDraft}
+      />,
+    );
+
+    expect(screen.queryByText('Chụp lại #1')).toBeNull();
+    expect(screen.getByText('Chụp')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('ai-angle-camera-RETAKE_QUALITY_1'));
+    await waitFor(() => {
+      expect(onAddUploadedImages).toHaveBeenCalledWith([MEDIA_3]);
+    });
+    expect(onReplaceImageAt).not.toHaveBeenCalled();
+  });
+
+  test('unmounting AiPhotoAssistantCard while busy notifies onBusyChange(false)', async () => {
+    jest.mocked(aiApi.generateAiListingDraft).mockImplementationOnce(
+      () => new Promise<AiListingDraftResponse>(() => {}),
+    );
+    const onBusyChange = jest.fn();
+
+    const { unmount } = render(
+      <AiPhotoAssistantCard
+        contextMode="LISTING"
+        images={[MEDIA_1]}
+        onAddUploadedImages={jest.fn()}
+        onApplyDraft={jest.fn(() => ({ appliedFields: [], skippedFields: [] }))}
+        onBusyChange={onBusyChange}
+      />,
+    );
+
+    fireEvent.press(screen.getByTestId('ai-analyze-existing-btn'));
+    await waitFor(() => {
+      expect(onBusyChange).toHaveBeenCalledWith(true);
+    });
+
+    unmount();
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  test('EditListingScreen enables AiPhotoAssistantCard for NHAP drafts and hides it for read-only KET_THUC listings', async () => {
+    const baseDetail: ListingDetail = {
+      id: 'listing-edit-1',
+      title: 'Bản nháp sách',
+      description: '',
+      condition: null,
+      priceVnd: 0,
+      listingType: 'CHO_TANG',
+      isCombo: false,
+      isFree: true,
+      status: 'NHAP',
+      categoryId: null,
+      categoryName: null,
+      courseCode: null,
+      courseName: null,
+      author: null,
+      locationCode: 'UIT',
+      locationName: 'Trường ĐH CNTT (UIT)',
+      locationText: null,
+      latitude: 10.87,
+      longitude: 106.8031,
+      distanceKm: null,
+      thumbnailUrl: MEDIA_1,
+      images: [MEDIA_1],
+      itemCount: 0,
+      seller: {
+        id: 'user-1',
+        displayName: 'Nguyễn Văn A',
+        reputationScore: 100,
+        averageRating: null,
+        reviewCount: 0,
+      },
+      hasUnavailableItems: false,
+      publishedAt: null,
+      expiresAt: null,
+      renewalReminderDue: false,
+      renewalCount: 0,
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-20T00:00:00Z',
+      version: 1,
+      category: null,
+      items: [],
+      viewer: {
+        isOwner: true,
+        canEdit: true,
+        canWithdraw: false,
+        canDelete: true,
+        canPublish: true,
+        canRenew: false,
+        canMakeOffer: false,
+        canReserve: false,
+        canMessage: false,
+      },
+      pendingRequestCount: 0,
+      closedAt: null,
+      hiddenReason: null,
+    };
+
+    mockRouteParams.id = 'listing-edit-1';
+    jest.mocked(sellerApi.fetchSellerListingDetail).mockResolvedValueOnce(baseDetail);
+    jest.mocked(aiApi.generateAiListingDraft).mockResolvedValueOnce(TEXTBOOK_DRAFT);
+
+    const draftView = render(<EditListingScreen />);
+    await waitFor(() => {
+      expect(draftView.getByTestId('ai-photo-assistant-card')).toBeTruthy();
+    });
+
+    fireEvent.press(draftView.getByTestId('ai-analyze-existing-btn'));
+    await waitFor(() => {
+      expect(draftView.getByTestId('listing-condition-input').props.value).toBe(
+        TEXTBOOK_DRAFT.suggested.condition,
+      );
+    });
+    // Existing manual draft title is preserved
+    expect(draftView.getByTestId('listing-title-input').props.value).toBe('Bản nháp sách');
+    draftView.unmount();
+
+    // Read-only completed listing hides AiPhotoAssistantCard
+    jest.mocked(sellerApi.fetchSellerListingDetail).mockResolvedValueOnce({
+      ...baseDetail,
+      status: 'KET_THUC',
+      viewer: { ...baseDetail.viewer, canEdit: false },
+    });
+
+    const readOnlyView = render(<EditListingScreen />);
+    await waitFor(() => {
+      expect(readOnlyView.getByTestId('listing-readonly-banner')).toBeTruthy();
+    });
+    expect(readOnlyView.queryByTestId('ai-photo-assistant-card')).toBeNull();
+    readOnlyView.unmount();
+  });
+
+  test('quick create inventory error surfaces banner cleanly and InventoryThumb retries broken internal media', async () => {
+    // Part A: createInventoryItem failure shows normalized form error banner
+    jest.mocked(imagePicker.takePhotoWithCamera).mockResolvedValueOnce({
+      uri: 'file:///book.jpg',
+      mimeType: 'image/jpeg',
+      fileName: 'book.jpg',
+    });
+    jest.mocked(imagePicker.uploadListingImages).mockResolvedValueOnce([
+      { id: '1111', url: MEDIA_1, contentType: 'image/jpeg', sizeBytes: 12000 },
+    ]);
+    jest.mocked(aiApi.generateAiListingDraft).mockResolvedValueOnce(TEXTBOOK_DRAFT);
+    jest
+      .mocked(inventoryApi.createInventoryItem)
+      .mockRejectedValueOnce(new ApiError(500, 'Kho đồ đang quá tải, vui lòng thử lại sau.', 'SERVER_ERROR'));
+
+    const createView = render(<CreateListingScreen />);
+    fireEvent.press(createView.getByTestId('ai-capture-camera-btn'));
+    await waitFor(() => {
+      expect(createView.getByTestId('ai-quick-create-inventory-btn')).toBeTruthy();
+    });
+
+    fireEvent.press(createView.getByTestId('ai-quick-create-inventory-btn'));
+    await waitFor(() => {
+      expect(createView.getByText('Kho đồ đang quá tải, vui lòng thử lại sau.')).toBeTruthy();
+    });
+    createView.unmount();
+
+    // Part B: InventoryFormScreen InventoryThumb uses MediaImage and recovers via Thử lại on internal media error
+    const fetchMediaSpy = jest
+      .spyOn(apiClient, 'fetchAuthorizedMediaDataUri')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('data:image/jpeg;base64,BBBB');
+
+    try {
+      mockRouteParams.mode = 'edit';
+      mockRouteParams.id = 'inv-media-1';
+      mockRouteParams.item = {
+        id: 'inv-media-1',
+        ten: 'Quạt bàn Senko',
+        tinhTrang: 'Mới 90%',
+        hinhAnh: [MEDIA_1],
+        trangThai: 'KHA_DUNG',
+        version: 1,
+        linkedListingCount: 0,
+        canEdit: true,
+        canDelete: true,
+      };
+
+      const invView = render(<InventoryFormScreen />);
+      await waitFor(() => {
+        expect(invView.getByTestId('image-thumb-error-0')).toBeTruthy();
+      });
+
+      fireEvent.press(invView.getByTestId('image-thumb-error-0'));
+      await waitFor(() => {
+        expect(invView.queryByTestId('image-thumb-error-0')).toBeNull();
+      });
+      expect(fetchMediaSpy).toHaveBeenCalledTimes(2);
+      expect(invView.getByTestId('image-thumb-0')).toBeTruthy();
+      invView.unmount();
     } finally {
       fetchMediaSpy.mockRestore();
     }
