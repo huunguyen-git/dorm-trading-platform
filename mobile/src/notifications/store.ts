@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { api } from '../api/client';
@@ -297,7 +298,7 @@ export const useNotificationsHub = create<NotificationsHubState>((set, get) => (
               inAppBanner: {
                 id: freshBannerNotif.id,
                 title: freshBannerNotif.title || 'UniPass',
-                body: freshBannerNotif.message || 'Bạn có thông báo mới.',
+                body: freshBannerNotif.message || translate('Bạn có thông báo mới.'),
                 target: resolveNotificationTarget({
                   type: freshBannerNotif.type,
                   orderId: freshBannerNotif.orderId,
@@ -311,8 +312,8 @@ export const useNotificationsHub = create<NotificationsHubState>((set, get) => (
             set({
               inAppBanner: {
                 id: latestMsg.id,
-                title: 'Tin nhắn mới',
-                body: 'Bạn có tin nhắn mới trong hộp thư.',
+                title: translate('Tin nhắn mới'),
+                body: translate('Bạn có tin nhắn mới trong hộp thư.'),
                 target: {
                   screen: 'Chat',
                   params: { conversationId: latestMsg.conversationId },

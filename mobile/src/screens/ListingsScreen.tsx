@@ -1,3 +1,4 @@
+import { systemText, translate, useTranslation } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { UniPassLogo } from '../components/UniPassLogo';
 import {
@@ -74,10 +75,10 @@ interface HeroSlide {
 const HERO_SLIDES: HeroSlide[] = [
   {
     key: 'textbooks',
-    eyebrow: 'HỌC TẬP ĐHQG-HCM',
-    title: 'Tìm nhanh giáo trình theo mã môn',
-    subtitle: 'Sách in rõ nét từ anh chị khóa trên tại UIT, Bách Khoa, KHTN & UEL.',
-    ctaLabel: 'Xem giáo trình',
+    get eyebrow() { return translate('HỌC TẬP ĐHQG-HCM'); },
+    get title() { return translate('Tìm nhanh giáo trình theo mã môn'); },
+    get subtitle() { return translate('Sách in rõ nét từ anh chị khóa trên tại UIT, Bách Khoa, KHTN & UEL.'); },
+    get ctaLabel() { return translate('Xem giáo trình'); },
     icon: 'book-open',
     bgColor: semantic.color.heroEspresso,
     ringColor: semantic.color.heroEspressoAccent,
@@ -85,10 +86,10 @@ const HERO_SLIDES: HeroSlide[] = [
   },
   {
     key: 'free',
-    eyebrow: 'CỘNG ĐỒNG KÝ TÚC XÁ',
-    title: 'Góc sẻ chia 0 đồng cho sinh viên',
-    subtitle: 'Nhận sách vở, đèn học và đồ dùng phòng trọ miễn phí ngay trong làng Đại học.',
-    ctaLabel: 'Khám phá 0đ',
+    get eyebrow() { return translate('CỘNG ĐỒNG KÝ TÚC XÁ'); },
+    get title() { return translate('Góc sẻ chia 0 đồng cho sinh viên'); },
+    get subtitle() { return translate('Nhận sách vở, đèn học và đồ dùng phòng trọ miễn phí ngay trong làng Đại học.'); },
+    get ctaLabel() { return translate('Khám phá 0đ'); },
     icon: 'gift',
     bgColor: semantic.color.heroEmerald,
     ringColor: 'rgba(255, 255, 255, 0.14)',
@@ -96,10 +97,10 @@ const HERO_SLIDES: HeroSlide[] = [
   },
   {
     key: 'combo',
-    eyebrow: 'TIẾT KIỆM PHÒNG TRỌ',
-    title: 'Combo nguyên bộ, giao ngay tại sảnh',
-    subtitle: 'Mua trọn bộ đồ học tập và thiết bị phòng trọ đồng bộ với mức giá sinh viên.',
-    ctaLabel: 'Xem bộ Combo',
+    get eyebrow() { return translate('TIẾT KIỆM PHÒNG TRỌ'); },
+    get title() { return translate('Combo nguyên bộ, giao ngay tại sảnh'); },
+    get subtitle() { return translate('Mua trọn bộ đồ học tập và thiết bị phòng trọ đồng bộ với mức giá sinh viên.'); },
+    get ctaLabel() { return translate('Xem bộ Combo'); },
     icon: 'layers',
     bgColor: semantic.color.heroTerracotta,
     ringColor: 'rgba(255, 255, 255, 0.16)',
@@ -108,45 +109,46 @@ const HERO_SLIDES: HeroSlide[] = [
 ];
 
 const ZONE_GROUP_TITLES: Record<LocationZoneGroup, string> = {
-  KTX: 'Ký túc xá ĐHQG-HCM',
-  TRUONG: 'Trường thành viên',
-  LAN_CAN: 'Khu vực lân cận',
+  get KTX() { return translate('Ký túc xá ĐHQG-HCM'); },
+  get TRUONG() { return translate('Trường thành viên'); },
+  get LAN_CAN() { return translate('Khu vực lân cận'); },
 };
 
 const ZONE_GROUP_ORDER: LocationZoneGroup[] = ['KTX', 'TRUONG', 'LAN_CAN'];
 
 const SHORT_ZONE_LABELS: Record<string, string> = {
-  KTX_KHU_A: 'KTX Khu A',
-  KTX_KHU_B: 'KTX Khu B',
-  UIT: 'ĐH CNTT (UIT)',
-  BACH_KHOA_CS2: 'Bách Khoa CS2',
-  KHTN: 'ĐH KHTN',
-  KHXH_NV: 'ĐH KHXH & NV',
-  UEL: 'ĐH KT-Luật',
-  IU: 'ĐH Quốc tế',
-  NVH_SV: 'NVH Sinh viên',
-  CHO_DEM_LANG_DH: 'Chợ đêm Làng ĐH',
-  HO_DA_LANG_DH: 'Hồ Đá',
-  BCONS_SUOI_TIEN: 'Bcons Suối Tiên',
-  BCONS_MIEN_DONG: 'Bcons Miền Đông',
+  get KTX_KHU_A() { return translate('KTX Khu A'); },
+  get KTX_KHU_B() { return translate('KTX Khu B'); },
+  get UIT() { return translate('ĐH CNTT (UIT)'); },
+  get BACH_KHOA_CS2() { return translate('Bách Khoa CS2'); },
+  get KHTN() { return translate('ĐH KHTN'); },
+  get KHXH_NV() { return translate('ĐH KHXH & NV'); },
+  get UEL() { return translate('ĐH KT-Luật'); },
+  get IU() { return translate('ĐH Quốc tế'); },
+  get NVH_SV() { return translate('NVH Sinh viên'); },
+  get CHO_DEM_LANG_DH() { return translate('Chợ đêm Làng ĐH'); },
+  get HO_DA_LANG_DH() { return translate('Hồ Đá'); },
+  get BCONS_SUOI_TIEN() { return translate('Bcons Suối Tiên'); },
+  get BCONS_MIEN_DONG() { return translate('Bcons Miền Đông'); },
   BCONS_PLAZA: 'Bcons Plaza',
   BCONS_CITY: 'Bcons City',
   BCONS_GREEN_VIEW: 'Bcons Green View',
   NEW_GALAXY: 'New Galaxy',
   HONAS_RESIDENCE: 'Honas Residence',
-  GA_METRO_DHQG: 'Ga Metro ĐHQG',
-  BX_MIEN_DONG_MOI: 'BX Miền Đông mới',
-  GO_DI_AN: 'GO! Dĩ An',
-  KHU_TRO_DONG_HOA: 'Trọ Đông Hòa',
-  KHU_TRO_LINH_TRUNG: 'Trọ Linh Trung',
+  get GA_METRO_DHQG() { return translate('Ga Metro ĐHQG'); },
+  get BX_MIEN_DONG_MOI() { return translate('BX Miền Đông mới'); },
+  get GO_DI_AN() { return translate('GO! Dĩ An'); },
+  get KHU_TRO_DONG_HOA() { return translate('Trọ Đông Hòa'); },
+  get KHU_TRO_LINH_TRUNG() { return translate('Trọ Linh Trung'); },
 };
 
 function shortZoneLabel(zone: LocationZone | null): string {
-  if (!zone) return 'Toàn ĐHQG-HCM';
-  return SHORT_ZONE_LABELS[zone.code] ?? zone.name;
+  if (!zone) return translate('Toàn ĐHQG-HCM');
+  return SHORT_ZONE_LABELS[zone.code] ?? systemText(zone.name);
 }
 
 export default function ListingsScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const { width: windowWidth } = useWindowDimensions();
   const heroCardWidth = Math.max((windowWidth || 375) - semantic.spacing.pageX * 2, 280);
@@ -278,7 +280,7 @@ export default function ListingsScreen() {
     [locations, filters.locationCode],
   );
   const usingGpsLocation = !activeZone && filters.lat != null && filters.lng != null;
-  const headerZoneLabel = usingGpsLocation ? 'Gần bạn' : shortZoneLabel(activeZone);
+  const headerZoneLabel = usingGpsLocation ? t('Gần bạn') : shortZoneLabel(activeZone);
 
   const groupedLocations = useMemo(() => {
     const map = new Map<LocationZoneGroup, LocationZone[]>();
@@ -293,7 +295,7 @@ export default function ListingsScreen() {
       title: ZONE_GROUP_TITLES[group],
       zones: map.get(group) ?? [],
     })).filter((entry) => entry.zones.length > 0);
-  }, [locations]);
+  }, [t, locations]);
 
   // Curated horizontal spotlight picks — shown ONLY on populated unfiltered home (>= 4 items)
   // so small test lists (1–2 items) never duplicate text nodes.
@@ -474,12 +476,12 @@ export default function ListingsScreen() {
       setZoneSheetOpen(false);
     } catch (cause) {
       setLocationNotice(
-        cause instanceof Error ? cause.message : 'Không thể lấy vị trí hiện tại.',
+        cause instanceof Error ? cause.message : t('Không thể lấy vị trí hiện tại.'),
       );
     } finally {
       setLocatingZone(false);
     }
-  }, [filters, handleApplyFilters, locations, searchText]);
+  }, [t, filters, handleApplyFilters, locations, searchText]);
 
   const loosenSuggestions = useMemo<FilterLoosenSuggestion[]>(() => {
     if (!filtersActive) return [];
@@ -489,7 +491,7 @@ export default function ListingsScreen() {
       list.push({
         key: 'q',
         activeLabel: `"${filters.q.trim()}"`,
-        actionLabel: 'Bỏ từ khóa tìm kiếm',
+        actionLabel: t('Bỏ từ khóa tìm kiếm'),
         onPress: () => handleApplyFilters({ ...filters, q: undefined, page: 0 }),
         testID: 'loosen-filter-q',
       });
@@ -498,8 +500,8 @@ export default function ListingsScreen() {
     if (filters.courseCode?.trim()) {
       list.push({
         key: 'courseCode',
-        activeLabel: `Môn ${filters.courseCode.trim()}`,
-        actionLabel: 'Bỏ lọc mã môn học',
+        activeLabel: t('Môn {0}', filters.courseCode.trim()),
+        actionLabel: t('Bỏ lọc mã môn học'),
         onPress: () => handleApplyFilters({ ...filters, courseCode: undefined, page: 0 }),
         testID: 'loosen-filter-courseCode',
       });
@@ -508,16 +510,16 @@ export default function ListingsScreen() {
     if (filters.freeOnly === true) {
       list.push({
         key: 'freeOnly',
-        activeLabel: 'Chỉ tin miễn phí',
-        actionLabel: 'Xem cả tin có giá bán',
+        activeLabel: t('Chỉ tin miễn phí'),
+        actionLabel: t('Xem cả tin có giá bán'),
         onPress: () => handleApplyFilters({ ...filters, freeOnly: undefined, page: 0 }),
         testID: 'loosen-filter-freeOnly',
       });
     } else if (typeof filters.maxPrice === 'number' && Number.isFinite(filters.maxPrice)) {
       list.push({
         key: 'maxPrice',
-        activeLabel: `Tối đa ${formatVnd(filters.maxPrice)}`,
-        actionLabel: 'Bỏ giới hạn mức giá',
+        activeLabel: t('Tối đa {0}', formatVnd(filters.maxPrice)),
+        actionLabel: t('Bỏ giới hạn mức giá'),
         onPress: () => handleApplyFilters({ ...filters, maxPrice: undefined, page: 0 }),
         testID: 'loosen-filter-maxPrice',
       });
@@ -531,7 +533,7 @@ export default function ListingsScreen() {
       list.push({
         key: 'radiusKm',
         activeLabel: `Trong ${filters.radiusKm} km`,
-        actionLabel: 'Mở rộng khoảng cách',
+        actionLabel: t('Mở rộng khoảng cách'),
         onPress: () => handleApplyFilters({ ...filters, radiusKm: undefined, page: 0 }),
         testID: 'loosen-filter-radiusKm',
       });
@@ -539,14 +541,14 @@ export default function ListingsScreen() {
 
     if (filters.locationCode?.trim() || filters.location?.trim()) {
       const zoneName =
-        locations.find((z) => z.code === filters.locationCode)?.name ??
+        systemText(locations.find((z) => z.code === filters.locationCode)?.name) ??
         filters.location?.trim() ??
         filters.locationCode ??
-        'Khu vực';
+        t('Khu vực');
       list.push({
         key: 'location',
         activeLabel: zoneName,
-        actionLabel: 'Mở rộng ra toàn ĐHQG-HCM',
+        actionLabel: t('Mở rộng ra toàn ĐHQG-HCM'),
         onPress: () =>
           handleApplyFilters({
             ...filters,
@@ -564,11 +566,11 @@ export default function ListingsScreen() {
 
     if (filters.categoryId?.trim()) {
       const catName =
-        categories.find((c) => c.id === filters.categoryId)?.name ?? filters.categoryId;
+        systemText(categories.find((c) => c.id === filters.categoryId)?.name) ?? filters.categoryId;
       list.push({
         key: 'categoryId',
         activeLabel: catName,
-        actionLabel: 'Xem tất cả danh mục',
+        actionLabel: t('Xem tất cả danh mục'),
         onPress: () => handleApplyFilters({ ...filters, categoryId: undefined, page: 0 }),
         testID: 'loosen-filter-categoryId',
       });
@@ -577,18 +579,18 @@ export default function ListingsScreen() {
     const activeType = normalizeSearchTypeParam(filters.type);
     if (activeType) {
       const typeLabel =
-        activeType === 'COMBO' ? 'Combo' : activeType === 'SINGLE' ? 'Tin đơn' : 'Cho tặng';
+        activeType === 'COMBO' ? t('Combo') : activeType === 'SINGLE' ? t('Tin đơn') : t('Cho tặng');
       list.push({
         key: 'type',
         activeLabel: typeLabel,
-        actionLabel: 'Xem tất cả loại tin',
+        actionLabel: t('Xem tất cả loại tin'),
         onPress: () => handleApplyFilters({ ...filters, type: undefined, page: 0 }),
         testID: 'loosen-filter-type',
       });
     }
 
     return list.slice(0, 4);
-  }, [categories, filters, filtersActive, handleApplyFilters, locations]);
+  }, [t, categories, filters, filtersActive, handleApplyFilters, locations]);
 
   const showPendingNotice = Boolean(token && !isMember && user?.accountStatus !== 'BI_KHOA');
   const showDiscoveryShowcase = !filtersActive && !effectiveError && displayItems.length >= 4;
@@ -617,7 +619,7 @@ export default function ListingsScreen() {
           {showPendingNotice ? (
             <InlineBanner
               tone="neutral"
-              message="Tài khoản đang chờ hoàn tất xác minh hoặc duyệt hồ sơ. Bạn vẫn có thể xem các mặt hàng công khai."
+              message={t('Tài khoản đang chờ hoàn tất xác minh hoặc duyệt hồ sơ. Bạn vẫn có thể xem các mặt hàng công khai.')}
             />
           ) : null}
         </View>
@@ -628,7 +630,7 @@ export default function ListingsScreen() {
           <InlineBanner
             tone="danger"
             message={effectiveError}
-            actionLabel="Thử lại"
+            actionLabel={t('Thử lại')}
             onActionPress={handleRetry}
             actionTestID="listings-retry-button"
           />
@@ -653,10 +655,10 @@ export default function ListingsScreen() {
               const countCaption =
                 meta.count > 0
                   ? slide.action === 'textbooks'
-                    ? `${meta.count} giáo trình`
+                    ? t('{0} giáo trình', meta.count)
                     : slide.action === 'free'
-                      ? `${meta.count} món 0đ`
-                      : `${meta.count} bộ combo`
+                      ? t('{0} món 0đ', meta.count)
+                      : t('{0} bộ combo', meta.count)
                   : null;
               return (
                 <Pressable
@@ -736,9 +738,9 @@ export default function ListingsScreen() {
           <View style={styles.spotlightHeader}>
             <View style={styles.spotlightTitleGroup}>
               <Icon name="zap" size={16} color={semantic.color.accent} />
-              <Text style={styles.spotlightTitle}>Nổi bật quanh KTX</Text>
+              <Text style={styles.spotlightTitle}>{t('Nổi bật quanh KTX')}</Text>
             </View>
-            <Text style={styles.spotlightCaption}>Tin cậy cao · Mới đăng</Text>
+            <Text style={styles.spotlightCaption}>{t('Tin cậy cao · Mới đăng')}</Text>
           </View>
 
           <ScrollView
@@ -749,13 +751,13 @@ export default function ListingsScreen() {
             {spotlightItems.map((item) => {
               const thumb = item.thumbnailUrl ?? item.images[0] ?? null;
               const isFree = item.isFree || item.priceVnd === 0;
-              const loc = item.locationName ?? item.locationCode ?? 'ĐHQG-HCM';
+              const loc = systemText(item.locationName) ?? item.locationCode ?? t('ĐHQG-HCM');
               return (
                 <Pressable
                   key={`spot-${item.id}`}
                   testID={`spotlight-card-${item.id}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`Tin nổi bật ${item.title}`}
+                  accessibilityLabel={t('Tin nổi bật {0}', item.title)}
                   onPress={() => handleOpenListing(item)}
                   style={({ pressed }) => [
                     styles.spotlightCard,
@@ -776,11 +778,11 @@ export default function ListingsScreen() {
                     )}
                     {isFree ? (
                       <View style={styles.spotlightFreeTag}>
-                        <Text style={styles.spotlightTagText}>Tặng 0đ</Text>
+                        <Text style={styles.spotlightTagText}>{t('Tặng 0đ')}</Text>
                       </View>
                     ) : item.isCombo ? (
                       <View style={styles.spotlightComboTag}>
-                        <Text style={styles.spotlightTagText}>Combo</Text>
+                        <Text style={styles.spotlightTagText}>{t('Combo')}</Text>
                       </View>
                     ) : null}
                   </View>
@@ -808,7 +810,7 @@ export default function ListingsScreen() {
       {effectiveLoading && displayItems.length === 0 ? (
         <View style={styles.loadingRow}>
           <ActivityIndicator color={semantic.color.accent} />
-          <Text style={styles.loadingText}>Đang tải tin đăng…</Text>
+          <Text style={styles.loadingText}>{t('Đang tải tin đăng…')}</Text>
         </View>
       ) : null}
 
@@ -818,10 +820,10 @@ export default function ListingsScreen() {
           <View style={styles.summaryRow}>
             <View style={styles.summaryTitleGroup}>
               <Text style={styles.feedHeading}>
-                {filtersActive ? 'Kết quả tìm kiếm' : 'Gợi ý hôm nay'}
+                {filtersActive ? t('Kết quả tìm kiếm') : t('Gợi ý hôm nay')}
               </Text>
               <Text style={styles.summaryText} testID="listings-result-count">
-                Tìm thấy {shownTotal} tin đăng
+                {t('Tìm thấy')} {shownTotal} {t('tin đăng')}
               </Text>
             </View>
 
@@ -830,7 +832,7 @@ export default function ListingsScreen() {
                 <Pressable
                   testID="view-mode-grid"
                   accessibilityRole="button"
-                  accessibilityLabel="Xem dạng lưới 2 cột"
+                  accessibilityLabel={t('Xem dạng lưới 2 cột')}
                   accessibilityState={{ selected: viewMode === 'grid' }}
                   onPress={() => setViewMode('grid')}
                   style={[
@@ -849,7 +851,7 @@ export default function ListingsScreen() {
                 <Pressable
                   testID="view-mode-list"
                   accessibilityRole="button"
-                  accessibilityLabel="Xem dạng danh sách"
+                  accessibilityLabel={t('Xem dạng danh sách')}
                   accessibilityState={{ selected: viewMode === 'list' }}
                   onPress={() => setViewMode('list')}
                   style={[
@@ -879,10 +881,10 @@ export default function ListingsScreen() {
         <EmptyState
           testID="filtered-empty-state"
           icon="search"
-          title="Không tìm thấy tin phù hợp. Thử nới lỏng bộ lọc."
-          subtitle="Bỏ bớt một tiêu chí bên dưới hoặc đặt lại tất cả bộ lọc để xem thêm tin mới nhất."
+          title={t('Không tìm thấy tin phù hợp. Thử nới lỏng bộ lọc.')}
+          subtitle={t('Bỏ bớt một tiêu chí bên dưới hoặc đặt lại tất cả bộ lọc để xem thêm tin mới nhất.')}
           suggestions={loosenSuggestions}
-          primaryActionLabel="Xóa bộ lọc"
+          primaryActionLabel={t('Xóa bộ lọc')}
           onPrimaryAction={handleResetFilters}
           primaryActionTestID="empty-reset-filters-button"
         />
@@ -890,9 +892,9 @@ export default function ListingsScreen() {
         <EmptyState
           testID="default-empty-state"
           icon="inbox"
-          title="Chưa có tin đăng."
-          subtitle="Các mặt hàng sinh viên đã được công khai sẽ xuất hiện tại đây."
-          primaryActionLabel={isMember ? 'Đăng tin đầu tiên' : undefined}
+          title={t('Chưa có tin đăng.')}
+          subtitle={t('Các mặt hàng sinh viên đã được công khai sẽ xuất hiện tại đây.')}
+          primaryActionLabel={isMember ? t('Đăng tin đầu tiên') : undefined}
           onPrimaryAction={isMember ? () => navigation.navigate('CreateListing') : undefined}
           primaryActionTestID="empty-create-listing-button"
         />
@@ -907,7 +909,7 @@ export default function ListingsScreen() {
         onPress={() => void loadMore()}
         accessibilityRole="button"
         accessibilityLabel={
-          loadingMore ? 'Đang tải thêm tin đăng' : `Tải thêm (${displayItems.length}/${shownTotal})`
+          loadingMore ? t('Đang tải thêm tin đăng') : t('Tải thêm ({0}/{1})', displayItems.length, shownTotal)
         }
         accessibilityState={{ disabled: loadingMore, busy: loadingMore }}
         style={({ pressed }) => [
@@ -918,7 +920,7 @@ export default function ListingsScreen() {
       >
         {loadingMore ? <ActivityIndicator size="small" color={semantic.color.accent} /> : null}
         <Text style={styles.loadMoreText}>
-          {loadingMore ? 'Đang tải thêm…' : `Tải thêm (${displayItems.length}/${shownTotal})`}
+          {loadingMore ? t('Đang tải thêm…') : t('Tải thêm ({0}/{1})', displayItems.length, shownTotal)}
         </Text>
       </Pressable>
     </View>
@@ -944,7 +946,7 @@ export default function ListingsScreen() {
               testID="header-zone-picker"
               onPress={() => setZoneSheetOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel={`Chọn khu vực ĐHQG-HCM, hiện tại ${headerZoneLabel}`}
+              accessibilityLabel={t('Chọn khu vực ĐHQG-HCM, hiện tại {0}', headerZoneLabel)}
               style={({ pressed }) => [styles.zonePill, pressed && styles.zonePillPressed]}
             >
               <Icon name="map-pin" size={12} color={semantic.color.textInverse} />
@@ -963,7 +965,7 @@ export default function ListingsScreen() {
               }}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Thông báo"
+              accessibilityLabel={t('Thông báo')}
               accessibilityState={{ disabled: inboxDisabled }}
               style={({ pressed }) => [
                 styles.refreshBtn,
@@ -991,7 +993,7 @@ export default function ListingsScreen() {
               }}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Hộp thư cá nhân"
+              accessibilityLabel={t('Hộp thư cá nhân')}
               accessibilityState={{ disabled: inboxDisabled }}
               style={({ pressed }) => [
                 styles.refreshBtn,
@@ -1016,7 +1018,7 @@ export default function ListingsScreen() {
               disabled={effectiveLoading || refreshing}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Làm mới danh sách tin đăng"
+              accessibilityLabel={t('Làm mới danh sách tin đăng')}
               style={({ pressed }) => [
                 styles.refreshBtn,
                 pressed && styles.refreshBtnPressed,
@@ -1033,7 +1035,7 @@ export default function ListingsScreen() {
             <Pressable
               testID="search-submit-button"
               accessibilityRole="button"
-              accessibilityLabel="Tìm kiếm"
+              accessibilityLabel={t('Tìm kiếm')}
               disabled={effectiveLoading}
               hitSlop={6}
               onPress={handleStickySearchSubmit}
@@ -1048,8 +1050,8 @@ export default function ListingsScreen() {
 
             <TextInput
               testID="search-input"
-              accessibilityLabel="Tìm kiếm tin đăng"
-              placeholder="Tìm giáo trình, mã môn SE100, quạt, đèn..."
+              accessibilityLabel={t('Tìm kiếm tin đăng')}
+              placeholder={t('Tìm giáo trình, mã môn SE100, quạt, đèn...')}
               placeholderTextColor={semantic.color.textSecondary}
               value={searchText}
               onChangeText={setSearchText}
@@ -1062,7 +1064,7 @@ export default function ListingsScreen() {
               <Pressable
                 testID="clear-search-input"
                 accessibilityRole="button"
-                accessibilityLabel="Xóa từ khóa tìm kiếm"
+                accessibilityLabel={t('Xóa từ khóa tìm kiếm')}
                 hitSlop={8}
                 onPress={handleClearStickySearch}
                 style={({ pressed }) => [styles.stickyClearBtn, pressed && styles.zonePillPressed]}
@@ -1076,7 +1078,7 @@ export default function ListingsScreen() {
             testID="toggle-advanced-filters"
             accessibilityRole="button"
             accessibilityLabel={
-              activeFilterCount > 0 ? `Lọc (${activeFilterCount} bộ lọc đang áp dụng)` : 'Lọc'
+              activeFilterCount > 0 ? t('Lọc ({0} bộ lọc đang áp dụng)', activeFilterCount) : t('Lọc')
             }
             accessibilityState={{ expanded: filterSheetOpen }}
             onPress={() => setFilterSheetOpen((prev) => !prev)}
@@ -1097,7 +1099,7 @@ export default function ListingsScreen() {
                 isFilterTriggerActive && styles.stickyFilterLabelActive,
               ]}
             >
-              Lọc
+              {t('Lọc')}
             </Text>
             {activeFilterCount > 0 ? (
               <View style={styles.stickyFilterBadge} testID="active-filter-count-badge">
@@ -1146,7 +1148,7 @@ export default function ListingsScreen() {
       <BottomSheet
         visible={zoneSheetOpen}
         onClose={() => setZoneSheetOpen(false)}
-        title="Chọn khu vực Làng Đại học"
+        title={t('Chọn khu vực Làng Đại học')}
         testID="campus-zone-sheet"
         contentStyle={styles.zoneSheetBody}
       >
@@ -1163,9 +1165,9 @@ export default function ListingsScreen() {
           longitude={activeZone?.longitude ?? currentCoords?.longitude}
           currentLocation={currentCoords}
           markerLabel={
-            activeZone?.name ??
+            systemText(activeZone?.name) ??
             currentAddress ??
-            'Khu vực ĐHQG-HCM & Làng Đại học'
+            t('Khu vực ĐHQG-HCM & Làng Đại học')
           }
           locating={locatingZone}
           onPressCurrentLocation={() => void handleUseCurrentLocation()}
@@ -1190,10 +1192,10 @@ export default function ListingsScreen() {
             <Icon name="crosshair" size={17} color={semantic.color.accent} />
             <View style={styles.zoneSheetTextCol}>
               <Text style={[styles.zoneSheetName, usingGpsLocation && styles.zoneSheetNameSelected]}>
-                {locatingZone ? 'Đang định vị GPS…' : 'Dùng vị trí hiện tại (gần bạn nhất)'}
+                {locatingZone ? t('Đang định vị GPS…') : t('Dùng vị trí hiện tại (gần bạn nhất)')}
               </Text>
               <Text style={styles.zoneSheetSub}>
-                {currentAddress ?? 'Tự động sắp xếp tin đăng theo khoảng cách từ vị trí của bạn'}
+                {currentAddress ?? t('Tự động sắp xếp tin đăng theo khoảng cách từ vị trí của bạn')}
               </Text>
             </View>
           </View>
@@ -1213,8 +1215,8 @@ export default function ListingsScreen() {
           <View style={styles.zoneSheetRowLeft}>
             <Icon name="compass" size={17} color={semantic.color.accent} />
             <View style={styles.zoneSheetTextCol}>
-              <Text style={styles.zoneSheetName}>Toàn bộ khu vực ĐHQG-HCM</Text>
-              <Text style={styles.zoneSheetSub}>Hiển thị tất cả KTX, trường và chung cư Bcons</Text>
+              <Text style={styles.zoneSheetName}>{t('Toàn bộ khu vực ĐHQG-HCM')}</Text>
+              <Text style={styles.zoneSheetSub}>{t('Hiển thị tất cả KTX, trường và chung cư Bcons')}</Text>
             </View>
           </View>
           {!filters.locationCode && !usingGpsLocation ? (
@@ -1253,7 +1255,7 @@ export default function ListingsScreen() {
                         selected && styles.zoneSheetNameSelected,
                       ]}
                     >
-                      {zone.name}
+                      {systemText(zone.name)}
                     </Text>
                   </View>
                   {selected ? (

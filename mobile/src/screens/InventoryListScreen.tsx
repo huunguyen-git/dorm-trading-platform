@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -39,17 +40,18 @@ function getItemStatusPresentation(status: InventoryItemStatus): {
   tone: StatusTone;
 } {
   if (status === 'DANG_GIU') {
-    return { label: 'Đang giữ', tone: 'warning' };
+    return { label: translate('Đang giữ'), tone: 'warning' };
   }
   if (status === 'DA_CHUYEN_GIAO') {
-    return { label: 'Đã chuyển giao', tone: 'neutral' };
+    return { label: translate('Đã chuyển giao'), tone: 'neutral' };
   }
-  return { label: 'Khả dụng', tone: 'success' };
+  return { label: translate('Khả dụng'), tone: 'success' };
 }
 
 type StatusFilter = 'ALL' | InventoryItemStatus;
 
 export default function InventoryListScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const insets = useContext(SafeAreaInsetsContext);
   const token = useSession((s) => s.token);
@@ -84,17 +86,17 @@ export default function InventoryListScreen() {
 
   const statusTabs = useMemo<UnderlineTabItem<StatusFilter>[]>(
     () => [
-      { value: 'ALL', label: 'Tất cả', count: items.length, testID: 'inventory-filter-ALL' },
-      { value: 'KHA_DUNG', label: 'Khả dụng', count: readyCount, testID: 'inventory-filter-KHA_DUNG' },
-      { value: 'DANG_GIU', label: 'Đang giữ', count: onHoldCount, testID: 'inventory-filter-DANG_GIU' },
+      { value: 'ALL', label: t('Tất cả'), count: items.length, testID: 'inventory-filter-ALL' },
+      { value: 'KHA_DUNG', label: t('Khả dụng'), count: readyCount, testID: 'inventory-filter-KHA_DUNG' },
+      { value: 'DANG_GIU', label: t('Đang giữ'), count: onHoldCount, testID: 'inventory-filter-DANG_GIU' },
       {
         value: 'DA_CHUYEN_GIAO',
-        label: 'Đã chuyển giao',
+        label: t('Đã chuyển giao'),
         count: handedOverCount,
         testID: 'inventory-filter-DA_CHUYEN_GIAO',
       },
     ],
-    [handedOverCount, items.length, onHoldCount, readyCount],
+    [t, handedOverCount, items.length, onHoldCount, readyCount],
   );
 
   /* F-24: `useInventory` khởi tạo `loading: false, items: []` nên khung hình đầu
@@ -133,12 +135,12 @@ export default function InventoryListScreen() {
     setNotice(null);
 
     Alert.alert(
-      'Xác nhận xóa',
-      `Bạn có chắc chắn muốn xóa "${item.ten}" khỏi kho cá nhân?`,
+      t('Xác nhận xóa'),
+      t('Bạn có chắc chắn muốn xóa "{0}" khỏi kho cá nhân?', item.ten),
       [
-        { text: 'Hủy', style: 'cancel' },
+        { text: t('Hủy'), style: 'cancel' },
         {
-          text: 'Xóa',
+          text: t('Xóa'),
           style: 'destructive',
           onPress: () => performDelete(item.id, item.version),
         },
@@ -154,7 +156,7 @@ export default function InventoryListScreen() {
       await deleteItem(id, version);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : '';
-      setActionError(message || 'Không thể xóa đồ vật.');
+      setActionError(message || t('Không thể xóa đồ vật.'));
     } finally {
       setDeletingId(null);
     }
@@ -164,7 +166,7 @@ export default function InventoryListScreen() {
     // Lỗi #1: không chặn màn hình bằng Alert. Lỗi #9: Toast tự tắt thay vì banner nằm mãi.
     setActionError('');
     setNotice((prev) => ({
-      message: reason || 'Bạn không có quyền sửa hoặc xóa đồ vật này.',
+      message: reason || t('Bạn không có quyền sửa hoặc xóa đồ vật này.'),
       tone: 'warning',
       seq: (prev?.seq ?? 0) + 1,
     }));
@@ -185,17 +187,17 @@ export default function InventoryListScreen() {
       <View style={[styles.topBar, { paddingTop: (insets?.top ?? 0) + primitive.space[3] }]}>
         <View style={styles.topBarTitleWrap}>
           <Text accessibilityRole="header" style={styles.topBarTitle}>
-            Kho đồ cá nhân
+            {t('Kho đồ cá nhân')}
           </Text>
           {items.length > 0 ? (
-            <Text style={styles.topBarSubtitle}>{items.length} đồ vật trong kho</Text>
+            <Text style={styles.topBarSubtitle}>{items.length} {t('đồ vật trong kho')}</Text>
           ) : null}
         </View>
 
         <Pressable
           testID="add-inventory-item-button"
           accessibilityRole="button"
-          accessibilityLabel="Thêm đồ vật"
+          accessibilityLabel={t('Thêm đồ vật')}
           accessibilityState={{ disabled: !canCreate }}
           disabled={!canCreate}
           onPress={() => navigation.navigate('InventoryForm', { mode: 'create' })}
@@ -206,7 +208,7 @@ export default function InventoryListScreen() {
           ]}
         >
           <Icon name="plus" size={16} color={component.button.primaryFg} />
-          <Text style={styles.addButtonText}>Thêm đồ vật</Text>
+          <Text style={styles.addButtonText}>{t('Thêm đồ vật')}</Text>
         </Pressable>
       </View>
 
@@ -216,7 +218,7 @@ export default function InventoryListScreen() {
             <Pressable
               testID="inventory-summary-tile-all"
               accessibilityRole="button"
-              accessibilityLabel={`Lọc tất cả ${items.length} đồ vật`}
+              accessibilityLabel={t('Lọc tất cả {0} đồ vật', items.length)}
               accessibilityState={{ selected: statusFilter === 'ALL' }}
               onPress={() => setStatusFilter('ALL')}
               style={({ pressed }) => [
@@ -226,12 +228,12 @@ export default function InventoryListScreen() {
               ]}
             >
               <Text style={styles.summaryValue}>{items.length}</Text>
-              <Text style={styles.summaryLabel}>Tổng món</Text>
+              <Text style={styles.summaryLabel}>{t('Tổng món')}</Text>
             </Pressable>
             <Pressable
               testID="inventory-summary-tile-ready"
               accessibilityRole="button"
-              accessibilityLabel={`Lọc ${readyCount} đồ vật khả dụng`}
+              accessibilityLabel={t('Lọc {0} đồ vật khả dụng', readyCount)}
               accessibilityState={{ selected: statusFilter === 'KHA_DUNG' }}
               onPress={() => setStatusFilter('KHA_DUNG')}
               style={({ pressed }) => [
@@ -241,18 +243,18 @@ export default function InventoryListScreen() {
               ]}
             >
               <Text style={[styles.summaryValue, styles.summaryValueReady]}>{readyCount}</Text>
-              <Text style={styles.summaryLabel}>Sẵn sàng</Text>
+              <Text style={styles.summaryLabel}>{t('Sẵn sàng')}</Text>
             </Pressable>
             <Pressable
               testID="inventory-summary-tile-linked"
               accessibilityRole="button"
-              accessibilityLabel={`${linkedCount} đồ vật đang gắn tin`}
+              accessibilityLabel={t('{0} đồ vật đang gắn tin', linkedCount)}
               onPress={() => {
                 if (linkedCount === 0) return;
                 // Lỗi #9: thông tin ngắn cũng dùng Toast, không chiếm chỗ của danh sách.
                 setActionError('');
                 setNotice((prev) => ({
-                  message: `Có ${linkedCount} đồ vật đang gắn với tin đăng.`,
+                  message: t('Có {0} đồ vật đang gắn với tin đăng.', linkedCount),
                   tone: 'info',
                   seq: (prev?.seq ?? 0) + 1,
                 }));
@@ -260,7 +262,7 @@ export default function InventoryListScreen() {
               style={({ pressed }) => [styles.summaryTile, pressed && styles.pressed]}
             >
               <Text style={styles.summaryValue}>{linkedCount}</Text>
-              <Text style={styles.summaryLabel}>Đang gắn tin</Text>
+              <Text style={styles.summaryLabel}>{t('Đang gắn tin')}</Text>
             </Pressable>
           </View>
 
@@ -270,7 +272,7 @@ export default function InventoryListScreen() {
               items={statusTabs}
               value={statusFilter}
               onChange={setStatusFilter}
-              accessibilityLabel="Lọc kho đồ theo trạng thái"
+              accessibilityLabel={t('Lọc kho đồ theo trạng thái')}
             />
           </View>
         </View>
@@ -322,11 +324,11 @@ export default function InventoryListScreen() {
               <EmptyState
                 testID="inventory-filter-empty-state"
                 icon="filter"
-                title={`Không có đồ vật ${getItemStatusPresentation(
+                title={t('Không có đồ vật {0}', getItemStatusPresentation(
                   statusFilter as InventoryItemStatus,
-                ).label.toLowerCase()}`}
-                subtitle="Thử chọn trạng thái khác hoặc xem toàn bộ kho đồ của bạn."
-                primaryActionLabel="Xem tất cả"
+                ).label.toLowerCase())}
+                subtitle={t('Thử chọn trạng thái khác hoặc xem toàn bộ kho đồ của bạn.')}
+                primaryActionLabel={t('Xem tất cả')}
                 onPrimaryAction={() => setStatusFilter('ALL')}
                 primaryActionTestID="inventory-filter-reset-button"
               />
@@ -334,9 +336,9 @@ export default function InventoryListScreen() {
               <EmptyState
                 testID="inventory-empty-state"
                 icon="package"
-                title="Kho đồ trống"
-                subtitle="Bạn chưa có món đồ nào trong kho cá nhân. Hãy thêm đồ vật để sẵn sàng đăng tin thanh lý!"
-                primaryActionLabel={canCreate ? 'Thêm đồ vật ngay' : undefined}
+                title={t('Kho đồ trống')}
+                subtitle={t('Bạn chưa có món đồ nào trong kho cá nhân. Hãy thêm đồ vật để sẵn sàng đăng tin thanh lý!')}
+                primaryActionLabel={canCreate ? t('Thêm đồ vật ngay') : undefined}
                 onPrimaryAction={
                   canCreate
                     ? () => navigation.navigate('InventoryForm', { mode: 'create' })
@@ -356,19 +358,19 @@ export default function InventoryListScreen() {
           const statusMeta = getItemStatusPresentation(item.trangThai);
           const rowLockReason =
             item.linkedListingCount > 0
-              ? 'Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.'
+              ? t('Đồ vật đang gắn với tin đăng, không thể sửa hoặc xóa.')
               : item.trangThai === 'DANG_GIU'
-                ? 'Đồ vật đang được giữ chỗ trong giao dịch khác, không thể sửa hoặc xóa.'
+                ? t('Đồ vật đang được giữ chỗ trong giao dịch khác, không thể sửa hoặc xóa.')
                 : item.trangThai === 'DA_CHUYEN_GIAO'
-                  ? 'Đồ vật đã chuyển giao, không thể sửa hoặc xóa.'
-                  : 'Bạn không có quyền sửa hoặc xóa đồ vật này.';
+                  ? t('Đồ vật đã chuyển giao, không thể sửa hoặc xóa.')
+                  : t('Bạn không có quyền sửa hoặc xóa đồ vật này.');
 
           return (
             <View style={styles.itemSurface} testID={`inventory-item-${item.id}`}>
               <Pressable
                 testID={`view-detail-${item.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Xem chi tiết ${item.ten}`}
+                accessibilityLabel={t('Xem chi tiết {0}', item.ten)}
                 onPress={() => navigation.navigate('InventoryDetail', { id: item.id })}
                 style={({ pressed }) => [
                   styles.itemMainRow,
@@ -416,8 +418,8 @@ export default function InventoryListScreen() {
                     </Text>
                     <Text style={styles.listingCount} numberOfLines={1}>
                       {item.linkedListingCount > 0
-                        ? `Đang gắn với ${item.linkedListingCount} tin đăng`
-                        : 'Chưa gắn tin đăng'}
+                        ? t('Đang gắn với {0} tin đăng', item.linkedListingCount)
+                        : t('Chưa gắn tin đăng')}
                     </Text>
                   </View>
                 </View>
@@ -432,7 +434,7 @@ export default function InventoryListScreen() {
                   <Pressable
                     testID={`quick-list-item-${item.id}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`Đăng tin cho ${item.ten}`}
+                    accessibilityLabel={t('Đăng tin cho {0}', item.ten)}
                     hitSlop={4}
                     onPress={() =>
                       navigation.navigate('CreateListing', { preselectedItemId: item.id })
@@ -440,14 +442,14 @@ export default function InventoryListScreen() {
                     style={({ pressed }) => [styles.quickListBtn, pressed && styles.pressed]}
                   >
                     <Icon name="tag" size={13} color={semantic.color.accent} />
-                    <Text style={styles.quickListText}>Đăng tin</Text>
+                    <Text style={styles.quickListText}>{t('Đăng tin')}</Text>
                   </Pressable>
                 ) : null}
 
                 <Pressable
                   testID={`edit-item-${item.id}`}
                   accessibilityRole="button"
-                  accessibilityLabel="Sửa"
+                  accessibilityLabel={t('Sửa')}
                   /* F-26: nút luôn bấm được (để hiện lý do khóa) nên không khai báo
                      `accessibilityState.disabled` — TalkBack sẽ chặn kích hoạt. */
                   accessibilityHint={isEditable ? undefined : rowLockReason}
@@ -465,13 +467,13 @@ export default function InventoryListScreen() {
                   ]}
                 >
                   <Icon name="edit-2" size={14} color={semantic.color.textPrimary} />
-                  <Text style={styles.inlineActionText}>Sửa</Text>
+                  <Text style={styles.inlineActionText}>{t('Sửa')}</Text>
                 </Pressable>
 
                 <Pressable
                   testID={`delete-item-${item.id}`}
                   accessibilityRole="button"
-                  accessibilityLabel="Xóa"
+                  accessibilityLabel={t('Xóa')}
                   accessibilityState={{ busy: isDeleting }}
                   accessibilityHint={isDeletable ? undefined : rowLockReason}
                   onPress={() => {
@@ -493,7 +495,7 @@ export default function InventoryListScreen() {
                   ) : (
                     <Icon name="trash-2" size={14} color={semantic.color.danger} />
                   )}
-                  <Text style={styles.inlineActionDangerText}>Xóa</Text>
+                  <Text style={styles.inlineActionDangerText}>{t('Xóa')}</Text>
                 </Pressable>
               </View>
             </View>

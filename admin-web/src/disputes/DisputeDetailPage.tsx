@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
@@ -69,7 +70,7 @@ function collectMediaDescriptors(detail: DisputeDetail | null): MediaDescriptor[
     result.push({
       key: `handover:${photo.id}`,
       url: photo.url,
-      label: `Ảnh bàn giao #${index + 1}`,
+      label: translate('Ảnh bàn giao #{0}', index + 1),
     });
   });
 
@@ -79,7 +80,7 @@ function collectMediaDescriptors(detail: DisputeDetail | null): MediaDescriptor[
         result.push({
           key: `supplementary:${attachmentItem.id}`,
           url: attachmentItem.url,
-          label: attachmentItem.originalFilename || `Ảnh bổ sung #${index + 1}`,
+          label: attachmentItem.originalFilename || translate('Ảnh bổ sung #{0}', index + 1),
         });
       });
     });
@@ -89,6 +90,7 @@ function collectMediaDescriptors(detail: DisputeDetail | null): MediaDescriptor[
 }
 
 export default function DisputeDetailPage() {
+  const t = useTranslation();
   const { id = '' } = useParams();
   const navigate = useNavigate();
 
@@ -202,7 +204,7 @@ export default function DisputeDetailPage() {
         const status = cause instanceof ApiError ? cause.status : 0;
         const code = cause instanceof ApiError ? cause.code : undefined;
         const message =
-          cause instanceof Error && cause.message ? cause.message : 'Không thể tải hồ sơ tranh chấp.';
+          cause instanceof Error && cause.message ? cause.message : t('Không thể tải hồ sơ tranh chấp.');
         loadedOrderIdRef.current = null;
         setDetail(null);
         setLoadError({ status, code, message });
@@ -232,7 +234,7 @@ export default function DisputeDetailPage() {
       const invalidEntry: MediaEntry = {
         url: descriptor.url,
         status: 'error',
-        error: 'Đường dẫn ảnh bằng chứng không hợp lệ.',
+        error: t('Đường dẫn ảnh bằng chứng không hợp lệ.'),
         runId,
       };
       mediaEntriesRef.current.set(descriptor.key, invalidEntry);
@@ -291,7 +293,7 @@ export default function DisputeDetailPage() {
         const message =
           cause instanceof Error && cause.message
             ? cause.message
-            : 'Không thể tải tệp ảnh bằng chứng.';
+            : t('Không thể tải tệp ảnh bằng chứng.');
         const errorEntry: MediaEntry = {
           url: descriptor.url,
           status: 'error',
@@ -301,7 +303,7 @@ export default function DisputeDetailPage() {
         mediaEntriesRef.current.set(descriptor.key, errorEntry);
         setMediaMap((prev) => ({ ...prev, [descriptor.key]: errorEntry }));
       });
-  }, []);
+  }, [t]);
 
   // Tự động tải các ảnh mới xuất hiện trong hồ sơ và dọn các blob URL không còn dùng
   useEffect(() => {
@@ -367,12 +369,12 @@ export default function DisputeDetailPage() {
     const next: MediaEntry = {
       url: descriptor.url,
       status: 'error',
-      error: 'Trình duyệt không thể hiển thị ảnh bằng chứng này.',
+      error: t('Trình duyệt không thể hiển thị ảnh bằng chứng này.'),
       runId: nextRunIdRef.current++,
     };
     mediaEntriesRef.current.set(descriptor.key, next);
     setMediaMap((prev) => ({ ...prev, [descriptor.key]: next }));
-  }, []);
+  }, [t]);
 
   const failedMediaCount = mediaDescriptors.filter((d) => mediaMap[d.key]?.status === 'error').length;
   const loadingMediaCount = mediaDescriptors.filter((d) => {
@@ -395,7 +397,7 @@ export default function DisputeDetailPage() {
 
     const trimmed = basis.trim();
     if (trimmed.length < MIN_BASIS || trimmed.length > MAX_BASIS) {
-      setBasisError(`Căn cứ quyết định là bắt buộc và cần từ ${MIN_BASIS} đến ${MAX_BASIS} ký tự.`);
+      setBasisError(t('Căn cứ quyết định là bắt buộc và cần từ {0} đến {1} ký tự.', MIN_BASIS, MAX_BASIS));
       return;
     }
     setBasisError('');
@@ -407,7 +409,7 @@ export default function DisputeDetailPage() {
     if (!detail || !selectedConclusion || !allMediaLoaded) return;
     const trimmed = basis.trim();
     if (trimmed.length < MIN_BASIS || trimmed.length > MAX_BASIS) {
-      setBasisError(`Căn cứ quyết định là bắt buộc và cần từ ${MIN_BASIS} đến ${MAX_BASIS} ký tự.`);
+      setBasisError(t('Căn cứ quyết định là bắt buộc và cần từ {0} đến {1} ký tự.', MIN_BASIS, MAX_BASIS));
       setConfirmingDecision(false);
       return;
     }
@@ -435,8 +437,8 @@ export default function DisputeDetailPage() {
 
       const doneMsg =
         conclusion === 'HOAN_TAT'
-          ? `Đã xác nhận hoàn tất giao dịch ${formatShortOrderId(updated.orderId)}.`
-          : `Đã hủy giao dịch ${formatShortOrderId(updated.orderId)}.`;
+          ? t('Đã xác nhận hoàn tất giao dịch {0}.', formatShortOrderId(updated.orderId))
+          : t('Đã hủy giao dịch {0}.', formatShortOrderId(updated.orderId));
 
       loadedOrderIdRef.current = updated.orderId;
       setDetail(updated);
@@ -444,7 +446,7 @@ export default function DisputeDetailPage() {
       setSelectedConclusion(null);
       setBasis('');
       setConfirmingDecision(false);
-      setActionSuccess(`${doneMsg} Quyết định đã được lưu và thông báo cho hai bên.`);
+      setActionSuccess(t('{0} Quyết định đã được lưu và thông báo cho hai bên.', doneMsg));
       setDoneFlashMessage(doneMsg);
     } catch (cause: unknown) {
       if (!isMountedRef.current || activeOrderIdRef.current !== targetOrderId) {
@@ -454,7 +456,7 @@ export default function DisputeDetailPage() {
       const status = cause instanceof ApiError ? cause.status : 0;
       const code = cause instanceof ApiError ? cause.code : undefined;
       const message =
-        cause instanceof Error && cause.message ? cause.message : 'Không thể lưu quyết định. Vui lòng thử lại.';
+        cause instanceof Error && cause.message ? cause.message : t('Không thể lưu quyết định. Vui lòng thử lại.');
 
       if (status === 403 && code === 'SELF_DISPUTE_FORBIDDEN') {
         setDetail(null);
@@ -467,10 +469,10 @@ export default function DisputeDetailPage() {
         setConfirmingDecision(false);
         setStale(
           code === 'DISPUTE_ALREADY_RESOLVED'
-            ? 'Giao dịch này đã được quyết định hoặc đã kết thúc trước khi bạn xác nhận. Hồ sơ vừa được tải lại để bạn kiểm tra kết quả mới nhất.'
+            ? t('Giao dịch này đã được quyết định hoặc đã kết thúc trước khi bạn xác nhận. Hồ sơ vừa được tải lại để bạn kiểm tra kết quả mới nhất.')
             : code === 'VERSION_CONFLICT'
-              ? 'Hồ sơ giao dịch đã có thay đổi mới sau khi bạn mở trang. Dữ liệu vừa được làm mới, vui lòng xem lại trước khi quyết định.'
-              : `${message} Hồ sơ vừa được làm mới.`,
+              ? t('Hồ sơ giao dịch đã có thay đổi mới sau khi bạn mở trang. Dữ liệu vừa được làm mới, vui lòng xem lại trước khi quyết định.')
+              : t('{0} Hồ sơ vừa được làm mới.', message),
         );
         setRefreshNonce((n) => n + 1);
       } else if (status === 400 && (code === 'INVALID_BASIS' || code === 'INVALID_INPUT')) {
@@ -507,12 +509,12 @@ export default function DisputeDetailPage() {
     if (hasInstructionError || hasDueHoursError) {
       setEvidenceInstructionError(
         hasInstructionError
-          ? `Nội dung yêu cầu bổ sung cần từ ${MIN_EVIDENCE_INSTRUCTION} đến ${MAX_EVIDENCE_INSTRUCTION} ký tự.`
+          ? t('Nội dung yêu cầu bổ sung cần từ {0} đến {1} ký tự.', MIN_EVIDENCE_INSTRUCTION, MAX_EVIDENCE_INSTRUCTION)
           : '',
       );
       setEvidenceDueHoursError(
         hasDueHoursError
-          ? `Thời hạn bổ sung phải là số nguyên từ ${MIN_DUE_HOURS} đến ${MAX_DUE_HOURS} giờ.`
+          ? t('Thời hạn bổ sung phải là số nguyên từ {0} đến {1} giờ.', MIN_DUE_HOURS, MAX_DUE_HOURS)
           : '',
       );
       return;
@@ -547,7 +549,7 @@ export default function DisputeDetailPage() {
       setInstruction('');
       setDueInHours('48');
       setActionSuccess(
-        `Đã gửi yêu cầu bổ sung bằng chứng tới ${formatPartyRole(submittedTargetParty).toLowerCase()}. Giao dịch giữ trạng thái Chờ xử lý.`,
+        t('Đã gửi yêu cầu bổ sung bằng chứng tới {0}. Giao dịch giữ trạng thái Chờ xử lý.', formatPartyRole(submittedTargetParty).toLowerCase()),
       );
     } catch (cause: unknown) {
       if (!isMountedRef.current || activeOrderIdRef.current !== targetOrderId) {
@@ -559,7 +561,7 @@ export default function DisputeDetailPage() {
       const message =
         cause instanceof Error && cause.message
           ? cause.message
-          : 'Không thể gửi yêu cầu bổ sung bằng chứng.';
+          : t('Không thể gửi yêu cầu bổ sung bằng chứng.');
 
       if (status === 403 && code === 'SELF_DISPUTE_FORBIDDEN') {
         setDetail(null);
@@ -573,10 +575,10 @@ export default function DisputeDetailPage() {
       ) {
         setStale(
           code === 'EVIDENCE_REQUEST_ALREADY_OPEN'
-            ? 'Đã tồn tại một yêu cầu bổ sung bằng chứng đang mở cho giao dịch này. Hồ sơ vừa được làm mới.'
+            ? t('Đã tồn tại một yêu cầu bổ sung bằng chứng đang mở cho giao dịch này. Hồ sơ vừa được làm mới.')
             : code === 'DISPUTE_ALREADY_RESOLVED'
-              ? 'Giao dịch này đã được quyết định trước khi gửi yêu cầu bổ sung. Hồ sơ vừa được làm mới.'
-              : 'Hồ sơ giao dịch đã thay đổi sau khi bạn mở trang. Dữ liệu vừa được làm mới.',
+              ? t('Giao dịch này đã được quyết định trước khi gửi yêu cầu bổ sung. Hồ sơ vừa được làm mới.')
+              : t('Hồ sơ giao dịch đã thay đổi sau khi bạn mở trang. Dữ liệu vừa được làm mới.'),
         );
         setRefreshNonce((n) => n + 1);
       } else if (status === 400) {
@@ -619,7 +621,7 @@ export default function DisputeDetailPage() {
           </a>
           <figcaption className="dispute-photo-caption">
             <strong>{descriptor.label}</strong>
-            {status === 'loading' ? <div>Đang tải ảnh…</div> : null}
+            {status === 'loading' ? <div>{t('Đang tải ảnh…')}</div> : null}
             {subtitle ? <div>{subtitle}</div> : null}
           </figcaption>
         </figure>
@@ -630,15 +632,15 @@ export default function DisputeDetailPage() {
       return (
         <div key={descriptor.key} className="dispute-photo-tile dispute-photo-tile-error">
           <div className="dispute-photo-placeholder">
-            <span>Không tải được {descriptor.label}</span>
+            <span>{t('Không tải được')} {descriptor.label}</span>
           </div>
-          <span className="dispute-photo-caption error">{entry?.error || 'Lỗi tải tệp ảnh.'}</span>
+          <span className="dispute-photo-caption error">{entry?.error || t('Lỗi tải tệp ảnh.')}</span>
           <button
             type="button"
             className="button button-compact"
             onClick={() => fetchMediaDescriptor(descriptor)}
           >
-            Tải lại ảnh
+            {t('Tải lại ảnh')}
           </button>
         </div>
       );
@@ -647,7 +649,7 @@ export default function DisputeDetailPage() {
     return (
       <div key={descriptor.key} className="dispute-photo-tile">
         <div className="dispute-photo-placeholder" role="status">
-          Đang tải {descriptor.label}…
+          {t('Đang tải')} {descriptor.label}…
         </div>
         <span className="dispute-photo-caption">{descriptor.label}</span>
       </div>
@@ -658,7 +660,7 @@ export default function DisputeDetailPage() {
     return (
       <section className="page-content disputes-page">
         <p className="notice" role="status">
-          Đang tải hồ sơ tranh chấp giao dịch…
+          {t('Đang tải hồ sơ tranh chấp giao dịch…')}
         </p>
       </section>
     );
@@ -673,33 +675,33 @@ export default function DisputeDetailPage() {
       <section className="page-content disputes-page">
         <header className="page-heading">
           <Link className="dispute-back-link" to="/disputes">
-            ← Quay lại danh sách tranh chấp
+            {t('← Quay lại danh sách tranh chấp')}
           </Link>
-          <p className="eyebrow">KIỂM DUYỆT GIAO DỊCH · UC-29</p>
+          <p className="eyebrow">{t('KIỂM DUYỆT GIAO DỊCH · UC-29')}</p>
           <h1>
             {isSelfDispute
-              ? 'Không thể xem hoặc xử lý giao dịch của chính bạn'
+              ? t('Không thể xem hoặc xử lý giao dịch của chính bạn')
               : isForbidden
-                ? 'Không có quyền truy cập hồ sơ'
+                ? t('Không có quyền truy cập hồ sơ')
                 : isNotFound
-                  ? 'Không tìm thấy hồ sơ tranh chấp'
-                  : 'Chưa thể tải hồ sơ tranh chấp'}
+                  ? t('Không tìm thấy hồ sơ tranh chấp')
+                  : t('Chưa thể tải hồ sơ tranh chấp')}
           </h1>
         </header>
 
         <section className="disputes-card">
           <p className="notice notice-error" role="alert">
             {isSelfDispute
-              ? 'Theo quy định tránh xung đột lợi ích (UC-29), kiểm duyệt viên không được xem hồ sơ hay ra quyết định đối với giao dịch mà mình là người mua hoặc người bán. Vui lòng chuyển hồ sơ cho kiểm duyệt viên khác xử lý.'
+              ? t('Theo quy định tránh xung đột lợi ích (UC-29), kiểm duyệt viên không được xem hồ sơ hay ra quyết định đối với giao dịch mà mình là người mua hoặc người bán. Vui lòng chuyển hồ sơ cho kiểm duyệt viên khác xử lý.')
               : isForbidden
-                ? 'Tài khoản của bạn không có quyền xem hoặc xử lý hồ sơ tranh chấp này.'
+                ? t('Tài khoản của bạn không có quyền xem hoặc xử lý hồ sơ tranh chấp này.')
                 : isNotFound
-                  ? 'Hồ sơ tranh chấp không tồn tại hoặc đã bị gỡ bỏ.'
+                  ? t('Hồ sơ tranh chấp không tồn tại hoặc đã bị gỡ bỏ.')
                   : loadError.message}
           </p>
           <div className="filter-actions">
             <button type="button" className="button button-primary button-compact" onClick={() => navigate('/disputes')}>
-              Quay lại hàng đợi tranh chấp
+              {t('Quay lại hàng đợi tranh chấp')}
             </button>
             {!isSelfDispute && !isForbidden && !isNotFound && (
               <button
@@ -707,7 +709,7 @@ export default function DisputeDetailPage() {
                 className="button button-compact"
                 onClick={() => setRefreshNonce((n) => n + 1)}
               >
-                Thử lại
+                {t('Thử lại')}
               </button>
             )}
           </div>
@@ -720,10 +722,10 @@ export default function DisputeDetailPage() {
     return (
       <section className="page-content disputes-page">
         <p className="notice notice-error" role="alert">
-          Không tìm thấy dữ liệu hồ sơ tranh chấp.
+          {t('Không tìm thấy dữ liệu hồ sơ tranh chấp.')}
         </p>
         <button type="button" className="button button-compact" onClick={() => navigate('/disputes')}>
-          Quay lại hàng đợi
+          {t('Quay lại hàng đợi')}
         </button>
       </section>
     );
@@ -748,9 +750,9 @@ export default function DisputeDetailPage() {
               )
             }
           >
-            ← Quay lại hàng đợi tranh chấp
+            {t('← Quay lại hàng đợi tranh chấp')}
           </button>
-          <p className="eyebrow">HỒ SƠ TRANH CHẤP GIAO DỊCH · UC-29</p>
+          <p className="eyebrow">{t('HỒ SƠ TRANH CHẤP GIAO DỊCH · UC-29')}</p>
           <h1>
             {formatShortOrderId(detail.orderId)} — {detail.listing.title}
           </h1>
@@ -774,7 +776,7 @@ export default function DisputeDetailPage() {
             >
               {formatEscalationReason(detail.escalationReason)}
             </span>
-            {isSlaOverdue && <span className="status-badge dispute-badge-overdue">Quá hạn phản hồi SLA</span>}
+            {isSlaOverdue && <span className="status-badge dispute-badge-overdue">{t('Quá hạn phản hồi SLA')}</span>}
           </div>
         </div>
 
@@ -789,14 +791,13 @@ export default function DisputeDetailPage() {
               setRefreshNonce((n) => n + 1);
             }}
           >
-            {refreshing ? 'Đang làm mới…' : 'Làm mới hồ sơ'}
+            {refreshing ? t('Đang làm mới…') : t('Làm mới hồ sơ')}
           </button>
         </div>
       </header>
 
       <p className="dispute-no-rep-note">
-        <strong>Nguyên tắc xử lý:</strong> Quyết định giải quyết tranh chấp không làm thay đổi điểm uy tín của hai bên. Hành vi
-        vi phạm phát hiện trong quá trình xem xét được xử lý riêng qua quy trình báo cáo vi phạm.
+        <strong>{t('Nguyên tắc xử lý:')}</strong> {t('Quyết định giải quyết tranh chấp không làm thay đổi điểm uy tín của hai bên. Hành vi vi phạm phát hiện trong quá trình xem xét được xử lý riêng qua quy trình báo cáo vi phạm.')}
       </p>
 
       {stale && (
@@ -820,7 +821,7 @@ export default function DisputeDetailPage() {
               className="button button-compact"
               onClick={() => navigate('/disputes', { state: { done: doneFlashMessage } })}
             >
-              Quay lại hàng đợi
+              {t('Quay lại hàng đợi')}
             </button>
           )}
         </div>
@@ -829,10 +830,10 @@ export default function DisputeDetailPage() {
       {failedMediaCount > 0 && (
         <div className="notice notice-error dispute-media-alert" role="alert" data-testid="media-error-alert">
           <p style={{ margin: 0 }}>
-            <strong>Không tải được ảnh bằng chứng ({failedMediaCount}/{mediaDescriptors.length} ảnh).</strong>{' '}
+            <strong>{t('Không tải được ảnh bằng chứng (')}{failedMediaCount}/{mediaDescriptors.length} {t('ảnh).')}</strong>{' '}
             {detail.decidable
-              ? 'Hệ thống chưa cho phép ra quyết định hoàn tất hoặc hủy giao dịch cho đến khi toàn bộ ảnh bàn giao và ảnh bằng chứng được tải đầy đủ.'
-              : 'Vui lòng thử tải lại để xem đầy đủ ảnh bàn giao và ảnh bằng chứng trong hồ sơ lưu trữ.'}
+              ? t('Hệ thống chưa cho phép ra quyết định hoàn tất hoặc hủy giao dịch cho đến khi toàn bộ ảnh bàn giao và ảnh bằng chứng được tải đầy đủ.')
+              : t('Vui lòng thử tải lại để xem đầy đủ ảnh bàn giao và ảnh bằng chứng trong hồ sơ lưu trữ.')}
           </p>
           <div className="dispute-media-alert-actions">
             <button
@@ -841,7 +842,7 @@ export default function DisputeDetailPage() {
               data-testid="retry-evidence-media"
               onClick={handleRetryFailedMedia}
             >
-              Tải lại ảnh bằng chứng
+              {t('Tải lại ảnh bằng chứng')}
             </button>
           </div>
         </div>
@@ -852,12 +853,12 @@ export default function DisputeDetailPage() {
           className={`dispute-decision-outcome ${
             detail.decision.conclusion === 'HUY' ? 'dispute-decision-outcome-cancel' : ''
           }`}
-          aria-label="Kết quả quyết định kiểm duyệt"
+          aria-label={t('Kết quả quyết định kiểm duyệt')}
         >
           <div className="dispute-subcard-header">
             <div>
               <p className="eyebrow" style={{ marginBottom: 6 }}>
-                QUYẾT ĐỊNH ĐÃ GHI NHẬN
+                {t('QUYẾT ĐỊNH ĐÃ GHI NHẬN')}
               </p>
               <h2 style={{ margin: 0 }}>{formatConclusion(detail.decision.conclusion)}</h2>
             </div>
@@ -867,27 +868,27 @@ export default function DisputeDetailPage() {
           </div>
 
           <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
-            <strong>Căn cứ quyết định:</strong> {detail.decision.basis}
+            <strong>{t('Căn cứ quyết định:')}</strong> {detail.decision.basis}
           </p>
 
           {detail.decision.conclusion === 'HOAN_TAT' ? (
             <p className="dispute-muted-note">
-              Đồ vật đã chuyển trạng thái Đã bán/Đã cho, tin đăng được lưu trữ, mã hoàn tất đã vô hiệu.
+              {t('Đồ vật đã chuyển trạng thái Đã bán/Đã cho, tin đăng được lưu trữ, mã hoàn tất đã vô hiệu.')}
               {detail.reviewDeadlineAt
-                ? ` Mở thời hạn đánh giá 15 ngày cho người mua đến ${formatDateTime(detail.reviewDeadlineAt)}.`
+                ? t(' Mở thời hạn đánh giá 15 ngày cho người mua đến {0}.', formatDateTime(detail.reviewDeadlineAt))
                 : ''}
             </p>
           ) : (
             <>
               <p className="dispute-muted-note">
-                Mã hoàn tất đã bị vô hiệu và đồ vật thành phần đã giải phóng về Còn hàng. Trạng thái tin đăng sau hủy:{' '}
+                {t('Mã hoàn tất đã bị vô hiệu và đồ vật thành phần đã giải phóng về Còn hàng. Trạng thái tin đăng sau hủy:')}{' '}
                 <strong>{formatListingStatus(detail.decision.listingStatusAfter)}</strong>.
               </p>
               {detail.decision.listingStatusAfter === 'AN' && (
                 <div className="dispute-hidden-listing-alert" role="status" data-testid="listing-hidden-reason">
-                  <strong>Tin đăng được giữ trạng thái Ẩn (không tự công khai lại):</strong>{' '}
+                  <strong>{t('Tin đăng được giữ trạng thái Ẩn (không tự công khai lại):')}</strong>{' '}
                   {detail.decision.listingHiddenReason ||
-                    'Tin đăng không còn đủ điều kiện công khai theo quy định.'}
+                    t('Tin đăng không còn đủ điều kiện công khai theo quy định.')}
                 </div>
               )}
             </>
@@ -898,85 +899,85 @@ export default function DisputeDetailPage() {
       <div className="dispute-detail-layout">
         <div className="dispute-dossier-col">
           {/* 1. Thông tin giao dịch & các bên */}
-          <section className="disputes-card" aria-label="Thông tin giao dịch">
-            <h2>Thông tin giao dịch & các bên</h2>
+          <section className="disputes-card" aria-label={t('Thông tin giao dịch')}>
+            <h2>{t('Thông tin giao dịch & các bên')}</h2>
             <dl className="dispute-meta-grid">
               <div className="dispute-meta-item">
-                <dt>Mã giao dịch</dt>
+                <dt>{t('Mã giao dịch')}</dt>
                 <dd className="dispute-code">{detail.orderId}</dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Tin đăng</dt>
+                <dt>{t('Tin đăng')}</dt>
                 <dd>
                   <strong>{detail.listing.title}</strong> · {formatListingStatus(detail.listing.status)}
                   {detail.listing.isCombo ? ' · Combo' : ''}
                 </dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Giá thỏa thuận / Niêm yết</dt>
+                <dt>{t('Giá thỏa thuận / Niêm yết')}</dt>
                 <dd>
                   <strong>{formatVnd(detail.agreedPriceVnd, detail.listing.isFree)}</strong> /{' '}
                   {formatVnd(detail.listing.listedPriceVnd, detail.listing.isFree)}
                 </dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Lý do chuyển xử lý</dt>
+                <dt>{t('Lý do chuyển xử lý')}</dt>
                 <dd>
                   {formatEscalationReason(detail.escalationReason)} · {formatDateTime(detail.escalatedAt)}
                 </dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Người mua (Zero-PII)</dt>
+                <dt>{t('Người mua (Zero-PII)')}</dt>
                 <dd>
-                  <strong>{detail.buyer.displayName}</strong> · Điểm uy tín: {detail.buyer.reputationScore}
+                  <strong>{detail.buyer.displayName}</strong> {t('· Điểm uy tín:')} {detail.buyer.reputationScore}
                 </dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Người bán (Zero-PII)</dt>
+                <dt>{t('Người bán (Zero-PII)')}</dt>
                 <dd>
-                  <strong>{detail.seller.displayName}</strong> · Điểm uy tín: {detail.seller.reputationScore}
+                  <strong>{detail.seller.displayName}</strong> {t('· Điểm uy tín:')} {detail.seller.reputationScore}
                 </dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Hạn phản hồi KDV (3 ngày làm việc)</dt>
+                <dt>{t('Hạn phản hồi KDV (3 ngày làm việc)')}</dt>
                 <dd>
                   {formatDateTime(detail.responseDeadlineAt)}
-                  {isSlaOverdue && <span className="dispute-sla-overdue-text"> · Đã quá hạn phản hồi SLA</span>}
+                  {isSlaOverdue && <span className="dispute-sla-overdue-text"> {t('· Đã quá hạn phản hồi SLA')}</span>}
                 </dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Lịch hẹn bàn giao chốt</dt>
+                <dt>{t('Lịch hẹn bàn giao chốt')}</dt>
                 <dd>
                   {detail.meetingTime || detail.meetingLocation
-                    ? `${formatDateTime(detail.meetingTime)} · ${detail.meetingLocation || 'Chưa rõ địa điểm'}`
-                    : 'Chưa chốt lịch hẹn'}
+                    ? `${formatDateTime(detail.meetingTime)} · ${detail.meetingLocation || t('Chưa rõ địa điểm')}`
+                    : t('Chưa chốt lịch hẹn')}
                 </dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Bắt đầu giao / Báo giao</dt>
+                <dt>{t('Bắt đầu giao / Báo giao')}</dt>
                 <dd>
-                  Bắt đầu: {formatDateTime(detail.deliveryStartedAt)} · Báo giao:{' '}
+                  {t('Bắt đầu:')} {formatDateTime(detail.deliveryStartedAt)} {t('· Báo giao:')}{' '}
                   {formatDateTime(detail.reportedDeliveredAt)}
                 </dd>
               </div>
               <div className="dispute-meta-item">
-                <dt>Mốc kết thúc</dt>
+                <dt>{t('Mốc kết thúc')}</dt>
                 <dd>
                   {detail.completedAt
-                    ? `Hoàn tất: ${formatDateTime(detail.completedAt)}`
+                    ? t('Hoàn tất: {0}', formatDateTime(detail.completedAt))
                     : detail.cancelledAt
-                      ? `Đã hủy: ${formatDateTime(detail.cancelledAt)}`
-                      : 'Chưa kết thúc'}
+                      ? t('Đã hủy: {0}', formatDateTime(detail.cancelledAt))
+                      : t('Chưa kết thúc')}
                 </dd>
               </div>
             </dl>
           </section>
 
           {/* 2. Đồ vật thành phần */}
-          <section className="disputes-card" aria-label="Đồ vật thành phần">
-            <h2>Đồ vật thành phần ({detail.items.length})</h2>
+          <section className="disputes-card" aria-label={t('Đồ vật thành phần')}>
+            <h2>{t('Đồ vật thành phần (')}{detail.items.length})</h2>
             {detail.items.length === 0 ? (
-              <p className="dispute-muted-note">Không có danh sách đồ vật thành phần.</p>
+              <p className="dispute-muted-note">{t('Không có danh sách đồ vật thành phần.')}</p>
             ) : (
               <ul className="dispute-sublist">
                 {detail.items.map((item) => (
@@ -986,11 +987,11 @@ export default function DisputeDetailPage() {
                       <div className="badge-group">
                         <span className="status-badge dispute-badge-neutral">{formatItemStatus(item.status)}</span>
                         {item.heldByThisOrder && (
-                          <span className="status-badge dispute-badge-ready">Đang giữ cho giao dịch này</span>
+                          <span className="status-badge dispute-badge-ready">{t('Đang giữ cho giao dịch này')}</span>
                         )}
                       </div>
                     </div>
-                    <p className="dispute-muted-note">Tình trạng: {formatItemCondition(item.condition)}</p>
+                    <p className="dispute-muted-note">{t('Tình trạng:')} {formatItemCondition(item.condition)}</p>
                   </li>
                 ))}
               </ul>
@@ -998,18 +999,18 @@ export default function DisputeDetailPage() {
           </section>
 
           {/* 3. Ảnh bàn giao & báo giao */}
-          <section className="disputes-card" aria-label="Ảnh bàn giao">
+          <section className="disputes-card" aria-label={t('Ảnh bàn giao')}>
             <div className="dispute-subcard-header">
-              <h2>Ảnh bàn giao ({detail.handoverPhotos.length})</h2>
-              <span className="dispute-muted-note">Báo giao lúc: {formatDateTime(detail.reportedDeliveredAt)}</span>
+              <h2>{t('Ảnh bàn giao (')}{detail.handoverPhotos.length})</h2>
+              <span className="dispute-muted-note">{t('Báo giao lúc:')} {formatDateTime(detail.reportedDeliveredAt)}</span>
             </div>
             {detail.deliveryNote && (
               <p className="notice">
-                <strong>Ghi chú bàn giao của người bán:</strong> {detail.deliveryNote}
+                <strong>{t('Ghi chú bàn giao của người bán:')}</strong> {detail.deliveryNote}
               </p>
             )}
             {detail.handoverPhotos.length === 0 ? (
-              <p className="dispute-muted-note">Chưa có ảnh bàn giao nào được đính kèm.</p>
+              <p className="dispute-muted-note">{t('Chưa có ảnh bàn giao nào được đính kèm.')}</p>
             ) : (
               <div className="dispute-photo-grid">
                 {detail.handoverPhotos.map((photo, index) => {
@@ -1020,7 +1021,7 @@ export default function DisputeDetailPage() {
                     {
                       key: `handover:${photo.id}`,
                       url: photo.url,
-                      label: `Ảnh bàn giao #${index + 1}`,
+                      label: t('Ảnh bàn giao #{0}', index + 1),
                     },
                     subtitle,
                   );
@@ -1030,10 +1031,10 @@ export default function DisputeDetailPage() {
           </section>
 
           {/* 4. Lịch hẹn giao nhận */}
-          <section className="disputes-card" aria-label="Đề xuất lịch hẹn">
-            <h2>Lịch hẹn giao nhận ({detail.scheduleProposals.length})</h2>
+          <section className="disputes-card" aria-label={t('Đề xuất lịch hẹn')}>
+            <h2>{t('Lịch hẹn giao nhận (')}{detail.scheduleProposals.length})</h2>
             {detail.scheduleProposals.length === 0 ? (
-              <p className="dispute-muted-note">Chưa có đề xuất lịch hẹn nào được ghi nhận.</p>
+              <p className="dispute-muted-note">{t('Chưa có đề xuất lịch hẹn nào được ghi nhận.')}</p>
             ) : (
               <ul className="dispute-sublist">
                 {detail.scheduleProposals.map((proposal) => (
@@ -1045,14 +1046,14 @@ export default function DisputeDetailPage() {
                       </span>
                     </div>
                     <p>
-                      Thời gian: {formatDateTime(proposal.proposedTime)} · Địa điểm:{' '}
-                      {proposal.proposedLocation || 'Chưa ghi rõ'}
+                      {t('Thời gian:')} {formatDateTime(proposal.proposedTime)} {t('· Địa điểm:')}{' '}
+                      {proposal.proposedLocation || t('Chưa ghi rõ')}
                     </p>
-                    {proposal.note && <p>Ghi chú: {proposal.note}</p>}
-                    {proposal.rejectReason && <p className="error">Lý do từ chối: {proposal.rejectReason}</p>}
+                    {proposal.note && <p>{t('Ghi chú:')} {proposal.note}</p>}
+                    {proposal.rejectReason && <p className="error">{t('Lý do từ chối:')} {proposal.rejectReason}</p>}
                     <span className="dispute-muted-note">
-                      Tạo lúc {formatDateTime(proposal.createdAt)}
-                      {proposal.respondedAt ? ` · Phản hồi lúc ${formatDateTime(proposal.respondedAt)}` : ''}
+                      {t('Tạo lúc')} {formatDateTime(proposal.createdAt)}
+                      {proposal.respondedAt ? t(' · Phản hồi lúc {0}', formatDateTime(proposal.respondedAt)) : ''}
                     </span>
                   </li>
                 ))}
@@ -1061,10 +1062,10 @@ export default function DisputeDetailPage() {
           </section>
 
           {/* 5. Yêu cầu hủy & phản hồi */}
-          <section className="disputes-card" aria-label="Yêu cầu hủy giao dịch">
-            <h2>Yêu cầu hủy & phản hồi ({detail.cancelRequests.length})</h2>
+          <section className="disputes-card" aria-label={t('Yêu cầu hủy giao dịch')}>
+            <h2>{t('Yêu cầu hủy & phản hồi (')}{detail.cancelRequests.length})</h2>
             {detail.cancelRequests.length === 0 ? (
-              <p className="dispute-muted-note">Không có yêu cầu hủy nào cho giao dịch này.</p>
+              <p className="dispute-muted-note">{t('Không có yêu cầu hủy nào cho giao dịch này.')}</p>
             ) : (
               <ul className="dispute-sublist">
                 {detail.cancelRequests.map((req) => (
@@ -1077,17 +1078,17 @@ export default function DisputeDetailPage() {
                     </div>
                     <p>
                       {req.reasonCode ? <strong>[{formatCancelReasonCode(req.reasonCode)}] </strong> : null}
-                      {req.reasonNote || 'Không kèm ghi chú chi tiết.'}
+                      {req.reasonNote || t('Không kèm ghi chú chi tiết.')}
                     </p>
                     {req.responderName && (
                       <p>
-                        <strong>Phản hồi ({req.responderName}):</strong>{' '}
-                        {req.responseNote || 'Không có ghi chú phản hồi.'}
+                        <strong>{t('Phản hồi (')}{req.responderName}):</strong>{' '}
+                        {req.responseNote || t('Không có ghi chú phản hồi.')}
                       </p>
                     )}
                     <span className="dispute-muted-note">
-                      Gửi lúc {formatDateTime(req.createdAt)}
-                      {req.respondedAt ? ` · Phản hồi lúc ${formatDateTime(req.respondedAt)}` : ''}
+                      {t('Gửi lúc')} {formatDateTime(req.createdAt)}
+                      {req.respondedAt ? t(' · Phản hồi lúc {0}', formatDateTime(req.respondedAt)) : ''}
                     </span>
                   </li>
                 ))}
@@ -1096,19 +1097,19 @@ export default function DisputeDetailPage() {
           </section>
 
           {/* 6. Yêu cầu bổ sung bằng chứng & phản hồi */}
-          <section className="disputes-card" aria-label="Yêu cầu bổ sung bằng chứng">
-            <h2>Lịch sử yêu cầu bổ sung bằng chứng ({detail.evidenceRequests.length})</h2>
+          <section className="disputes-card" aria-label={t('Yêu cầu bổ sung bằng chứng')}>
+            <h2>{t('Lịch sử yêu cầu bổ sung bằng chứng (')}{detail.evidenceRequests.length})</h2>
             {detail.evidenceRequests.length === 0 ? (
-              <p className="dispute-muted-note">Chưa có yêu cầu bổ sung bằng chứng nào từ kiểm duyệt viên.</p>
+              <p className="dispute-muted-note">{t('Chưa có yêu cầu bổ sung bằng chứng nào từ kiểm duyệt viên.')}</p>
             ) : (
               <ul className="dispute-sublist">
                 {detail.evidenceRequests.map((req) => (
                   <li key={req.id} className="dispute-subcard">
                     <div className="dispute-subcard-header">
                       <div>
-                        <strong>Yêu cầu tới: {formatPartyRole(req.targetParty)}</strong>
+                        <strong>{t('Yêu cầu tới:')} {formatPartyRole(req.targetParty)}</strong>
                         <div className="dispute-muted-note">
-                          Người yêu cầu: {req.requestedByName} · Tạo lúc {formatDateTime(req.createdAt)} · Hạn bổ sung:{' '}
+                          {t('Người yêu cầu:')} {req.requestedByName} {t('· Tạo lúc')} {formatDateTime(req.createdAt)} {t('· Hạn bổ sung:')}{' '}
                           {formatDateTime(req.dueAt)}
                         </div>
                       </div>
@@ -1129,7 +1130,7 @@ export default function DisputeDetailPage() {
                     <p>{req.instruction}</p>
 
                     {req.responses.length === 0 ? (
-                      <p className="dispute-muted-note">Chưa có phản hồi từ bên được yêu cầu.</p>
+                      <p className="dispute-muted-note">{t('Chưa có phản hồi từ bên được yêu cầu.')}</p>
                     ) : (
                       <ul className="dispute-sublist">
                         {req.responses.map((response) => (
@@ -1151,7 +1152,7 @@ export default function DisputeDetailPage() {
                                     {
                                       key: `supplementary:${att.id}`,
                                       url: att.url,
-                                      label: att.originalFilename || `Ảnh bổ sung #${index + 1}`,
+                                      label: att.originalFilename || t('Ảnh bổ sung #{0}', index + 1),
                                     },
                                     subtitle,
                                   );
@@ -1169,10 +1170,10 @@ export default function DisputeDetailPage() {
           </section>
 
           {/* 7. Nhật ký trao đổi */}
-          <section className="disputes-card" aria-label="Nhật ký trao đổi">
-            <h2>Nhật ký trao đổi ({detail.chatMessages.length})</h2>
+          <section className="disputes-card" aria-label={t('Nhật ký trao đổi')}>
+            <h2>{t('Nhật ký trao đổi (')}{detail.chatMessages.length})</h2>
             {detail.chatMessages.length === 0 ? (
-              <p className="dispute-muted-note">Không có tin nhắn trao đổi nào giữa hai bên cho tin đăng này.</p>
+              <p className="dispute-muted-note">{t('Không có tin nhắn trao đổi nào giữa hai bên cho tin đăng này.')}</p>
             ) : (
               <ul className="dispute-chat-list">
                 {detail.chatMessages.map((msg) => (
@@ -1191,7 +1192,7 @@ export default function DisputeDetailPage() {
                     <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{msg.content}</p>
                     {msg.proposedPriceVnd != null && (
                       <span className="status-badge dispute-badge-neutral" style={{ width: 'fit-content' }}>
-                        Đề xuất giá: {formatVnd(msg.proposedPriceVnd)}
+                        {t('Đề xuất giá:')} {formatVnd(msg.proposedPriceVnd)}
                       </span>
                     )}
                   </li>
@@ -1201,10 +1202,10 @@ export default function DisputeDetailPage() {
           </section>
 
           {/* 8. Lịch sử trạng thái */}
-          <section className="disputes-card" aria-label="Lịch sử trạng thái">
-            <h2>Lịch sử trạng thái ({detail.timeline.length})</h2>
+          <section className="disputes-card" aria-label={t('Lịch sử trạng thái')}>
+            <h2>{t('Lịch sử trạng thái (')}{detail.timeline.length})</h2>
             {detail.timeline.length === 0 ? (
-              <p className="dispute-muted-note">Chưa có bản ghi lịch sử trạng thái.</p>
+              <p className="dispute-muted-note">{t('Chưa có bản ghi lịch sử trạng thái.')}</p>
             ) : (
               <ol className="dispute-timeline">
                 {detail.timeline.map((entry) => (
@@ -1222,7 +1223,7 @@ export default function DisputeDetailPage() {
                       {entry.fromStatus
                         ? `${formatOrderStatus(entry.fromStatus)} → ${formatOrderStatus(entry.toStatus)}`
                         : formatOrderStatus(entry.toStatus)}{' '}
-                      · Thực hiện bởi: {formatPartyRole(entry.actorRole)}
+                      {t('· Thực hiện bởi:')} {formatPartyRole(entry.actorRole)}
                     </div>
                     {entry.note && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{entry.note}</p>}
                   </li>
@@ -1233,7 +1234,7 @@ export default function DisputeDetailPage() {
         </div>
 
         {/* Cột phải: Bảng thao tác Kiểm duyệt viên */}
-        <aside className="dispute-actions-col" aria-label="Bảng xử lý kiểm duyệt">
+        <aside className="dispute-actions-col" aria-label={t('Bảng xử lý kiểm duyệt')}>
           {(stale || actionError) && (
             <div className="dispute-actions-inline-feedback" data-testid="actions-inline-feedback">
               {stale && <p className="notice notice-error">{stale}</p>}
@@ -1245,23 +1246,22 @@ export default function DisputeDetailPage() {
           <section className="disputes-card">
             <div>
               <p className="eyebrow" style={{ marginBottom: 6 }}>
-                QUYẾT ĐỊNH KIỂM DUYỆT
+                {t('QUYẾT ĐỊNH KIỂM DUYỆT')}
               </p>
-              <h2>Ra quyết định xử lý</h2>
+              <h2>{t('Ra quyết định xử lý')}</h2>
             </div>
 
             {!detail.decidable ? (
               <p className="notice" role="status">
-                Giao dịch này đang ở trạng thái <strong>{formatOrderStatus(detail.status)}</strong> nên không thể ra
-                quyết định bổ sung.
+                {t('Giao dịch này đang ở trạng thái')} <strong>{formatOrderStatus(detail.status)}</strong> {t('nên không thể ra quyết định bổ sung.')}
               </p>
             ) : (
               <>
                 {!allMediaLoaded && (
                   <p className="notice notice-error" data-testid="decision-disabled-hint">
                     {failedMediaCount > 0
-                      ? 'Nút "Xác nhận hoàn tất" và "Hủy giao dịch" đang bị vô hiệu hóa vì chưa tải được đầy đủ ảnh bàn giao/bằng chứng. Hãy tải lại ảnh bằng chứng trước khi quyết định.'
-                      : 'Đang tải đầy đủ ảnh bàn giao và bằng chứng trước khi mở khóa thao tác quyết định…'}
+                      ? t('Nút "Xác nhận hoàn tất" và "Hủy giao dịch" đang bị vô hiệu hóa vì chưa tải được đầy đủ ảnh bàn giao/bằng chứng. Hãy tải lại ảnh bằng chứng trước khi quyết định.')
+                      : t('Đang tải đầy đủ ảnh bàn giao và bằng chứng trước khi mở khóa thao tác quyết định…')}
                   </p>
                 )}
 
@@ -1273,7 +1273,7 @@ export default function DisputeDetailPage() {
                     disabled={decisionButtonsDisabled}
                     onClick={() => handleSelectConclusion('HOAN_TAT')}
                   >
-                    Xác nhận hoàn tất
+                    {t('Xác nhận hoàn tất')}
                   </button>
                   <button
                     type="button"
@@ -1282,7 +1282,7 @@ export default function DisputeDetailPage() {
                     disabled={decisionButtonsDisabled}
                     onClick={() => handleSelectConclusion('HUY')}
                   >
-                    Hủy giao dịch
+                    {t('Hủy giao dịch')}
                   </button>
                 </div>
 
@@ -1290,12 +1290,12 @@ export default function DisputeDetailPage() {
                   <form className="dispute-form" onSubmit={handleReviewDecision} noValidate>
                     <p className="notice">
                       {selectedConclusion === 'HOAN_TAT'
-                        ? 'Hoàn tất giao dịch: chuyển đồ vật sang Đã bán/Đã cho, lưu trữ tin đăng, vô hiệu mã OTP và mở hạn đánh giá 15 ngày cho người mua. Không thay đổi điểm uy tín.'
-                        : 'Hủy giao dịch: vô hiệu mã OTP, giải phóng đồ vật về Còn hàng và kiểm tra điều kiện công khai lại tin đăng (hoặc giữ Ẩn kèm lý do cho người bán). Không thay đổi điểm uy tín.'}
+                        ? t('Hoàn tất giao dịch: chuyển đồ vật sang Đã bán/Đã cho, lưu trữ tin đăng, vô hiệu mã OTP và mở hạn đánh giá 15 ngày cho người mua. Không thay đổi điểm uy tín.')
+                        : t('Hủy giao dịch: vô hiệu mã OTP, giải phóng đồ vật về Còn hàng và kiểm tra điều kiện công khai lại tin đăng (hoặc giữ Ẩn kèm lý do cho người bán). Không thay đổi điểm uy tín.')}
                     </p>
 
                     <label htmlFor="dispute-basis-input">
-                      Căn cứ quyết định ({MIN_BASIS}–{MAX_BASIS} ký tự)
+                      {t('Căn cứ quyết định (')}{MIN_BASIS}–{MAX_BASIS} {t('ký tự)')}
                       <textarea
                         id="dispute-basis-input"
                         rows={5}
@@ -1304,7 +1304,7 @@ export default function DisputeDetailPage() {
                         value={basis}
                         aria-invalid={Boolean(basisError)}
                         aria-describedby={basisError ? 'dispute-basis-error' : 'dispute-basis-help'}
-                        placeholder="Nêu rõ bằng chứng đã đối chiếu (ảnh bàn giao, lịch hẹn, trao đổi, phản hồi của hai bên) làm căn cứ cho kết luận…"
+                        placeholder={t('Nêu rõ bằng chứng đã đối chiếu (ảnh bàn giao, lịch hẹn, trao đổi, phản hồi của hai bên) làm căn cứ cho kết luận…')}
                         onChange={(event) => {
                           setBasis(event.target.value);
                           setBasisError('');
@@ -1313,7 +1313,7 @@ export default function DisputeDetailPage() {
                     </label>
 
                     <div className="dispute-field-footer">
-                      <span id="dispute-basis-help">Tối thiểu {MIN_BASIS} ký tự sau khi cắt khoảng trắng.</span>
+                      <span id="dispute-basis-help">{t('Tối thiểu')} {MIN_BASIS} {t('ký tự sau khi cắt khoảng trắng.')}</span>
                       <span>
                         {basis.trim().length}/{MAX_BASIS}
                       </span>
@@ -1335,7 +1335,7 @@ export default function DisputeDetailPage() {
                           data-testid="decision-review-btn"
                           disabled={decisionButtonsDisabled}
                         >
-                          Tiếp tục xác nhận
+                          {t('Tiếp tục xác nhận')}
                         </button>
                         <button
                           type="button"
@@ -1347,17 +1347,17 @@ export default function DisputeDetailPage() {
                             setConfirmingDecision(false);
                           }}
                         >
-                          Đóng
+                          {t('Đóng')}
                         </button>
                       </div>
                     ) : (
                       <div className="confirm-summary" data-testid="decision-confirm-box">
-                        <h4>Xác nhận gửi quyết định: {formatConclusion(selectedConclusion)}</h4>
+                        <h4>{t('Xác nhận gửi quyết định:')} {formatConclusion(selectedConclusion)}</h4>
                         <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
-                          <strong>Căn cứ:</strong> {basis.trim()}
+                          <strong>{t('Căn cứ:')}</strong> {basis.trim()}
                         </p>
                         <p className="dispute-muted-note">
-                          Thao tác này không thể hoàn tác và không làm thay đổi điểm uy tín của người mua hay người bán.
+                          {t('Thao tác này không thể hoàn tác và không làm thay đổi điểm uy tín của người mua hay người bán.')}
                         </p>
                         <div className="form-actions-inline">
                           <button
@@ -1370,8 +1370,8 @@ export default function DisputeDetailPage() {
                             onClick={() => void handleConfirmDecision()}
                           >
                             {activeAction === 'complete' || activeAction === 'cancel'
-                              ? 'Đang lưu quyết định…'
-                              : 'Xác nhận gửi quyết định'}
+                              ? t('Đang lưu quyết định…')
+                              : t('Xác nhận gửi quyết định')}
                           </button>
                           <button
                             type="button"
@@ -1379,7 +1379,7 @@ export default function DisputeDetailPage() {
                             disabled={busy}
                             onClick={() => setConfirmingDecision(false)}
                           >
-                            Chỉnh sửa căn cứ
+                            {t('Chỉnh sửa căn cứ')}
                           </button>
                         </div>
                       </div>
@@ -1392,38 +1392,37 @@ export default function DisputeDetailPage() {
 
           {/* Panel B: Yêu cầu bổ sung bằng chứng (UC-29 Alt 2) */}
           {detail.decidable && (
-            <section className="disputes-card" aria-label="Tạo yêu cầu bổ sung bằng chứng">
+            <section className="disputes-card" aria-label={t('Tạo yêu cầu bổ sung bằng chứng')}>
               <div>
                 <p className="eyebrow" style={{ marginBottom: 6 }}>
-                  LUỒNG THAY THẾ · BỔ SUNG BẰNG CHỨNG
+                  {t('LUỒNG THAY THẾ · BỔ SUNG BẰNG CHỨNG')}
                 </p>
-                <h2>Yêu cầu bổ sung bằng chứng</h2>
+                <h2>{t('Yêu cầu bổ sung bằng chứng')}</h2>
               </div>
 
               {hasActiveEvidenceRequest && (
                 <p className="notice" role="status" data-testid="active-evidence-lock-notice">
-                  Đang có một yêu cầu bổ sung bằng chứng ở trạng thái <strong>Đang chờ bổ sung</strong>. Vui lòng đợi
-                  phản hồi hoặc hết hạn trước khi gửi yêu cầu mới.
+                  {t('Đang có một yêu cầu bổ sung bằng chứng ở trạng thái')} <strong>{t('Đang chờ bổ sung')}</strong>{t('. Vui lòng đợi phản hồi hoặc hết hạn trước khi gửi yêu cầu mới.')}
                 </p>
               )}
 
               <form className="dispute-form" onSubmit={(event) => void handleSubmitEvidenceRequest(event)} noValidate>
                 <label htmlFor="evidence-target-party">
-                  Bên cần bổ sung
+                  {t('Bên cần bổ sung')}
                   <select
                     id="evidence-target-party"
                     value={targetParty}
                     disabled={busy || refreshing || hasActiveEvidenceRequest}
                     onChange={(event) => setTargetParty(event.target.value as EvidenceTargetParty)}
                   >
-                    <option value="BUYER">Người mua</option>
-                    <option value="SELLER">Người bán</option>
-                    <option value="BOTH">Cả hai bên</option>
+                    <option value="BUYER">{t('Người mua')}</option>
+                    <option value="SELLER">{t('Người bán')}</option>
+                    <option value="BOTH">{t('Cả hai bên')}</option>
                   </select>
                 </label>
 
                 <label htmlFor="evidence-instruction-input">
-                  Nội dung cần cung cấp ({MIN_EVIDENCE_INSTRUCTION}–{MAX_EVIDENCE_INSTRUCTION} ký tự)
+                  {t('Nội dung cần cung cấp (')}{MIN_EVIDENCE_INSTRUCTION}–{MAX_EVIDENCE_INSTRUCTION} {t('ký tự)')}
                   <textarea
                     id="evidence-instruction-input"
                     rows={4}
@@ -1432,7 +1431,7 @@ export default function DisputeDetailPage() {
                     value={instruction}
                     aria-invalid={Boolean(evidenceInstructionError)}
                     aria-describedby={evidenceInstructionError ? 'evidence-instruction-error' : undefined}
-                    placeholder="Ví dụ: Đề nghị người mua cung cấp ảnh chụp sản phẩm hoặc xác nhận thời điểm đã gặp giao nhận…"
+                    placeholder={t('Ví dụ: Đề nghị người mua cung cấp ảnh chụp sản phẩm hoặc xác nhận thời điểm đã gặp giao nhận…')}
                     onChange={(event) => {
                       setInstruction(event.target.value);
                       setEvidenceInstructionError('');
@@ -1447,7 +1446,7 @@ export default function DisputeDetailPage() {
                 )}
 
                 <label htmlFor="evidence-due-hours">
-                  Thời hạn phản hồi (giờ, mặc định 48 giờ)
+                  {t('Thời hạn phản hồi (giờ, mặc định 48 giờ)')}
                   <input
                     id="evidence-due-hours"
                     type="number"
@@ -1476,7 +1475,7 @@ export default function DisputeDetailPage() {
                   data-testid="submit-evidence-request-btn"
                   disabled={busy || refreshing || hasActiveEvidenceRequest}
                 >
-                  {activeAction === 'evidence' ? 'Đang gửi yêu cầu…' : 'Gửi yêu cầu bổ sung'}
+                  {activeAction === 'evidence' ? t('Đang gửi yêu cầu…') : t('Gửi yêu cầu bổ sung')}
                 </button>
               </form>
             </section>

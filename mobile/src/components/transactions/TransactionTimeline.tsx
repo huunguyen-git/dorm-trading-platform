@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
@@ -53,6 +54,7 @@ export function TransactionTimeline({
   defaultExpanded = false,
   testID = 'transaction-timeline',
 }: TransactionTimelineProps) {
+  const t = useTranslation();
   const [expanded, setExpanded] = useState(defaultExpanded);
 
   if (!events || events.length === 0) {
@@ -69,20 +71,20 @@ export function TransactionTimeline({
           testID={`${testID}-toggle`}
           onPress={() => setExpanded((prev) => !prev)}
           accessibilityRole="button"
-          accessibilityLabel={expanded ? 'Thu gọn nhật ký giao dịch' : 'Xem toàn bộ nhật ký giao dịch'}
+          accessibilityLabel={expanded ? t('Thu gọn nhật ký giao dịch') : t('Xem toàn bộ nhật ký giao dịch')}
           accessibilityState={{ expanded }}
           style={({ pressed }) => [styles.headerRow, pressed && styles.pressed]}
         >
           <View style={styles.titleWrap}>
             <Text style={styles.title} accessibilityRole="header">
-              Nhật ký giao dịch
+              {t('Nhật ký giao dịch')}
             </Text>
             <View style={styles.countPill}>
-              <Text style={styles.countText}>{events.length} mốc</Text>
+              <Text style={styles.countText}>{events.length} {t('mốc')}</Text>
             </View>
           </View>
           <View style={styles.toggleRight}>
-            <Text style={styles.toggleLabel}>{expanded ? 'Thu gọn' : 'Xem tất cả'}</Text>
+            <Text style={styles.toggleLabel}>{expanded ? t('Thu gọn') : t('Xem tất cả')}</Text>
             <Icon
               name={expanded ? 'chevron-up' : 'chevron-down'}
               size={16}
@@ -94,10 +96,10 @@ export function TransactionTimeline({
         <View style={styles.headerRow}>
           <View style={styles.titleWrap}>
             <Text style={styles.title} accessibilityRole="header">
-              Nhật ký giao dịch
+              {t('Nhật ký giao dịch')}
             </Text>
             <View style={styles.countPill}>
-              <Text style={styles.countText}>{events.length} mốc</Text>
+              <Text style={styles.countText}>{events.length} {t('mốc')}</Text>
             </View>
           </View>
         </View>
@@ -107,7 +109,7 @@ export function TransactionTimeline({
         {visibleEvents.map((event, index) => {
           const isLast = index === visibleEvents.length - 1;
           const timeStr = formatTransactionDateTime(event.createdAt);
-          const actorStr = TIMELINE_ACTOR_LABELS[event.actorRole] ?? 'Hệ thống';
+          const actorStr = TIMELINE_ACTOR_LABELS[event.actorRole] ?? t('Hệ thống');
           const statusStr = mapTransactionStatusLabel(event.toStatus);
           const dotColor = getTimelineDotColor(event, isLast);
 

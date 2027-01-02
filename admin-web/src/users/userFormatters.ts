@@ -1,3 +1,4 @@
+import { locale, translate } from '../i18n';
 import type { AccountStatus, RestrictionType, StudentStatus, TransactionRole } from './userAdminApi';
 
 const DATA_IMAGE_CARD_PATTERN = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i;
@@ -71,21 +72,21 @@ export function getAccountStatusBadge(
 ): { label: string; className: string } {
   if (accountStatus === 'BI_KHOA') {
     if (restrictionType === 'KHOA_TAM_THOI') {
-      return { label: 'Khóa tạm thời', className: 'status-badge status-badge-temp-lock' };
+      return { label: translate('Khóa tạm thời'), className: 'status-badge status-badge-temp-lock' };
     }
     if (restrictionType === 'KHOA_VINH_VIEN') {
-      return { label: 'Khóa vĩnh viễn', className: 'status-badge status-badge-perm-lock' };
+      return { label: translate('Khóa vĩnh viễn'), className: 'status-badge status-badge-perm-lock' };
     }
-    return { label: 'Đang bị khóa', className: 'status-badge status-badge-temp-lock' };
+    return { label: translate('Đang bị khóa'), className: 'status-badge status-badge-temp-lock' };
   }
   if (accountStatus === 'HOAT_DONG') {
-    return { label: 'Đang hoạt động', className: 'status-badge status-badge-active' };
+    return { label: translate('Đang hoạt động'), className: 'status-badge status-badge-active' };
   }
   if (accountStatus === 'CHO_KICH_HOAT') {
-    return { label: 'Chờ kích hoạt', className: 'status-badge status-badge-pending' };
+    return { label: translate('Chờ kích hoạt'), className: 'status-badge status-badge-pending' };
   }
   if (accountStatus === 'VO_HIEU_HOA') {
-    return { label: 'Vô hiệu hóa', className: 'status-badge status-badge-disabled' };
+    return { label: translate('Vô hiệu hóa'), className: 'status-badge status-badge-disabled' };
   }
   return { label: accountStatus, className: 'status-badge' };
 }
@@ -94,67 +95,67 @@ export function formatAccountStatusLabel(status: string | null | undefined): str
   if (!status) return '—';
   switch (status) {
     case 'CHO_KICH_HOAT':
-      return 'Chờ kích hoạt';
+      return translate('Chờ kích hoạt');
     case 'HOAT_DONG':
-      return 'Đang hoạt động';
+      return translate('Đang hoạt động');
     case 'BI_KHOA':
-      return 'Đang bị khóa';
+      return translate('Đang bị khóa');
     case 'VO_HIEU_HOA':
-      return 'Vô hiệu hóa';
+      return translate('Vô hiệu hóa');
     default:
       return status;
   }
 }
 
 export function formatStudentStatus(status: StudentStatus | string): string {
-  if (status === 'DANG_HOC') return 'Đang học';
-  if (status === 'DA_TOT_NGHIEP') return 'Đã tốt nghiệp';
+  if (status === 'DANG_HOC') return translate('Đang học');
+  if (status === 'DA_TOT_NGHIEP') return translate('Đã tốt nghiệp');
   return status;
 }
 
 export function formatSystemRole(role: string): string {
   switch (role) {
     case 'SENIOR_ADMIN':
-      return 'Quản trị viên cấp cao';
+      return translate('Quản trị viên cấp cao');
     case 'MODERATOR':
-      return 'Kiểm duyệt viên';
+      return translate('Kiểm duyệt viên');
     case 'MEMBER':
-      return 'Thành viên';
+      return translate('Thành viên');
     default:
       return role;
   }
 }
 
 export function formatTransactionRole(role: TransactionRole | string): string {
-  if (role === 'BUYER') return 'Người mua';
-  if (role === 'SELLER') return 'Người bán';
+  if (role === 'BUYER') return translate('Người mua');
+  if (role === 'SELLER') return translate('Người bán');
   return role;
 }
 
 export function formatTransactionStatus(status: string): string {
   switch (status) {
     case 'YEU_CAU':
-      return 'Chờ chấp nhận';
+      return translate('Chờ chấp nhận');
     case 'GIU_CHO':
     case 'DANG_GIU_CHO':
-      return 'Đang giữ chỗ';
+      return translate('Đang giữ chỗ');
     case 'DA_HEN_GIAO':
-      return 'Đã hẹn giao';
+      return translate('Đã hẹn giao');
     case 'DANG_GIAO':
-      return 'Đang giao dịch';
+      return translate('Đang giao dịch');
     case 'CHO_XAC_NHAN':
-      return 'Chờ xác nhận bàn giao';
+      return translate('Chờ xác nhận bàn giao');
     case 'DA_BAO_GIAO':
-      return 'Đã báo giao';
+      return translate('Đã báo giao');
     case 'CHO_XU_LY':
-      return 'Chờ xử lý';
+      return translate('Chờ xử lý');
     case 'HOAN_TAT':
-      return 'Hoàn tất';
+      return translate('Hoàn tất');
     case 'HUY':
     case 'DA_HUY':
-      return 'Đã hủy';
+      return translate('Đã hủy');
     case 'TRANH_CHAP':
-      return 'Đang tranh chấp';
+      return translate('Đang tranh chấp');
     default:
       return status;
   }
@@ -163,15 +164,15 @@ export function formatTransactionStatus(status: string): string {
 export function formatReputationChangeType(changeType: string): string {
   switch (changeType) {
     case 'KHOI_TAO_KICH_HOAT':
-      return 'Khởi tạo khi kích hoạt';
+      return translate('Khởi tạo khi kích hoạt');
     case 'XU_PHAT_THANG_PHAT':
-      return 'Xử phạt theo thang phạt';
+      return translate('Xử phạt theo thang phạt');
     case 'DIEU_CHINH_KIEM_DUYET':
-      return 'Điều chỉnh kiểm duyệt';
+      return translate('Điều chỉnh kiểm duyệt');
     case 'DANH_GIA_GIAO_DICH':
-      return 'Đánh giá giao dịch';
+      return translate('Đánh giá giao dịch');
     case 'KHIEU_NAI_HOAN_DIEM':
-      return 'Khiếu nại hoàn điểm';
+      return translate('Khiếu nại hoàn điểm');
     default:
       return changeType;
   }
@@ -180,37 +181,37 @@ export function formatReputationChangeType(changeType: string): string {
 export function formatModerationActionType(actionType: string): string {
   switch (actionType) {
     case 'UPDATE_IDENTITY':
-      return 'Cập nhật hồ sơ định danh';
+      return translate('Cập nhật hồ sơ định danh');
     case 'LOCK_TEMPORARY':
-      return 'Khóa tạm thời';
+      return translate('Khóa tạm thời');
     case 'LOCK_PERMANENT':
-      return 'Khóa vĩnh viễn';
+      return translate('Khóa vĩnh viễn');
     case 'UNLOCK_MANUAL':
-      return 'Mở khóa thủ công';
+      return translate('Mở khóa thủ công');
     case 'UNLOCK_EXPIRED_TEMP':
-      return 'Tự mở khóa khi hết hạn';
+      return translate('Tự mở khóa khi hết hạn');
     case 'THRESHOLD_LOCK_TEMPORARY':
-      return 'Tự khóa tạm theo ngưỡng điểm';
+      return translate('Tự khóa tạm theo ngưỡng điểm');
     case 'THRESHOLD_LOCK_PERMANENT':
-      return 'Tự khóa vĩnh viễn theo ngưỡng điểm';
+      return translate('Tự khóa vĩnh viễn theo ngưỡng điểm');
     case 'DELETE_ACCOUNT_SELF':
-      return 'Người dùng tự xóa tài khoản';
+      return translate('Người dùng tự xóa tài khoản');
     case 'DELETE_ACCOUNT_MODERATOR':
-      return 'Kiểm duyệt viên xóa tài khoản';
+      return translate('Kiểm duyệt viên xóa tài khoản');
     default:
       return actionType;
   }
 }
 
 export function formatVnd(amount: number): string {
-  return `${new Intl.NumberFormat('vi-VN').format(amount)} ₫`;
+  return `${new Intl.NumberFormat(locale()).format(amount)} ₫`;
 }
 
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('vi-VN', {
+  return new Intl.DateTimeFormat(locale(), {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',

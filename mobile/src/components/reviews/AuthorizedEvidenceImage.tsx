@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -41,6 +42,7 @@ export function AuthorizedEvidenceImage({
   testID,
   onRestricted,
 }: AuthorizedEvidenceImageProps) {
+  const t = useTranslation();
   const token = useSession((s) => s.token);
   const userId = useSession((s) => s.user?.id ?? '');
   const [dataUri, setDataUri] = useState<string | null>(null);
@@ -129,14 +131,14 @@ export function AuthorizedEvidenceImage({
         />
         {!compact ? (
           <Text style={[styles.errorText, darkSurface && styles.errorTextDark]}>
-            Không tải được ảnh bằng chứng.
+            {t('Không tải được ảnh bằng chứng.')}
           </Text>
         ) : null}
         <Pressable
           testID={testID ? `${testID}-retry` : undefined}
           hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel="Tải lại ảnh bằng chứng"
+          accessibilityLabel={t('Tải lại ảnh bằng chứng')}
           onPress={() => setRetryCount((n) => n + 1)}
           style={({ pressed }) => [
             styles.retryBtn,
@@ -145,7 +147,7 @@ export function AuthorizedEvidenceImage({
             pressed && styles.pressed,
           ]}
         >
-          <Text style={[styles.retryText, darkSurface && styles.retryTextDark]}>Thử lại</Text>
+          <Text style={[styles.retryText, darkSurface && styles.retryTextDark]}>{t('Thử lại')}</Text>
         </Pressable>
       </View>
     );
@@ -157,7 +159,7 @@ export function AuthorizedEvidenceImage({
       source={{ uri: dataUri }}
       style={style}
       resizeMode={resizeMode}
-      accessibilityLabel={accessibilityLabel ?? evidence.originalFilename ?? 'Ảnh bằng chứng'}
+      accessibilityLabel={accessibilityLabel ?? evidence.originalFilename ?? t('Ảnh bằng chứng')}
     />
   );
 }

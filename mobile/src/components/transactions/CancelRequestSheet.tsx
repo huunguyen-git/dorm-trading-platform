@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
@@ -24,6 +25,7 @@ export function CancelRequestSheet({
   submitting = false,
   error,
 }: CancelRequestSheetProps) {
+  const t = useTranslation();
   const [selectedCode, setSelectedCode] = useState<CancelReasonCode | null>(null);
   const [note, setNote] = useState('');
   const [validationError, setValidationError] = useState('');
@@ -40,12 +42,12 @@ export function CancelRequestSheet({
   const handleConfirm = async () => {
     if (submitting) return;
     if (!selectedCode) {
-      setValidationError('Vui lòng chọn lý do hủy.');
+      setValidationError(t('Vui lòng chọn lý do hủy.'));
       return;
     }
     const trimmed = note.trim();
     if (requiresNote && trimmed.length < 3) {
-      setValidationError('Vui lòng nhập ít nhất 3 ký tự cho lý do khác.');
+      setValidationError(t('Vui lòng nhập ít nhất 3 ký tự cho lý do khác.'));
       return;
     }
     setValidationError('');
@@ -61,7 +63,7 @@ export function CancelRequestSheet({
     <BottomSheet
       visible={visible}
       onClose={handleClose}
-      title="Yêu cầu hủy giao dịch"
+      title={t('Yêu cầu hủy giao dịch')}
       testID="cancel-request-sheet"
       footerSlot={
         <View style={styles.footerRow}>
@@ -70,7 +72,7 @@ export function CancelRequestSheet({
             disabled={submitting}
             onPress={handleClose}
             accessibilityRole="button"
-            accessibilityLabel="Đóng"
+            accessibilityLabel={t('Đóng')}
             style={({ pressed }) => [
               styles.secondaryBtn,
               submitting && styles.disabled,
@@ -78,7 +80,7 @@ export function CancelRequestSheet({
             ]}
           >
             <Text style={styles.secondaryBtnText} numberOfLines={1}>
-              Quay lại
+              {t('Quay lại')}
             </Text>
           </Pressable>
           <Pressable
@@ -86,7 +88,7 @@ export function CancelRequestSheet({
             disabled={submitting || !selectedCode}
             onPress={() => void handleConfirm()}
             accessibilityRole="button"
-            accessibilityLabel="Gửi yêu cầu hủy"
+            accessibilityLabel={t('Gửi yêu cầu hủy')}
             accessibilityState={{ disabled: submitting || !selectedCode, busy: submitting }}
             style={({ pressed }) => [
               styles.destructiveBtn,
@@ -95,7 +97,7 @@ export function CancelRequestSheet({
             ]}
           >
             <Text style={styles.destructiveBtnText} numberOfLines={1}>
-              {submitting ? 'Đang gửi…' : 'Gửi yêu cầu hủy'}
+              {submitting ? t('Đang gửi…') : t('Gửi yêu cầu hủy')}
             </Text>
           </Pressable>
         </View>
@@ -105,11 +107,11 @@ export function CancelRequestSheet({
         <InlineBanner
           testID="cancel-mutual-warning"
           tone="warning"
-          message="Cần bên kia đồng ý để hủy. Đồ vật vẫn được giữ trong lúc chờ."
+          message={t('Cần bên kia đồng ý để hủy. Đồ vật vẫn được giữ trong lúc chờ.')}
         />
 
         <View style={styles.chipsSection}>
-          <Text style={styles.fieldLabel}>Lý do hủy *</Text>
+          <Text style={styles.fieldLabel}>{t('Lý do hủy *')}</Text>
           <View style={styles.chipsWrap}>
             {CANCEL_REASON_OPTIONS.map((option) => {
               const selected = option.code === selectedCode;
@@ -152,9 +154,9 @@ export function CancelRequestSheet({
 
         <FormField
           testID="cancel-reason-note-input"
-          label={requiresNote ? 'Chi tiết lý do' : 'Ghi chú (không bắt buộc)'}
+          label={requiresNote ? t('Chi tiết lý do') : t('Ghi chú (không bắt buộc)')}
           required={requiresNote}
-          placeholder="Mô tả ngắn gọn tình trạng thực tế…"
+          placeholder={t('Mô tả ngắn gọn tình trạng thực tế…')}
           multiline
           maxLength={MAX_NOTE_LENGTH}
           value={note}
@@ -163,7 +165,7 @@ export function CancelRequestSheet({
             if (validationError) setValidationError('');
           }}
           editable={!submitting}
-          helperText={`${note.trim().length}/${MAX_NOTE_LENGTH} ký tự`}
+          helperText={t('{0}/{1} ký tự', note.trim().length, MAX_NOTE_LENGTH)}
           error={validationError || undefined}
         />
 

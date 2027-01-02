@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #305 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#305
 import { useContext, useEffect, useRef, useState } from 'react';
 import {
@@ -62,6 +63,7 @@ export function BottomSheet({
   contentStyle,
   children,
 }: BottomSheetProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
   const insets = useContext(SafeAreaInsetsContext);
   const scrimOpacity = useRef(new Animated.Value(0)).current;
@@ -156,7 +158,7 @@ export function BottomSheet({
         <Pressable
           testID={testID ? `${testID}-scrim` : 'bottom-sheet-scrim'}
           accessibilityRole="button"
-          accessibilityLabel="Đóng bảng"
+          accessibilityLabel={t('Đóng bảng')}
           onPress={onClose}
           style={StyleSheet.absoluteFill}
         >
@@ -215,7 +217,7 @@ export function BottomSheet({
                   onPress={onClose}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="Đóng"
+                  accessibilityLabel={t('Đóng')}
                   style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
                 >
                   <Icon name="x" size={18} color={semantic.color.textSecondary} />

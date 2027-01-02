@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import {
   api,
   ApiError,
@@ -81,21 +82,21 @@ export function extractTransactionError(
   const friendlyByCode: Record<string, string> = {
     OTP_INVALID:
       typeof remainingAttempts === 'number'
-        ? `Mã không đúng, còn ${remainingAttempts}/${maxAttempts ?? 5} lượt.`
-        : 'Mã không đúng. Vui lòng thử lại.',
-    OTP_EXPIRED: 'Mã đã hết hạn. Hãy gửi lại mã mới.',
+        ? translate('Mã không đúng, còn {0}/{1} lượt.', remainingAttempts, maxAttempts ?? 5)
+        : translate('Mã không đúng. Vui lòng thử lại.'),
+    OTP_EXPIRED: translate('Mã đã hết hạn. Hãy gửi lại mã mới.'),
     OTP_ATTEMPTS_EXCEEDED:
-      'Đã nhập sai 5/5 lượt. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên.',
-    OTP_ALREADY_USED: 'Mã này đã được dùng hoặc giao dịch đã hoàn tất.',
-    HANDOVER_PHOTO_REQUIRED: 'Vui lòng thêm ít nhất 1 ảnh bàn giao.',
-    INVALID_MEDIA: 'Định dạng ảnh chưa hỗ trợ. Chọn JPEG, PNG hoặc WebP.',
-    FILE_TOO_LARGE: 'Ảnh vượt quá giới hạn 5MB.',
-    VERSION_CONFLICT: 'Giao dịch vừa được cập nhật. Hãy tải lại trạng thái mới nhất.',
-    INVALID_STATE_TRANSITION: 'Không thể thực hiện thao tác này lúc này. Hãy tải lại giao dịch.',
-    CANCEL_REQUEST_ALREADY_PENDING: 'Đang có yêu cầu hủy chờ phản hồi.',
-    TRANSACTION_FORBIDDEN: 'Bạn không có quyền truy cập giao dịch này.',
-    TRANSACTION_NOT_FOUND: 'Không tìm thấy giao dịch.',
-    INVALID_INPUT: 'Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.',
+      translate('Đã nhập sai 5/5 lượt. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên.'),
+    OTP_ALREADY_USED: translate('Mã này đã được dùng hoặc giao dịch đã hoàn tất.'),
+    HANDOVER_PHOTO_REQUIRED: translate('Vui lòng thêm ít nhất 1 ảnh bàn giao.'),
+    INVALID_MEDIA: translate('Định dạng ảnh chưa hỗ trợ. Chọn JPEG, PNG hoặc WebP.'),
+    FILE_TOO_LARGE: translate('Ảnh vượt quá giới hạn 5MB.'),
+    VERSION_CONFLICT: translate('Giao dịch vừa được cập nhật. Hãy tải lại trạng thái mới nhất.'),
+    INVALID_STATE_TRANSITION: translate('Không thể thực hiện thao tác này lúc này. Hãy tải lại giao dịch.'),
+    CANCEL_REQUEST_ALREADY_PENDING: translate('Đang có yêu cầu hủy chờ phản hồi.'),
+    TRANSACTION_FORBIDDEN: translate('Bạn không có quyền truy cập giao dịch này.'),
+    TRANSACTION_NOT_FOUND: translate('Không tìm thấy giao dịch.'),
+    INVALID_INPUT: translate('Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.'),
   };
 
   const hasCleanServerMsg = Boolean(rawMessage && !rawMessage.startsWith('API '));
@@ -164,13 +165,13 @@ function bytesToBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(bytes).toString('base64');
   }
-  throw new Error('Thiết bị không hỗ trợ giải mã ảnh riêng tư.');
+  throw new Error(translate('Thiết bị không hỗ trợ giải mã ảnh riêng tư.'));
 }
 
 export async function fetchHandoverPhotoDataUri(photoUrl: string): Promise<string | null> {
   const path = normalizeHandoverAttachmentPath(photoUrl);
   if (!path) {
-    throw new Error('Đường dẫn ảnh bàn giao không hợp lệ.');
+    throw new Error(translate('Đường dẫn ảnh bàn giao không hợp lệ.'));
   }
   const file = await attachment(path);
   if (!file) return null;
@@ -236,14 +237,14 @@ export async function reportDelivered(
   if (!Array.isArray(payload.photos) || payload.photos.length === 0) {
     throw new ApiError(
       400,
-      'Vui lòng thêm ít nhất 1 ảnh bàn giao.',
+      translate('Vui lòng thêm ít nhất 1 ảnh bàn giao.'),
       'HANDOVER_PHOTO_REQUIRED',
     );
   }
   if (payload.photos.length > MAX_HANDOVER_PHOTOS) {
     throw new ApiError(
       400,
-      `Chỉ có thể đính kèm tối đa ${MAX_HANDOVER_PHOTOS} ảnh bàn giao.`,
+      translate('Chỉ có thể đính kèm tối đa {0} ảnh bàn giao.', MAX_HANDOVER_PHOTOS),
       'INVALID_MEDIA',
     );
   }
@@ -252,7 +253,7 @@ export async function reportDelivered(
   for (const photo of payload.photos) {
     const check = validateImageAsset(photo);
     if (!check.valid || !check.mimeType) {
-      throw new ApiError(400, check.error ?? 'Ảnh bàn giao không hợp lệ.', 'INVALID_MEDIA');
+      throw new ApiError(400, check.error ?? translate('Ảnh bàn giao không hợp lệ.'), 'INVALID_MEDIA');
     }
     validated.push({ asset: photo, mimeType: check.mimeType });
   }

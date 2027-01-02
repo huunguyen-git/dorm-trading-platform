@@ -1,3 +1,4 @@
+import { systemText, useTranslation } from '../i18n';
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -66,6 +67,7 @@ import { UserAvatar } from '../components/ui/UserAvatar';
 import { component, primitive, semantic } from '../theme';
 
 export default function OrderDetailScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'OrderDetail'>>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -113,7 +115,7 @@ export default function OrderDetailScreen() {
 
   const [actionNotice, setActionNotice] = useState(
     params.justCreated
-      ? 'Đã gửi yêu cầu giữ chỗ thành công. Vui lòng chờ người bán phản hồi để chính thức giữ đồ.'
+      ? t('Đã gửi yêu cầu giữ chỗ thành công. Vui lòng chờ người bán phản hồi để chính thức giữ đồ.')
       : '',
   );
   const [actionError, setActionError] = useState('');
@@ -142,11 +144,11 @@ export default function OrderDetailScreen() {
 
   const timePresets = useMemo(
     () => [
-      { label: 'Ngày mai 10:00', value: buildPresetMeetingTime(1, 10) },
-      { label: 'Ngày mai 18:00', value: buildPresetMeetingTime(1, 18) },
-      { label: '2 ngày nữa 17:00', value: buildPresetMeetingTime(2, 17) },
+      { label: t('Ngày mai 10:00'), value: buildPresetMeetingTime(1, 10) },
+      { label: t('Ngày mai 18:00'), value: buildPresetMeetingTime(1, 18) },
+      { label: t('2 ngày nữa 17:00'), value: buildPresetMeetingTime(2, 17) },
     ],
-    [],
+    [t],
   );
 
   const skipInitialFocusRef = useRef(true);
@@ -338,8 +340,8 @@ export default function OrderDetailScreen() {
     const res = await createReview(order.id, payload);
     setActionNotice(
       res.review.status === 'CHO_XET'
-        ? 'Đã gửi đánh giá 1–3 sao. Đánh giá đang ở trạng thái Chờ kiểm duyệt và chưa trừ điểm người bán.'
-        : 'Đã gửi đánh giá thành công và công khai trên hồ sơ người bán.',
+        ? t('Đã gửi đánh giá 1–3 sao. Đánh giá đang ở trạng thái Chờ kiểm duyệt và chưa trừ điểm người bán.')
+        : t('Đã gửi đánh giá thành công và công khai trên hồ sơ người bán.'),
     );
     void loadOrderDetail(order.id);
   };
@@ -351,8 +353,8 @@ export default function OrderDetailScreen() {
     const res = await editReview(reviewId, order.id, payload);
     setActionNotice(
       res.review.status === 'CHO_XET'
-        ? 'Đã lưu thay đổi đánh giá. Phiên bản mới đang chờ Kiểm duyệt viên xem xét.'
-        : 'Đã lưu thay đổi đánh giá và cập nhật hiển thị công khai.',
+        ? t('Đã lưu thay đổi đánh giá. Phiên bản mới đang chờ Kiểm duyệt viên xem xét.')
+        : t('Đã lưu thay đổi đánh giá và cập nhật hiển thị công khai.'),
     );
     void loadOrderDetail(order.id);
   };
@@ -364,8 +366,8 @@ export default function OrderDetailScreen() {
     const res = await removeReview(reviewId, order.id, expectedVersion);
     setActionNotice(
       res.orderReviewState.canReview
-        ? 'Đã xóa đánh giá và hoàn lại tác động điểm (nếu có). Bạn có thể đánh giá lại trong hạn 15 ngày.'
-        : 'Đã xóa đánh giá và hoàn lại tác động điểm (nếu có).',
+        ? t('Đã xóa đánh giá và hoàn lại tác động điểm (nếu có). Bạn có thể đánh giá lại trong hạn 15 ngày.')
+        : t('Đã xóa đánh giá và hoàn lại tác động điểm (nếu có).'),
     );
     void loadOrderDetail(order.id);
   };
@@ -389,7 +391,7 @@ export default function OrderDetailScreen() {
       return true;
     } catch (err) {
       if (!isRestrictedError(err)) {
-        const parsed = extractApiError(err, 'Thao tác không thành công. Vui lòng thử lại.');
+        const parsed = extractApiError(err, t('Thao tác không thành công. Vui lòng thử lại.'));
         setActionError(parsed.message);
       }
       return false;
@@ -400,16 +402,16 @@ export default function OrderDetailScreen() {
     if (!order || !order.viewer.canAccept || submitting) return;
     const itemSummary =
       order.items.length >= 2
-        ? `Toàn bộ ${order.items.length} đồ vật trong combo sẽ được khóa giữ chỗ nguyên bộ.`
-        : 'Đồ vật trong tin sẽ chuyển sang trạng thái Đang giữ chỗ.';
-    Alert.alert('Chấp nhận giữ chỗ', `${itemSummary} Bạn xác nhận chấp nhận yêu cầu này?`, [
-      { text: 'Hủy', style: 'cancel' },
+        ? t('Toàn bộ {0} đồ vật trong combo sẽ được khóa giữ chỗ nguyên bộ.', order.items.length)
+        : t('Đồ vật trong tin sẽ chuyển sang trạng thái Đang giữ chỗ.');
+    Alert.alert(t('Chấp nhận giữ chỗ'), t('{0} Bạn xác nhận chấp nhận yêu cầu này?', itemSummary), [
+      { text: t('Hủy'), style: 'cancel' },
       {
-        text: 'Chấp nhận giữ chỗ',
+        text: t('Chấp nhận giữ chỗ'),
         onPress: () =>
           void runAction(async () => {
             await accept(order.id, order.version);
-          }, 'Đã chấp nhận giữ chỗ thành công. Hai bên có thể thống nhất lịch giao nhận.'),
+          }, t('Đã chấp nhận giữ chỗ thành công. Hai bên có thể thống nhất lịch giao nhận.')),
       },
     ]);
   };
@@ -418,7 +420,7 @@ export default function OrderDetailScreen() {
     if (!order || !order.viewer.canReject || submitting) return;
     const ok = await runAction(async () => {
       await reject(order.id, reasonText.trim() || undefined, order.version);
-    }, 'Đã từ chối yêu cầu giữ chỗ.');
+    }, t('Đã từ chối yêu cầu giữ chỗ.'));
     if (ok) {
       setRejectSheetOpen(false);
       setReasonText('');
@@ -433,8 +435,8 @@ export default function OrderDetailScreen() {
         await cancel(order.id, reasonText.trim() || undefined, order.version);
       },
       isWithdrawPending
-        ? 'Đã rút yêu cầu giữ chỗ.'
-        : 'Đã hủy giữ chỗ và cập nhật khả dụng đồ vật.',
+        ? t('Đã rút yêu cầu giữ chỗ.')
+        : t('Đã hủy giữ chỗ và cập nhật khả dụng đồ vật.'),
     );
     if (ok) {
       setCancelSheetOpen(false);
@@ -451,7 +453,7 @@ export default function OrderDetailScreen() {
       order.meetingLocation ??
         order.pendingScheduleProposal?.proposedLocation ??
         order.listing.locationName ??
-        QUICK_MEETING_LOCATIONS[0],
+        systemText(QUICK_MEETING_LOCATIONS[0]),
     );
     setScheduleSheetOpen(true);
   };
@@ -463,15 +465,15 @@ export default function OrderDetailScreen() {
 
     const iso = parseMeetingTimeInput(scheduleTimeText);
     if (!iso) {
-      setScheduleTimeError('Định dạng thời gian không hợp lệ. Dùng YYYY-MM-DD HH:mm.');
+      setScheduleTimeError(t('Định dạng thời gian không hợp lệ. Dùng YYYY-MM-DD HH:mm.'));
       return;
     }
     if (new Date(iso).getTime() <= Date.now()) {
-      setScheduleTimeError('Thời gian hẹn giao nhận phải ở tương lai.');
+      setScheduleTimeError(t('Thời gian hẹn giao nhận phải ở tương lai.'));
       return;
     }
     if (!scheduleLocation.trim()) {
-      setScheduleLocationError('Vui lòng nhập địa điểm giao nhận.');
+      setScheduleLocationError(t('Vui lòng nhập địa điểm giao nhận.'));
       return;
     }
 
@@ -482,7 +484,7 @@ export default function OrderDetailScreen() {
         note: scheduleNote.trim() || null,
         expectedVersion: order.version,
       });
-    }, 'Đã gửi đề xuất lịch hẹn. Vui lòng chờ bên còn lại xác nhận.');
+    }, t('Đã gửi đề xuất lịch hẹn. Vui lòng chờ bên còn lại xác nhận.'));
 
     if (ok) {
       setScheduleSheetOpen(false);
@@ -494,15 +496,15 @@ export default function OrderDetailScreen() {
     if (!order || submitting) return;
     void runAction(async () => {
       await confirmSchedule(order.id, proposalId);
-    }, 'Hai bên đã thống nhất thời gian và địa điểm giao nhận.');
+    }, t('Hai bên đã thống nhất thời gian và địa điểm giao nhận.'));
   };
 
   const handleConfirmRejectProposal = async (openCounterProposal = false) => {
     if (!order || !rejectProposalId || submitting) return;
-    const reason = scheduleRejectReason.trim() || 'Chưa phù hợp, đề xuất lịch khác.';
+    const reason = scheduleRejectReason.trim() || t('Chưa phù hợp, đề xuất lịch khác.');
     const ok = await runAction(async () => {
       await rejectSchedule(order.id, rejectProposalId, reason);
-    }, 'Đã phản hồi chưa đồng ý lịch hẹn. Hai bên có thể gửi đề xuất mới.');
+    }, t('Đã phản hồi chưa đồng ý lịch hẹn. Hai bên có thể gửi đề xuất mới.'));
     if (ok) {
       setRejectProposalId(null);
       setScheduleRejectReason('');
@@ -515,16 +517,16 @@ export default function OrderDetailScreen() {
   const handleStartDeliveryPress = () => {
     if (!order || !order.viewer.canStartDelivery || submitting) return;
     Alert.alert(
-      'Thông báo bắt đầu giao hàng',
-      'Xác nhận bắt đầu giao hàng theo lịch hẹn đã thống nhất. Ảnh bàn giao và mã hoàn tất 6 số sẽ thực hiện khi gặp mặt.',
+      t('Thông báo bắt đầu giao hàng'),
+      t('Xác nhận bắt đầu giao hàng theo lịch hẹn đã thống nhất. Ảnh bàn giao và mã hoàn tất 6 số sẽ thực hiện khi gặp mặt.'),
       [
-        { text: 'Chưa bắt đầu', style: 'cancel' },
+        { text: t('Chưa bắt đầu'), style: 'cancel' },
         {
-          text: 'Bắt đầu giao hàng',
+          text: t('Bắt đầu giao hàng'),
           onPress: () =>
             void runAction(async () => {
               await startDelivery(order.id, order.version);
-            }, 'Đã ghi nhận bắt đầu giao hàng và thông báo tới người mua.'),
+            }, t('Đã ghi nhận bắt đầu giao hàng và thông báo tới người mua.')),
         },
       ],
     );
@@ -534,7 +536,7 @@ export default function OrderDetailScreen() {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={semantic.color.accent} />
-        <Text style={styles.caption}>Đang tải chi tiết giao dịch…</Text>
+        <Text style={styles.caption}>{t('Đang tải chi tiết giao dịch…')}</Text>
       </View>
     );
   }
@@ -553,9 +555,9 @@ export default function OrderDetailScreen() {
               testID="order-detail-restricted-readonly-banner"
               tone="warning"
               icon="lock"
-              title="Chế độ xem hồ sơ tranh chấp"
-              message="Tài khoản đang bị hạn chế nên không thể mở đầy đủ chi tiết giao dịch. Bạn vẫn có thể theo dõi trạng thái xử lý tranh chấp và quyết định của Kiểm duyệt viên."
-              actionLabel="Tải lại"
+              title={t('Chế độ xem hồ sơ tranh chấp')}
+              message={t('Tài khoản đang bị hạn chế nên không thể mở đầy đủ chi tiết giao dịch. Bạn vẫn có thể theo dõi trạng thái xử lý tranh chấp và quyết định của Kiểm duyệt viên.')}
+              actionLabel={t('Tải lại')}
               actionTestID="order-detail-restricted-retry"
               onActionPress={refresh}
             />
@@ -565,7 +567,7 @@ export default function OrderDetailScreen() {
             fallbackStatus="CHO_XU_LY"
             isRestricted={true}
             refreshNonce={refreshNonce}
-            emptyFallbackMessage="Giao dịch này chưa có hồ sơ tranh chấp hoặc quá hạn để hiển thị."
+            emptyFallbackMessage={t('Giao dịch này chưa có hồ sơ tranh chấp hoặc quá hạn để hiển thị.')}
           />
         </ScrollView>
       </View>
@@ -578,9 +580,9 @@ export default function OrderDetailScreen() {
         <EmptyState
           testID="order-detail-error"
           icon="alert-circle"
-          title="Không thể mở giao dịch"
+          title={t('Không thể mở giao dịch')}
           subtitle={detailError}
-          primaryActionLabel="Thử lại"
+          primaryActionLabel={t('Thử lại')}
           onPrimaryAction={refresh}
         />
       </View>
@@ -609,10 +611,10 @@ export default function OrderDetailScreen() {
     (order.listing.status !== 'CONG_KHAI' ||
       order.items.some((item) => item.status !== 'KHA_DUNG'));
   const deliveryStateLabel = order.reportedDeliveredAt
-    ? `Đã báo đã giao lúc ${formatOrderDateTime(order.reportedDeliveredAt)}`
+    ? t('Đã báo đã giao lúc {0}', formatOrderDateTime(order.reportedDeliveredAt))
     : order.deliveryStartedAt
-      ? `Đã bắt đầu giao hàng lúc ${formatOrderDateTime(order.deliveryStartedAt)} (chưa báo đã giao)`
-      : 'Chưa bắt đầu giao hàng';
+      ? t('Đã bắt đầu giao hàng lúc {0} (chưa báo đã giao)', formatOrderDateTime(order.deliveryStartedAt))
+      : t('Chưa bắt đầu giao hàng');
 
   const sellerOtp = order.viewer.isSeller ? (order.handoverOtp ?? fallbackOtp) : null;
   const sellerOtpExhausted = Boolean(
@@ -661,10 +663,10 @@ export default function OrderDetailScreen() {
                 <CollapsibleAlert
                   testID="order-action-notice"
                   tone="success"
-                  title="Cập nhật giao dịch"
+                  title={t('Cập nhật giao dịch')}
                   message={actionNotice}
                   onDismiss={() => setActionNotice('')}
-                  dismissLabel="Đóng thông báo"
+                  dismissLabel={t('Đóng thông báo')}
                 />
               ) : null}
               {actionError ? (
@@ -688,7 +690,7 @@ export default function OrderDetailScreen() {
               />
               <View style={styles.roleChip}>
                 <Text style={styles.roleChipText}>
-                  {order.viewer.isSeller ? 'Bạn là Người bán' : 'Bạn là Người mua'}
+                  {order.viewer.isSeller ? t('Bạn là Người bán') : t('Bạn là Người mua')}
                 </Text>
               </View>
             </View>
@@ -702,9 +704,7 @@ export default function OrderDetailScreen() {
             />
 
             <Text style={styles.timestampsLine}>
-              {`Tạo ${formatOrderDateTime(order.createdAt)}${
-                order.reservedAt ? ` · Giữ chỗ ${formatOrderDateTime(order.reservedAt)}` : ''
-              }${order.completedAt ? ` · Hoàn tất ${formatOrderDateTime(order.completedAt)}` : ''}`}
+              {t('Tạo {0}{1}{2}', formatOrderDateTime(order.createdAt), order.reservedAt ? t(' · Giữ chỗ {0}', formatOrderDateTime(order.reservedAt)) : '', order.completedAt ? t(' · Hoàn tất {0}', formatOrderDateTime(order.completedAt)) : '')}
             </Text>
 
             {order.deliveryStartedAt && order.status === 'DANG_GIAO' ? (
@@ -712,10 +712,10 @@ export default function OrderDetailScreen() {
                 testID="delivery-started-banner"
                 tone="success"
                 icon="navigation"
-                title="Đã bắt đầu giao hàng"
-                message={`Bắt đầu lúc ${formatOrderDateTime(order.deliveryStartedAt)}. Chụp ảnh bàn giao và xác nhận khi gặp mặt.`}
+                title={t('Đã bắt đầu giao hàng')}
+                message={t('Bắt đầu lúc {0}. Chụp ảnh bàn giao và xác nhận khi gặp mặt.', formatOrderDateTime(order.deliveryStartedAt))}
                 actionLabel={
-                  order.viewer.isSeller ? 'Gửi ảnh & báo đã giao' : 'Mở màn hình bàn giao'
+                  order.viewer.isSeller ? t('Gửi ảnh & báo đã giao') : t('Mở màn hình bàn giao')
                 }
                 actionTestID="order-open-handover-button"
                 onActionPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
@@ -726,7 +726,7 @@ export default function OrderDetailScreen() {
               <InlineBanner
                 testID="order-cancelled-banner"
                 tone="neutral"
-                title="Lý do hủy"
+                title={t('Lý do hủy')}
                 message={order.cancelReason}
               />
             ) : null}
@@ -735,9 +735,9 @@ export default function OrderDetailScreen() {
               <InlineBanner
                 testID="post-delivery-cancel-notice"
                 tone="warning"
-                title="Đã ghi nhận báo đã giao"
-                message="Đã báo giao kèm ảnh. Muốn hủy cần hai bên đồng ý trên màn hình bàn giao."
-                actionLabel="Mở bàn giao & yêu cầu hủy"
+                title={t('Đã ghi nhận báo đã giao')}
+                message={t('Đã báo giao kèm ảnh. Muốn hủy cần hai bên đồng ý trên màn hình bàn giao.')}
+                actionLabel={t('Mở bàn giao & yêu cầu hủy')}
                 actionTestID="order-open-post-delivery-handover-button"
                 onActionPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
               />
@@ -747,8 +747,8 @@ export default function OrderDetailScreen() {
               <InlineBanner
                 testID="order-pending-unavailability-banner"
                 tone="warning"
-                title="Tin đăng hoặc đồ vật hiện không còn khả dụng"
-                message="Tin đăng không còn ở trạng thái công khai hoặc có đồ vật đang được giữ/đã chuyển giao ở giao dịch khác nên không thể chấp nhận giữ chỗ lúc này."
+                title={t('Tin đăng hoặc đồ vật hiện không còn khả dụng')}
+                message={t('Tin đăng không còn ở trạng thái công khai hoặc có đồ vật đang được giữ/đã chuyển giao ở giao dịch khác nên không thể chấp nhận giữ chỗ lúc này.')}
               />
             ) : null}
           </View>
@@ -763,7 +763,7 @@ export default function OrderDetailScreen() {
                     <View style={styles.sellerOtpIconBadge}>
                       <Icon name="key" size={14} color={semantic.color.accent} />
                     </View>
-                    <Text style={styles.sellerOtpTitle}>Mã xác nhận giao hàng</Text>
+                    <Text style={styles.sellerOtpTitle}>{t('Mã xác nhận giao hàng')}</Text>
                   </View>
                   {sellerOtpActive ? (
                     <Pressable
@@ -771,7 +771,7 @@ export default function OrderDetailScreen() {
                       onPress={() => setHideOrderOtp((prev) => !prev)}
                       hitSlop={8}
                       accessibilityRole="button"
-                      accessibilityLabel={hideOrderOtp ? 'Hiện mã xác nhận' : 'Ẩn mã xác nhận'}
+                      accessibilityLabel={hideOrderOtp ? t('Hiện mã xác nhận') : t('Ẩn mã xác nhận')}
                       style={({ pressed }) => [styles.otpEyeBtn, pressed && styles.pressed]}
                     >
                       <Icon
@@ -791,13 +791,13 @@ export default function OrderDetailScreen() {
                     showProgressBar
                     inactiveLabel={
                       sellerOtpExhausted
-                        ? 'Đã khóa (5/5 lượt)'
+                        ? t('Đã khóa (5/5 lượt)')
                         : sellerOtpExpired
-                          ? '00:00 · Hết hạn'
+                          ? t('00:00 · Hết hạn')
                           : sellerOtp.status === 'USED'
-                            ? 'Đã xác nhận'
+                            ? t('Đã xác nhận')
                             : sellerOtp.status === 'INVALIDATED'
-                              ? 'Đã đổi mã'
+                              ? t('Đã đổi mã')
                               : undefined
                     }
                     inactiveTone={
@@ -822,7 +822,7 @@ export default function OrderDetailScreen() {
                   <InlineBanner
                     testID="order-seller-otp-restricted-banner"
                     tone="danger"
-                    message="Tài khoản đang bị hạn chế nên không thể hiển thị hoặc cấp lại mã xác nhận."
+                    message={t('Tài khoản đang bị hạn chế nên không thể hiển thị hoặc cấp lại mã xác nhận.')}
                   />
                 ) : sellerOtpActive && sellerOtp?.inAppCode ? (
                   <View style={styles.sellerOtpCodeBox}>
@@ -834,13 +834,13 @@ export default function OrderDetailScreen() {
                       {hideOrderOtp ? '••• · •••' : formatOtpDisplay(sellerOtp.inAppCode)}
                     </Text>
                     <Text style={styles.sellerOtpCodeHint}>
-                      Đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.
+                      {t('Đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.')}
                     </Text>
                   </View>
                 ) : !sellerOtp && fallbackOtpLoading ? (
                   <View style={styles.sellerOtpLoadingRow} testID="order-seller-otp-loading">
                     <ActivityIndicator size="small" color={semantic.color.accent} />
-                    <Text style={styles.caption}>Đang tải mã xác nhận…</Text>
+                    <Text style={styles.caption}>{t('Đang tải mã xác nhận…')}</Text>
                   </View>
                 ) : (
                   <InlineBanner
@@ -848,14 +848,14 @@ export default function OrderDetailScreen() {
                     tone={sellerOtpExhausted ? 'danger' : 'warning'}
                     message={
                       !sellerOtp
-                        ? 'Chưa tải được mã xác nhận. Bấm Tải lại hoặc mở màn hình bàn giao để xem/cấp mã mới.'
+                        ? t('Chưa tải được mã xác nhận. Bấm Tải lại hoặc mở màn hình bàn giao để xem/cấp mã mới.')
                         : sellerOtpExhausted
-                          ? 'Người mua đã nhập sai 5/5 lượt. Mở màn hình bàn giao để cấp lại mã mới.'
+                          ? t('Người mua đã nhập sai 5/5 lượt. Mở màn hình bàn giao để cấp lại mã mới.')
                           : sellerOtpExpired
-                            ? 'Mã xác nhận đã hết hạn sau 10 phút. Mở màn hình bàn giao để cấp mã mới.'
-                            : 'Mã xác nhận hiện không còn hiệu lực. Mở màn hình bàn giao để cấp mã mới.'
+                            ? t('Mã xác nhận đã hết hạn sau 10 phút. Mở màn hình bàn giao để cấp mã mới.')
+                            : t('Mã xác nhận hiện không còn hiệu lực. Mở màn hình bàn giao để cấp mã mới.')
                     }
-                    actionLabel={!sellerOtp ? 'Tải lại' : undefined}
+                    actionLabel={!sellerOtp ? t('Tải lại') : undefined}
                     actionTestID={!sellerOtp ? 'order-seller-otp-retry' : undefined}
                     onActionPress={!sellerOtp ? refresh : undefined}
                   />
@@ -864,12 +864,12 @@ export default function OrderDetailScreen() {
                 <Pressable
                   testID="order-seller-otp-open-handover"
                   accessibilityRole="button"
-                  accessibilityLabel="Mở màn hình bàn giao"
+                  accessibilityLabel={t('Mở màn hình bàn giao')}
                   onPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
                   style={({ pressed }) => [styles.scheduleTriggerBtn, pressed && styles.pressed]}
                 >
                   <Icon name="truck" size={16} color={semantic.color.accent} />
-                  <Text style={styles.scheduleTriggerText}>Mở màn hình bàn giao</Text>
+                  <Text style={styles.scheduleTriggerText}>{t('Mở màn hình bàn giao')}</Text>
                 </Pressable>
               </View>
             </>
@@ -880,18 +880,18 @@ export default function OrderDetailScreen() {
               <View style={styles.sectionGap} />
               <View style={styles.section} testID="order-buyer-handover-card">
                 <SectionHeading
-                  title="Xác nhận nhận hàng"
-                  subtitle="Kiểm tra đồ thực tế và hỏi người bán mã xác nhận để hoàn tất đơn."
+                  title={t('Xác nhận nhận hàng')}
+                  subtitle={t('Kiểm tra đồ thực tế và hỏi người bán mã xác nhận để hoàn tất đơn.')}
                 />
                 <Pressable
                   testID="order-buyer-enter-otp-btn"
                   accessibilityRole="button"
-                  accessibilityLabel="Nhập mã xác nhận nhận hàng"
+                  accessibilityLabel={t('Nhập mã xác nhận nhận hàng')}
                   onPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
                   style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed]}
                 >
                   <Icon name="check-circle" size={16} color={component.button.primaryFg} />
-                  <Text style={styles.primaryBtnText}>Nhập mã xác nhận nhận hàng</Text>
+                  <Text style={styles.primaryBtnText}>{t('Nhập mã xác nhận nhận hàng')}</Text>
                 </Pressable>
               </View>
             </>
@@ -915,7 +915,7 @@ export default function OrderDetailScreen() {
             <Pressable
               testID="order-listing-link"
               accessibilityRole="button"
-              accessibilityLabel={`Xem tin đăng ${order.listing.title}`}
+              accessibilityLabel={t('Xem tin đăng {0}', order.listing.title)}
               onPress={() => navigation.navigate('Listing', { id: order.listing.id })}
               style={({ pressed }) => [styles.listingRow, pressed && styles.pressed]}
             >
@@ -942,18 +942,18 @@ export default function OrderDetailScreen() {
                       style={[styles.price, isFreeListing && !hasPriceDiff && styles.priceFree]}
                     >
                       {isFreeListing && !hasPriceDiff
-                        ? '0đ · Cho tặng'
+                        ? t('0đ · Cho tặng')
                         : hasPriceDiff
-                          ? `Giá thỏa thuận: ${formatExactVnd(order.agreedPriceVnd)}`
+                          ? t('Giá thỏa thuận: {0}', formatExactVnd(order.agreedPriceVnd))
                           : formatExactVnd(order.agreedPriceVnd)}
                     </Text>
                     {order.listing.isCombo ? (
-                      <StatusIndicator variant="soft" tone="accent" label="Combo nguyên bộ" />
+                      <StatusIndicator variant="soft" tone="accent" label={t('Combo nguyên bộ')} />
                     ) : null}
                   </View>
                   {hasPriceDiff ? (
                     <Text testID="order-detail-listed-price" style={styles.listedPriceText}>
-                      {`Giá niêm yết: ${isFreeListing ? '0đ · Cho tặng' : formatExactVnd(order.listing.listedPriceVnd)}`}
+                      {t('Giá niêm yết: {0}', isFreeListing ? t('0đ · Cho tặng') : formatExactVnd(order.listing.listedPriceVnd))}
                     </Text>
                   ) : null}
                 </View>
@@ -977,17 +977,17 @@ export default function OrderDetailScreen() {
                   </Text>
                   <View style={styles.verifiedTag}>
                     <Icon name="check-circle" size={11} color={semantic.color.freeFg} />
-                    <Text style={styles.verifiedTagText}>ĐHQG</Text>
+                    <Text style={styles.verifiedTagText}>{t('ĐHQG')}</Text>
                   </View>
                 </View>
                 <Text style={styles.caption}>
-                  {order.viewer.isSeller ? 'Người mua' : 'Người bán'}
+                  {order.viewer.isSeller ? t('Người mua') : t('Người bán')}
                 </Text>
               </View>
 
               <View style={styles.counterpartyMetrics}>
                 <Text style={styles.reputationScoreText}>
-                  Điểm uy tín: {counterparty.reputationScore}
+                  {t('Điểm uy tín:')} {counterparty.reputationScore}
                 </Text>
                 <StatusIndicator
                   variant="dot"
@@ -1003,15 +1003,15 @@ export default function OrderDetailScreen() {
                   <View style={styles.hintLine}>
                     <Icon name="clock" size={14} color={semantic.color.textSecondary} />
                     <Text style={styles.hintText}>
-                      Gợi ý ban đầu: {formatOrderDateTime(order.proposedMeetingTime)} ·{' '}
-                      {order.proposedMeetingLocation || 'Chưa ghi địa điểm'}
+                      {t('Gợi ý ban đầu:')} {formatOrderDateTime(order.proposedMeetingTime)} ·{' '}
+                      {order.proposedMeetingLocation || t('Chưa ghi địa điểm')}
                     </Text>
                   </View>
                 ) : null}
                 {order.note ? (
                   <View style={styles.hintLine}>
                     <Icon name="message-circle" size={14} color={semantic.color.textSecondary} />
-                    <Text style={styles.hintText}>Ghi chú: {order.note}</Text>
+                    <Text style={styles.hintText}>{t('Ghi chú:')} {order.note}</Text>
                   </View>
                 ) : null}
               </View>
@@ -1023,10 +1023,10 @@ export default function OrderDetailScreen() {
           {/* Section 3 — Physical Items in Order */}
           <View style={styles.section} testID="order-items-card">
             <SectionHeading
-              title={`Đồ vật trong giao dịch (${order.items.length})`}
+              title={t('Đồ vật trong giao dịch ({0})', order.items.length)}
               subtitle={
                 order.items.length >= 2
-                  ? 'Combo được giữ và hủy nguyên bộ, không tách lẻ.'
+                  ? t('Combo được giữ và hủy nguyên bộ, không tách lẻ.')
                   : undefined
               }
             />
@@ -1069,12 +1069,12 @@ export default function OrderDetailScreen() {
                         }
                         label={
                           item.status === 'DANG_GIU'
-                            ? 'Đang giữ'
+                            ? t('Đang giữ')
                             : item.status === 'DA_CHUYEN_GIAO'
-                              ? 'Đã chuyển giao'
+                              ? t('Đã chuyển giao')
                               : item.status === 'DA_XOA'
-                                ? 'Đã xóa khỏi kho'
-                                : 'Khả dụng'
+                                ? t('Đã xóa khỏi kho')
+                                : t('Khả dụng')
                         }
                       />
                     </View>
@@ -1090,8 +1090,8 @@ export default function OrderDetailScreen() {
               <View style={styles.sectionGap} />
               <View style={styles.section} testID="schedule-section">
                 <SectionHeading
-                  title="Lịch hẹn giao nhận"
-                  subtitle="Hai bên xác nhận lịch trước khi bắt đầu giao hàng."
+                  title={t('Lịch hẹn giao nhận')}
+                  subtitle={t('Hai bên xác nhận lịch trước khi bắt đầu giao hàng.')}
                 />
 
                 {order.scheduleConfirmed && order.meetingTime && order.meetingLocation ? (
@@ -1099,15 +1099,15 @@ export default function OrderDetailScreen() {
                     testID="confirmed-schedule-banner"
                     tone="success"
                     icon="check-circle"
-                    title="Lịch hẹn đã thống nhất"
-                    message={`${formatOrderDateTime(order.meetingTime)} tại ${order.meetingLocation}.`}
+                    title={t('Lịch hẹn đã thống nhất')}
+                    message={t('{0} tại {1}.', formatOrderDateTime(order.meetingTime), order.meetingLocation)}
                   />
                 ) : (
                   <InlineBanner
                     testID="unconfirmed-schedule-banner"
                     tone="neutral"
                     icon="clock"
-                    message="Chưa có lịch hẹn chung được hai bên xác nhận."
+                    message={t('Chưa có lịch hẹn chung được hai bên xác nhận.')}
                   />
                 )}
 
@@ -1115,7 +1115,7 @@ export default function OrderDetailScreen() {
                   <View style={styles.proposalBox} testID="pending-schedule-proposal">
                     <View style={styles.rowBetween}>
                       <Text style={styles.proposalAuthor}>
-                        Đề xuất bởi {order.pendingScheduleProposal.proposedByName}
+                        {t('Đề xuất bởi')} {order.pendingScheduleProposal.proposedByName}
                       </Text>
                       <StatusIndicator
                         variant="soft"
@@ -1139,7 +1139,7 @@ export default function OrderDetailScreen() {
                       </View>
                       {order.pendingScheduleProposal.note ? (
                         <Text style={styles.caption}>
-                          Ghi chú: {order.pendingScheduleProposal.note}
+                          {t('Ghi chú:')} {order.pendingScheduleProposal.note}
                         </Text>
                       ) : null}
                     </View>
@@ -1150,7 +1150,7 @@ export default function OrderDetailScreen() {
                           testID="reject-schedule-button"
                           disabled={submitting}
                           accessibilityRole="button"
-                          accessibilityLabel="Chưa đồng ý lịch hẹn"
+                          accessibilityLabel={t('Chưa đồng ý lịch hẹn')}
                           onPress={() => {
                             setActionError('');
                             setScheduleRejectReason('');
@@ -1161,13 +1161,13 @@ export default function OrderDetailScreen() {
                             pressed && styles.pressed,
                           ]}
                         >
-                          <Text style={styles.secondaryBtnText}>Chưa đồng ý</Text>
+                          <Text style={styles.secondaryBtnText}>{t('Chưa đồng ý')}</Text>
                         </Pressable>
                         <Pressable
                           testID="confirm-schedule-button"
                           disabled={submitting}
                           accessibilityRole="button"
-                          accessibilityLabel="Xác nhận lịch hẹn"
+                          accessibilityLabel={t('Xác nhận lịch hẹn')}
                           onPress={() => handleConfirmProposal(order.pendingScheduleProposal!.id)}
                           style={({ pressed }) => [
                             styles.primaryBtn,
@@ -1177,21 +1177,20 @@ export default function OrderDetailScreen() {
                           ]}
                         >
                           <Icon name="check" size={15} color={component.button.primaryFg} />
-                          <Text style={styles.primaryBtnText}>Xác nhận lịch hẹn</Text>
+                          <Text style={styles.primaryBtnText}>{t('Xác nhận lịch hẹn')}</Text>
                         </Pressable>
                       </View>
                     ) : order.pendingScheduleProposal.canReject ? (
                       <View style={styles.proposalDetails}>
                         <Text style={styles.waitingText} testID="expired-schedule-proposal-notice">
-                          Đề xuất lịch hẹn này đã quá thời gian dự kiến nên không thể xác nhận. Bạn
-                          có thể từ chối hoặc đề xuất lại lịch mới.
+                          {t('Đề xuất lịch hẹn này đã quá thời gian dự kiến nên không thể xác nhận. Bạn có thể từ chối hoặc đề xuất lại lịch mới.')}
                         </Text>
                         <View style={styles.rowActions}>
                           <Pressable
                             testID="reject-schedule-button"
                             disabled={submitting}
                             accessibilityRole="button"
-                            accessibilityLabel="Chưa đồng ý lịch hẹn"
+                            accessibilityLabel={t('Chưa đồng ý lịch hẹn')}
                             onPress={() => {
                               setActionError('');
                               setScheduleRejectReason('');
@@ -1202,13 +1201,13 @@ export default function OrderDetailScreen() {
                               pressed && styles.pressed,
                             ]}
                           >
-                            <Text style={styles.secondaryBtnText}>Chưa đồng ý</Text>
+                            <Text style={styles.secondaryBtnText}>{t('Chưa đồng ý')}</Text>
                           </Pressable>
                         </View>
                       </View>
                     ) : (
                       <Text style={styles.waitingText} testID="waiting-counterparty-schedule">
-                        Đang chờ bên còn lại xác nhận đề xuất lịch hẹn này.
+                        {t('Đang chờ bên còn lại xác nhận đề xuất lịch hẹn này.')}
                       </Text>
                     )}
                   </View>
@@ -1220,8 +1219,8 @@ export default function OrderDetailScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={
                       order.scheduleConfirmed
-                        ? 'Đề xuất đổi lịch hẹn'
-                        : 'Đề xuất thời gian & địa điểm'
+                        ? t('Đề xuất đổi lịch hẹn')
+                        : t('Đề xuất thời gian & địa điểm')
                     }
                     onPress={openScheduleSheet}
                     style={({ pressed }) => [styles.scheduleTriggerBtn, pressed && styles.pressed]}
@@ -1229,15 +1228,15 @@ export default function OrderDetailScreen() {
                     <Icon name="calendar" size={16} color={semantic.color.accent} />
                     <Text style={styles.scheduleTriggerText}>
                       {order.scheduleConfirmed
-                        ? 'Đề xuất đổi lịch hẹn'
-                        : 'Đề xuất thời gian & địa điểm'}
+                        ? t('Đề xuất đổi lịch hẹn')
+                        : t('Đề xuất thời gian & địa điểm')}
                     </Text>
                   </Pressable>
                 ) : null}
 
                 {pastProposals.length > 0 ? (
                   <View style={styles.historyWrap} testID="schedule-history-list">
-                    <Text style={styles.historyHeading}>Lịch sử đề xuất gần đây</Text>
+                    <Text style={styles.historyHeading}>{t('Lịch sử đề xuất gần đây')}</Text>
                     {pastProposals.map((prop, idx) => {
                       const propMeta = PROPOSAL_STATUS_META[prop.status];
                       return (
@@ -1302,7 +1301,7 @@ export default function OrderDetailScreen() {
             {order.viewer.canAccept || order.viewer.canReject ? (
               <View style={styles.dockColumn} testID="seller-decision-section">
                 <Text style={styles.dockHint}>
-                  Chấp nhận sẽ khóa tin đăng và toàn bộ đồ vật thành phần cho người mua này.
+                  {t('Chấp nhận sẽ khóa tin đăng và toàn bộ đồ vật thành phần cho người mua này.')}
                 </Text>
                 <View style={styles.rowActions}>
                   {order.viewer.canReject ? (
@@ -1310,7 +1309,7 @@ export default function OrderDetailScreen() {
                       testID="reject-reservation-button"
                       disabled={submitting}
                       accessibilityRole="button"
-                      accessibilityLabel="Từ chối yêu cầu"
+                      accessibilityLabel={t('Từ chối yêu cầu')}
                       onPress={() => {
                         setActionError('');
                         setReasonText('');
@@ -1322,7 +1321,7 @@ export default function OrderDetailScreen() {
                         pressed && styles.pressed,
                       ]}
                     >
-                      <Text style={styles.dangerSoftBtnText}>Từ chối</Text>
+                      <Text style={styles.dangerSoftBtnText}>{t('Từ chối')}</Text>
                     </Pressable>
                   ) : null}
 
@@ -1331,7 +1330,7 @@ export default function OrderDetailScreen() {
                       testID="accept-reservation-button"
                       disabled={submitting}
                       accessibilityRole="button"
-                      accessibilityLabel="Chấp nhận giữ chỗ"
+                      accessibilityLabel={t('Chấp nhận giữ chỗ')}
                       onPress={handleAcceptPress}
                       style={({ pressed }) => [
                         styles.primaryBtn,
@@ -1341,7 +1340,7 @@ export default function OrderDetailScreen() {
                       ]}
                     >
                       <Icon name="check" size={16} color={component.button.primaryFg} />
-                      <Text style={styles.primaryBtnText}>Chấp nhận giữ chỗ</Text>
+                      <Text style={styles.primaryBtnText}>{t('Chấp nhận giữ chỗ')}</Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -1350,7 +1349,7 @@ export default function OrderDetailScreen() {
               <View style={styles.dockColumn} testID="start-delivery-section">
                 {!order.viewer.canStartDelivery ? (
                   <Text style={styles.dockHint} testID="start-delivery-hint">
-                    Cần hai bên thống nhất thời gian và địa điểm hẹn trước khi bấm bắt đầu giao hàng.
+                    {t('Cần hai bên thống nhất thời gian và địa điểm hẹn trước khi bấm bắt đầu giao hàng.')}
                   </Text>
                 ) : null}
                 <View style={styles.rowActions}>
@@ -1359,7 +1358,7 @@ export default function OrderDetailScreen() {
                       testID="cancel-reservation-button"
                       disabled={submitting}
                       accessibilityRole="button"
-                      accessibilityLabel="Hủy giữ chỗ"
+                      accessibilityLabel={t('Hủy giữ chỗ')}
                       onPress={() => {
                         setActionError('');
                         setReasonText('');
@@ -1371,14 +1370,14 @@ export default function OrderDetailScreen() {
                         pressed && styles.pressed,
                       ]}
                     >
-                      <Text style={styles.dangerSoftBtnText}>Hủy giữ chỗ</Text>
+                      <Text style={styles.dangerSoftBtnText}>{t('Hủy giữ chỗ')}</Text>
                     </Pressable>
                   ) : null}
                   <Pressable
                     testID="start-delivery-button"
                     disabled={!order.viewer.canStartDelivery || submitting}
                     accessibilityRole="button"
-                    accessibilityLabel="Thông báo bắt đầu giao hàng"
+                    accessibilityLabel={t('Thông báo bắt đầu giao hàng')}
                     accessibilityState={{ disabled: !order.viewer.canStartDelivery || submitting }}
                     onPress={handleStartDeliveryPress}
                     style={({ pressed }) => [
@@ -1389,7 +1388,7 @@ export default function OrderDetailScreen() {
                     ]}
                   >
                     <Icon name="navigation" size={16} color={component.button.primaryFg} />
-                    <Text style={styles.primaryBtnText}>Bắt đầu giao hàng</Text>
+                    <Text style={styles.primaryBtnText}>{t('Bắt đầu giao hàng')}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -1401,7 +1400,7 @@ export default function OrderDetailScreen() {
                       testID="cancel-reservation-button"
                       disabled={submitting}
                       accessibilityRole="button"
-                      accessibilityLabel="Hủy giữ chỗ"
+                      accessibilityLabel={t('Hủy giữ chỗ')}
                       onPress={() => {
                         setActionError('');
                         setReasonText('');
@@ -1413,13 +1412,13 @@ export default function OrderDetailScreen() {
                         pressed && styles.pressed,
                       ]}
                     >
-                      <Text style={styles.dangerSoftBtnText}>Hủy giữ chỗ</Text>
+                      <Text style={styles.dangerSoftBtnText}>{t('Hủy giữ chỗ')}</Text>
                     </Pressable>
                   ) : null}
                   <Pressable
                     testID="dock-open-handover-button"
                     accessibilityRole="button"
-                    accessibilityLabel="Chụp ảnh và báo đã giao"
+                    accessibilityLabel={t('Chụp ảnh và báo đã giao')}
                     onPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
                     style={({ pressed }) => [
                       styles.primaryBtn,
@@ -1428,7 +1427,7 @@ export default function OrderDetailScreen() {
                     ]}
                   >
                     <Icon name="camera" size={16} color={component.button.primaryFg} />
-                    <Text style={styles.primaryBtnText}>Chụp ảnh & báo đã giao</Text>
+                    <Text style={styles.primaryBtnText}>{t('Chụp ảnh & báo đã giao')}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -1438,7 +1437,7 @@ export default function OrderDetailScreen() {
                   testID="dock-post-delivery-handover-button"
                   accessibilityRole="button"
                   accessibilityLabel={
-                    order.viewer.isBuyer ? 'Nhập mã xác nhận nhận hàng' : 'Mở chi tiết bàn giao'
+                    order.viewer.isBuyer ? t('Nhập mã xác nhận nhận hàng') : t('Mở chi tiết bàn giao')
                   }
                   onPress={() => navigation.navigate('TransactionDetail', { id: order.id })}
                   style={({ pressed }) => [
@@ -1456,7 +1455,7 @@ export default function OrderDetailScreen() {
                       order.viewer.isBuyer ? styles.primaryBtnText : styles.secondaryBtnText
                     }
                   >
-                    {order.viewer.isBuyer ? 'Nhập mã xác nhận nhận hàng' : 'Mở chi tiết bàn giao'}
+                    {order.viewer.isBuyer ? t('Nhập mã xác nhận nhận hàng') : t('Mở chi tiết bàn giao')}
                   </Text>
                 </Pressable>
               </View>
@@ -1464,14 +1463,14 @@ export default function OrderDetailScreen() {
               <View style={styles.dockColumn} testID="cancel-reservation-section">
                 {order.status === 'DANG_GIAO' ? (
                   <Text style={styles.dockHint}>
-                    Người bán chưa báo đã giao, hai bên vẫn có thể hủy giữ chỗ nếu cần.
+                    {t('Người bán chưa báo đã giao, hai bên vẫn có thể hủy giữ chỗ nếu cần.')}
                   </Text>
                 ) : null}
                 <View style={styles.rowActions}>
                   {order.viewer.canProposeSchedule ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Đề xuất lịch hẹn"
+                      accessibilityLabel={t('Đề xuất lịch hẹn')}
                       onPress={openScheduleSheet}
                       style={({ pressed }) => [
                         styles.secondaryBtn,
@@ -1480,7 +1479,7 @@ export default function OrderDetailScreen() {
                       ]}
                     >
                       <Text style={styles.secondaryBtnText}>
-                        {order.scheduleConfirmed ? 'Đổi lịch hẹn' : 'Đề xuất lịch'}
+                        {order.scheduleConfirmed ? t('Đổi lịch hẹn') : t('Đề xuất lịch')}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -1489,7 +1488,7 @@ export default function OrderDetailScreen() {
                     disabled={submitting}
                     accessibilityRole="button"
                     accessibilityLabel={
-                      isWithdrawPending ? 'Rút yêu cầu giữ chỗ' : 'Hủy giữ chỗ'
+                      isWithdrawPending ? t('Rút yêu cầu giữ chỗ') : t('Hủy giữ chỗ')
                     }
                     onPress={() => {
                       setActionError('');
@@ -1504,7 +1503,7 @@ export default function OrderDetailScreen() {
                     ]}
                   >
                     <Text style={styles.dangerSoftBtnText}>
-                      {isWithdrawPending ? 'Rút yêu cầu giữ chỗ' : 'Hủy giữ chỗ'}
+                      {isWithdrawPending ? t('Rút yêu cầu giữ chỗ') : t('Hủy giữ chỗ')}
                     </Text>
                   </Pressable>
                 </View>
@@ -1518,9 +1517,9 @@ export default function OrderDetailScreen() {
       <BottomSheet
         visible={scheduleSheetOpen}
         onClose={() => setScheduleSheetOpen(false)}
-        title={order.scheduleConfirmed ? 'Đề xuất đổi lịch hẹn' : 'Đề xuất lịch giao nhận'}
-        subtitle="Bên còn lại cần xác nhận để lịch có hiệu lực chung."
-        footerLabel={submitting ? 'Đang gửi…' : 'Gửi đề xuất lịch'}
+        title={order.scheduleConfirmed ? t('Đề xuất đổi lịch hẹn') : t('Đề xuất lịch giao nhận')}
+        subtitle={t('Bên còn lại cần xác nhận để lịch có hiệu lực chung.')}
+        footerLabel={submitting ? t('Đang gửi…') : t('Gửi đề xuất lịch')}
         footerDisabled={submitting}
         footerTestID="submit-schedule-proposal-button"
         onFooterPress={() => void handleSubmitSchedule()}
@@ -1557,10 +1556,10 @@ export default function OrderDetailScreen() {
 
           <FormField
             testID="schedule-time-input"
-            label="Thời gian đề xuất"
+            label={t('Thời gian đề xuất')}
             required
             placeholder="YYYY-MM-DD HH:mm"
-            helperText="Ví dụ: 2026-12-01 18:00"
+            helperText={t('Ví dụ: 2026-12-01 18:00')}
             value={scheduleTimeText}
             onChangeText={(text) => {
               setScheduleTimeText(text);
@@ -1572,9 +1571,9 @@ export default function OrderDetailScreen() {
 
           <FormField
             testID="schedule-location-input"
-            label="Địa điểm gặp mặt"
+            label={t('Địa điểm gặp mặt')}
             required
-            placeholder="Nhập địa điểm trong ĐHQG-HCM / KTX…"
+            placeholder={t('Nhập địa điểm trong ĐHQG-HCM / KTX…')}
             value={scheduleLocation}
             onChangeText={(text) => {
               setScheduleLocation(text);
@@ -1585,7 +1584,8 @@ export default function OrderDetailScreen() {
           />
 
           <View style={styles.chipRow}>
-            {QUICK_MEETING_LOCATIONS.map((loc, i) => {
+            {QUICK_MEETING_LOCATIONS.map((key, i) => {
+                const loc = systemText(key);
               const active = scheduleLocation === loc;
               return (
                 <Pressable
@@ -1605,8 +1605,8 @@ export default function OrderDetailScreen() {
 
           <FormField
             testID="schedule-note-input"
-            label="Ghi chú (tùy chọn)"
-            placeholder="Ví dụ: Gặp trước cổng bảo vệ"
+            label={t('Ghi chú (tùy chọn)')}
+            placeholder={t('Ví dụ: Gặp trước cổng bảo vệ')}
             value={scheduleNote}
             onChangeText={setScheduleNote}
           />
@@ -1617,8 +1617,8 @@ export default function OrderDetailScreen() {
       <BottomSheet
         visible={rejectSheetOpen}
         onClose={() => setRejectSheetOpen(false)}
-        title="Từ chối yêu cầu giữ chỗ"
-        subtitle="Từ chối sẽ không khóa tin đăng hay đồ vật."
+        title={t('Từ chối yêu cầu giữ chỗ')}
+        subtitle={t('Từ chối sẽ không khóa tin đăng hay đồ vật.')}
         testID="reject-reservation-sheet"
         footerSlot={
           <View style={styles.rowActions}>
@@ -1626,7 +1626,7 @@ export default function OrderDetailScreen() {
               onPress={() => setRejectSheetOpen(false)}
               style={[styles.secondaryBtn, styles.flex]}
             >
-              <Text style={styles.secondaryBtnText}>Quay lại</Text>
+              <Text style={styles.secondaryBtnText}>{t('Quay lại')}</Text>
             </Pressable>
             <Pressable
               testID="confirm-reject-reservation-button"
@@ -1640,7 +1640,7 @@ export default function OrderDetailScreen() {
               ]}
             >
               <Text style={styles.dangerPrimaryBtnText}>
-                {submitting ? 'Đang xử lý…' : 'Xác nhận từ chối'}
+                {submitting ? t('Đang xử lý…') : t('Xác nhận từ chối')}
               </Text>
             </Pressable>
           </View>
@@ -1651,7 +1651,8 @@ export default function OrderDetailScreen() {
             <InlineBanner testID="reject-sheet-error" tone="danger" message={actionError} />
           ) : null}
           <View style={styles.chipRow}>
-            {ORDER_REJECT_REASONS.map((preset) => {
+            {ORDER_REJECT_REASONS.map((key) => {
+                const preset = systemText(key);
               const active = reasonText === preset;
               return (
                 <Pressable
@@ -1666,8 +1667,8 @@ export default function OrderDetailScreen() {
           </View>
           <FormField
             testID="seller-reject-reason-input"
-            label="Lý do từ chối (tùy chọn)"
-            placeholder="Nhập lý do gửi cho người mua…"
+            label={t('Lý do từ chối (tùy chọn)')}
+            placeholder={t('Nhập lý do gửi cho người mua…')}
             multiline
             maxLength={500}
             value={reasonText}
@@ -1681,11 +1682,11 @@ export default function OrderDetailScreen() {
       <BottomSheet
         visible={cancelSheetOpen}
         onClose={() => setCancelSheetOpen(false)}
-        title={isWithdrawPending ? 'Rút yêu cầu giữ chỗ' : 'Xác nhận hủy giữ chỗ'}
+        title={isWithdrawPending ? t('Rút yêu cầu giữ chỗ') : t('Xác nhận hủy giữ chỗ')}
         subtitle={
           isWithdrawPending
-            ? 'Yêu cầu đang chờ phản hồi này sẽ bị hủy.'
-            : 'Chấm dứt giữ chỗ toàn bộ đồ vật (không tách combo) và cập nhật lại khả dụng.'
+            ? t('Yêu cầu đang chờ phản hồi này sẽ bị hủy.')
+            : t('Chấm dứt giữ chỗ toàn bộ đồ vật (không tách combo) và cập nhật lại khả dụng.')
         }
         testID="cancel-reservation-sheet"
         footerSlot={
@@ -1694,7 +1695,7 @@ export default function OrderDetailScreen() {
               onPress={() => setCancelSheetOpen(false)}
               style={[styles.secondaryBtn, styles.flex]}
             >
-              <Text style={styles.secondaryBtnText}>Giữ lại</Text>
+              <Text style={styles.secondaryBtnText}>{t('Giữ lại')}</Text>
             </Pressable>
             <Pressable
               testID="confirm-cancel-reservation-button"
@@ -1709,10 +1710,10 @@ export default function OrderDetailScreen() {
             >
               <Text style={styles.dangerPrimaryBtnText}>
                 {submitting
-                  ? 'Đang xử lý…'
+                  ? t('Đang xử lý…')
                   : isWithdrawPending
-                    ? 'Rút yêu cầu'
-                    : 'Hủy giữ chỗ'}
+                    ? t('Rút yêu cầu')
+                    : t('Hủy giữ chỗ')}
               </Text>
             </Pressable>
           </View>
@@ -1725,18 +1726,19 @@ export default function OrderDetailScreen() {
           <View style={styles.cancelContextBox} testID="cancel-sheet-delivery-state">
             <View style={styles.hintLine}>
               <Icon name="navigation" size={14} color={semantic.color.textSecondary} />
-              <Text style={styles.hintText}>Trạng thái giao hàng: {deliveryStateLabel}</Text>
+              <Text style={styles.hintText}>{t('Trạng thái giao hàng:')} {deliveryStateLabel}</Text>
             </View>
             <View style={styles.hintLine}>
               <Icon name="package" size={14} color={semantic.color.textSecondary} />
               <Text style={styles.hintText}>
-                Đồ vật: {order.items.length} món
-                {order.items.length >= 2 ? ' (hủy nguyên bộ combo)' : ''}
+                {t('Đồ vật:')} {order.items.length} {t('món')}
+                {order.items.length >= 2 ? t(' (hủy nguyên bộ combo)') : ''}
               </Text>
             </View>
           </View>
           <View style={styles.chipRow}>
-            {ORDER_CANCEL_REASONS.map((preset) => {
+            {ORDER_CANCEL_REASONS.map((key) => {
+                const preset = systemText(key);
               const active = reasonText === preset;
               return (
                 <Pressable
@@ -1751,8 +1753,8 @@ export default function OrderDetailScreen() {
           </View>
           <FormField
             testID="cancel-reason-input"
-            label="Lý do hủy (tùy chọn)"
-            placeholder="Nhập lý do để thông báo cho đối tác…"
+            label={t('Lý do hủy (tùy chọn)')}
+            placeholder={t('Nhập lý do để thông báo cho đối tác…')}
             multiline
             maxLength={500}
             value={reasonText}
@@ -1766,8 +1768,8 @@ export default function OrderDetailScreen() {
       <BottomSheet
         visible={Boolean(rejectProposalId)}
         onClose={() => setRejectProposalId(null)}
-        title="Chưa đồng ý lịch hẹn này"
-        subtitle="Giữ chỗ vẫn giữ nguyên hiệu lực để hai bên thống nhất khung giờ khác."
+        title={t('Chưa đồng ý lịch hẹn này')}
+        subtitle={t('Giữ chỗ vẫn giữ nguyên hiệu lực để hai bên thống nhất khung giờ khác.')}
         testID="reject-schedule-sheet"
         footerSlot={
           <View style={styles.rowActions}>
@@ -1783,7 +1785,7 @@ export default function OrderDetailScreen() {
               ]}
             >
               <Text style={styles.secondaryBtnText}>
-                {submitting ? 'Đang gửi…' : 'Chỉ phản hồi'}
+                {submitting ? t('Đang gửi…') : t('Chỉ phản hồi')}
               </Text>
             </Pressable>
             <Pressable
@@ -1797,7 +1799,7 @@ export default function OrderDetailScreen() {
                 pressed && styles.primaryBtnPressed,
               ]}
             >
-              <Text style={styles.primaryBtnText}>Đề xuất lịch khác</Text>
+              <Text style={styles.primaryBtnText}>{t('Đề xuất lịch khác')}</Text>
             </Pressable>
           </View>
         }
@@ -1807,7 +1809,8 @@ export default function OrderDetailScreen() {
             <InlineBanner testID="reject-schedule-sheet-error" tone="danger" message={actionError} />
           ) : null}
           <View style={styles.chipRow}>
-            {SCHEDULE_REJECT_REASONS.map((preset) => {
+            {SCHEDULE_REJECT_REASONS.map((key) => {
+                const preset = systemText(key);
               const active = scheduleRejectReason === preset;
               return (
                 <Pressable
@@ -1822,8 +1825,8 @@ export default function OrderDetailScreen() {
           </View>
           <FormField
             testID="schedule-reject-reason-input"
-            label="Lý do chưa phù hợp (tùy chọn)"
-            placeholder="Ví dụ: Mình có lịch học, hẹn sau 18h nhé…"
+            label={t('Lý do chưa phù hợp (tùy chọn)')}
+            placeholder={t('Ví dụ: Mình có lịch học, hẹn sau 18h nhé…')}
             multiline
             maxLength={300}
             value={scheduleRejectReason}

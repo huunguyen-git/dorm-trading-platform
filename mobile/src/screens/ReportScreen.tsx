@@ -1,3 +1,4 @@
+import { locale, systemText, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -51,7 +52,7 @@ function formatMessageTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   try {
-    return new Intl.DateTimeFormat('vi-VN', {
+    return new Intl.DateTimeFormat(locale(), {
       hour: '2-digit',
       minute: '2-digit',
       day: '2-digit',
@@ -74,6 +75,7 @@ export default function ReportScreen() {
 function ReportForm({ params, signedIn, user }: {
   params: RootStack['Report']; signedIn: boolean; user: User | null;
 }) {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const insets = useContext(SafeAreaInsetsContext);
   const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[4]);
@@ -85,7 +87,7 @@ function ReportForm({ params, signedIn, user }: {
   const isSelfReport = Boolean(user && (targetType === 'NGUOI_DUNG' ? targetId : params?.targetOwnerId) === user.id);
   const canReport = signedIn && Boolean(targetId) && !isSelfReport && !restriction
     && user?.accountStatus === 'HOAT_DONG' && user.emailVerified && user.profileApproved;
-  const targetTitle = params?.targetTitle?.trim() || (targetType === 'NGUOI_DUNG' ? 'Người dùng' : 'Tin đăng');
+  const targetTitle = params?.targetTitle?.trim() || (targetType === 'NGUOI_DUNG' ? t('Người dùng') : t('Tin đăng'));
   const sellerName = params?.sellerName?.trim() || null;
   const preselectedConversationId = params?.conversationId ?? null;
 
@@ -136,7 +138,7 @@ function ReportForm({ params, signedIn, user }: {
       if (mounted.current) setCategories(items);
     } catch (err) {
       if (mounted.current && !isReportRestrictedError(err)) {
-        const parsed = extractReportApiError(err, 'Không thể tải danh mục báo cáo. Vui lòng thử lại.');
+        const parsed = extractReportApiError(err, t('Không thể tải danh mục báo cáo. Vui lòng thử lại.'));
         setCategoriesError(parsed.message);
       }
     } finally {
@@ -165,7 +167,7 @@ function ReportForm({ params, signedIn, user }: {
     } finally {
       setChatLoading(false);
     }
-  }, [canReport, targetId, targetType, preselectedConversationId]);
+  }, [t, canReport, targetId, targetType, preselectedConversationId]);
 
   useEffect(() => {
     void loadReferenceData();
@@ -210,7 +212,7 @@ function ReportForm({ params, signedIn, user }: {
       setContentError('');
     } catch (err) {
       if (mounted.current && !isReportRestrictedError(err)) {
-        setEvidenceError(extractReportApiError(err, 'Không thể tải ảnh bằng chứng. Vui lòng thử lại.').message);
+        setEvidenceError(extractReportApiError(err, t('Không thể tải ảnh bằng chứng. Vui lòng thử lại.')).message);
       }
     } finally {
       busy.current = false;
@@ -273,7 +275,7 @@ function ReportForm({ params, signedIn, user }: {
 
     let hasValidationError = false;
     if (!selectedCategory) {
-      setCategoryError('Vui lòng chọn danh mục báo cáo.');
+      setCategoryError(t('Vui lòng chọn danh mục báo cáo.'));
       hasValidationError = true;
     } else {
       setCategoryError('');
@@ -282,10 +284,10 @@ function ReportForm({ params, signedIn, user }: {
     const trimmedDescription = description.trim();
     const hasChatAttachment = Boolean(attachChatLog && activeConversation && selectedMessageIds.length > 0);
     if (trimmedDescription.length > MAX_REPORT_DESCRIPTION_LENGTH) {
-      setContentError(`Mô tả báo cáo không được vượt quá ${MAX_REPORT_DESCRIPTION_LENGTH} ký tự.`);
+      setContentError(t('Mô tả báo cáo không được vượt quá {0} ký tự.', MAX_REPORT_DESCRIPTION_LENGTH));
       hasValidationError = true;
     } else if (!trimmedDescription && evidences.length === 0 && !hasChatAttachment) {
-      setContentError('Vui lòng nhập mô tả báo cáo hoặc đính kèm ít nhất một bằng chứng.');
+      setContentError(t('Vui lòng nhập mô tả báo cáo hoặc đính kèm ít nhất một bằng chứng.'));
       hasValidationError = true;
     } else {
       setContentError('');
@@ -314,7 +316,7 @@ function ReportForm({ params, signedIn, user }: {
       if (mounted.current && !isReportRestrictedError(err)) {
         const parsed = extractReportApiError(
           err,
-          'Gửi báo cáo thất bại. Dữ liệu bạn nhập vẫn được giữ lại để gửi lại.',
+          t('Gửi báo cáo thất bại. Dữ liệu bạn nhập vẫn được giữ lại để gửi lại.'),
         );
         setSubmitError(parsed.message);
         setSubmitErrorCode(parsed.code);
@@ -330,16 +332,16 @@ function ReportForm({ params, signedIn, user }: {
       <SafeAreaView style={styles.centerPage}>
         <View style={styles.centerCard}>
           <Icon name="lock" size={28} color={semantic.color.accent} />
-          <Text style={styles.centerTitle}>Cần đăng nhập để gửi báo cáo</Text>
+          <Text style={styles.centerTitle}>{t('Cần đăng nhập để gửi báo cáo')}</Text>
           <Text style={styles.centerSubtitle}>
-            Vui lòng đăng nhập bằng tài khoản sinh viên đang hoạt động để báo cáo vi phạm.
+            {t('Vui lòng đăng nhập bằng tài khoản sinh viên đang hoạt động để báo cáo vi phạm.')}
           </Text>
           <Pressable
             testID="report-login-button"
             onPress={() => navigation.navigate('Login')}
             style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed]}
           >
-            <Text style={styles.primaryBtnText}>Đăng nhập</Text>
+            <Text style={styles.primaryBtnText}>{t('Đăng nhập')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -353,35 +355,35 @@ function ReportForm({ params, signedIn, user }: {
           <View style={styles.successIconWrap}>
             <Icon name="check-circle" size={34} color={semantic.color.success} />
           </View>
-          <Text style={styles.successTitle}>Đã gửi báo cáo thành công</Text>
+          <Text style={styles.successTitle}>{t('Đã gửi báo cáo thành công')}</Text>
           <Text style={styles.successSubtitle}>
-            Báo cáo của bạn đã được chuyển tới Kiểm duyệt viên ở trạng thái{' '}
+            {t('Báo cáo của bạn đã được chuyển tới Kiểm duyệt viên ở trạng thái')}{' '}
             {formatReportStatusLabel(submittedResult.status)}.
           </Text>
 
           <View style={styles.summaryCard}>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Đối tượng</Text>
+              <Text style={styles.summaryLabel}>{t('Đối tượng')}</Text>
               <Text style={styles.summaryValue} numberOfLines={2}>
                 {submittedResult.targetSummary}
               </Text>
             </View>
             <HairlineDivider />
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Danh mục</Text>
-              <Text style={styles.summaryValue}>{submittedResult.categoryName}</Text>
+              <Text style={styles.summaryLabel}>{t('Danh mục')}</Text>
+              <Text style={styles.summaryValue}>{systemText(submittedResult.categoryName)}</Text>
             </View>
             <HairlineDivider />
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Bằng chứng</Text>
+              <Text style={styles.summaryLabel}>{t('Bằng chứng')}</Text>
               <Text style={styles.summaryValue}>
-                {submittedResult.imageEvidenceCount} ảnh
-                {submittedResult.hasChatLog ? ' · Có nhật ký chat' : ''}
+                {submittedResult.imageEvidenceCount} {t('ảnh')}
+                {submittedResult.hasChatLog ? t(' · Có nhật ký chat') : ''}
               </Text>
             </View>
             <HairlineDivider />
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Trạng thái</Text>
+              <Text style={styles.summaryLabel}>{t('Trạng thái')}</Text>
               <StatusIndicator
                 variant="soft"
                 tone="warning"
@@ -391,19 +393,17 @@ function ReportForm({ params, signedIn, user }: {
           </View>
 
           <Text style={styles.privacyNote}>
-            Bằng chứng và nhật ký chat được bảo mật, chỉ Kiểm duyệt viên và Quản trị viên cấp cao
-            được quyền xem xét. Trạng thái tin đăng và điểm uy tín chưa thay đổi cho tới khi có kết
-            luận kiểm duyệt.
+            {t('Bằng chứng và nhật ký chat được bảo mật, chỉ Kiểm duyệt viên và Quản trị viên cấp cao được quyền xem xét. Trạng thái tin đăng và điểm uy tín chưa thay đổi cho tới khi có kết luận kiểm duyệt.')}
           </Text>
 
           <Pressable
             testID="report-done-button"
             accessibilityRole="button"
-            accessibilityLabel="Quay lại"
+            accessibilityLabel={t('Quay lại')}
             onPress={handleCancel}
             style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed]}
           >
-            <Text style={styles.primaryBtnText}>Quay lại</Text>
+            <Text style={styles.primaryBtnText}>{t('Quay lại')}</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
@@ -432,11 +432,11 @@ function ReportForm({ params, signedIn, user }: {
             <View style={styles.bannerWrap}>
               <InlineBanner
                 tone="warning"
-                title={isSelfReport ? 'Không thể tự báo cáo' :
-                  !targetId ? 'Thiếu đối tượng báo cáo' : 'Tài khoản chưa thể gửi báo cáo'}
-                message={isSelfReport ? 'Hãy chọn người dùng hoặc tin đăng khác.' :
-                  !targetId ? 'Vui lòng mở lại biểu mẫu từ đối tượng cần báo cáo.' :
-                    'Cần tài khoản sinh viên đang hoạt động để gửi báo cáo.'}
+                title={isSelfReport ? t('Không thể tự báo cáo') :
+                  !targetId ? t('Thiếu đối tượng báo cáo') : t('Tài khoản chưa thể gửi báo cáo')}
+                message={isSelfReport ? t('Hãy chọn người dùng hoặc tin đăng khác.') :
+                  !targetId ? t('Vui lòng mở lại biểu mẫu từ đối tượng cần báo cáo.') :
+                    t('Cần tài khoản sinh viên đang hoạt động để gửi báo cáo.')}
               />
             </View>
           ) : null}
@@ -447,10 +447,10 @@ function ReportForm({ params, signedIn, user }: {
                 tone={submitErrorCode === 'DUPLICATE_REPORT' ? 'warning' : 'danger'}
                 title={
                   submitErrorCode === 'DUPLICATE_REPORT'
-                    ? 'Báo cáo đang được xử lý'
+                    ? t('Báo cáo đang được xử lý')
                     : submitErrorCode === 'LISTING_NOT_AVAILABLE'
-                      ? 'Tin đăng không còn khả dụng'
-                      : 'Chưa thể gửi báo cáo'
+                      ? t('Tin đăng không còn khả dụng')
+                      : t('Chưa thể gửi báo cáo')
                 }
                 message={submitError}
               />
@@ -469,17 +469,17 @@ function ReportForm({ params, signedIn, user }: {
               </View>
               <View style={styles.targetTextWrap}>
                 <Text style={styles.targetTypeLabel}>
-                  {isListingReport ? 'Báo cáo tin đăng' : 'Báo cáo người dùng'}
+                  {isListingReport ? t('Báo cáo tin đăng') : t('Báo cáo người dùng')}
                 </Text>
                 <Text style={styles.targetTitle} testID="report-target-title">
                   {targetTitle}
                 </Text>
                 {isListingReport && sellerName ? (
-                  <Text style={styles.targetMeta}>Người đăng: {sellerName}</Text>
+                  <Text style={styles.targetMeta}>{t('Người đăng:')} {sellerName}</Text>
                 ) : null}
                 {isListingReport && targetId ? (
                   <Text style={styles.targetMeta} numberOfLines={1}>
-                    Mã tin: {targetId}
+                    {t('Mã tin:')} {targetId}
                   </Text>
                 ) : null}
               </View>
@@ -488,8 +488,7 @@ function ReportForm({ params, signedIn, user }: {
             <View style={styles.privacyBanner}>
               <Icon name="shield" size={14} color={semantic.color.freeFg} />
               <Text style={styles.privacyBannerText}>
-                Bằng chứng và nhật ký chat chỉ Kiểm duyệt viên và Quản trị viên cấp cao được truy
-                cập.
+                {t('Bằng chứng và nhật ký chat chỉ Kiểm duyệt viên và Quản trị viên cấp cao được truy cập.')}
               </Text>
             </View>
           </View>
@@ -499,20 +498,20 @@ function ReportForm({ params, signedIn, user }: {
           {/* Report Category */}
           <View style={styles.section}>
             <SectionHeading
-              title="Danh mục báo cáo *"
-              subtitle="Chọn lý do phù hợp nhất để hệ thống tự gom nhóm báo cáo chính xác."
+              title={t('Danh mục báo cáo *')}
+              subtitle={t('Chọn lý do phù hợp nhất để hệ thống tự gom nhóm báo cáo chính xác.')}
             />
 
             {categoriesLoading ? (
               <View style={styles.inlineLoading}>
                 <ActivityIndicator size="small" color={semantic.color.accent} />
-                <Text style={styles.captionText}>Đang tải danh mục báo cáo…</Text>
+                <Text style={styles.captionText}>{t('Đang tải danh mục báo cáo…')}</Text>
               </View>
             ) : categoriesError ? (
               <InlineBanner
                 tone="danger"
                 message={categoriesError}
-                actionLabel="Tải lại"
+                actionLabel={t('Tải lại')}
                 actionTestID="report-categories-retry"
                 onActionPress={() => void loadReferenceData()}
               />
@@ -538,10 +537,10 @@ function ReportForm({ params, signedIn, user }: {
                       </View>
                       <View style={styles.categoryBody}>
                         <Text style={[styles.categoryName, selected && styles.categoryNameSelected]}>
-                          {cat.name}
+                          {systemText(cat.name)}
                         </Text>
-                        {cat.description ? (
-                          <Text style={styles.categoryDesc}>{cat.description}</Text>
+                        {systemText(cat.description) ? (
+                          <Text style={styles.categoryDesc}>{systemText(cat.description)}</Text>
                         ) : null}
                       </View>
                     </Pressable>
@@ -562,8 +561,8 @@ function ReportForm({ params, signedIn, user }: {
           {/* Description */}
           <View style={styles.section}>
             <SectionHeading
-              title="Mô tả chi tiết"
-              subtitle="Cần nhập mô tả hoặc đính kèm ít nhất một bằng chứng (ảnh hoặc nhật ký chat)."
+              title={t('Mô tả chi tiết')}
+              subtitle={t('Cần nhập mô tả hoặc đính kèm ít nhất một bằng chứng (ảnh hoặc nhật ký chat).')}
             />
             <TextInput
               testID="report-description-input"
@@ -574,8 +573,8 @@ function ReportForm({ params, signedIn, user }: {
               onChangeText={handleDescriptionChange}
               placeholder={
                 isListingReport
-                  ? 'Mô tả điểm sai sự thật, hàng cấm hoặc thông tin gây hiểu nhầm…'
-                  : 'Mô tả cụ thể hành vi vi phạm, thời gian xảy ra sự việc…'
+                  ? t('Mô tả điểm sai sự thật, hàng cấm hoặc thông tin gây hiểu nhầm…')
+                  : t('Mô tả cụ thể hành vi vi phạm, thời gian xảy ra sự việc…')
               }
               placeholderTextColor={semantic.color.textSecondary}
               textAlignVertical="top"
@@ -596,8 +595,8 @@ function ReportForm({ params, signedIn, user }: {
           {/* Image Evidence */}
           <View style={styles.section}>
             <SectionHeading
-              title={`Ảnh bằng chứng (${evidences.length}/${MAX_REPORT_IMAGES})`}
-              subtitle="Hỗ trợ JPEG, PNG, WebP (tối đa 5MB mỗi ảnh). Metadata EXIF/GPS sẽ tự động được gỡ bỏ."
+              title={t('Ảnh bằng chứng ({0}/{1})', evidences.length, MAX_REPORT_IMAGES)}
+              subtitle={t('Hỗ trợ JPEG, PNG, WebP (tối đa 5MB mỗi ảnh). Metadata EXIF/GPS sẽ tự động được gỡ bỏ.')}
             />
 
             <View style={styles.evidenceActionRow}>
@@ -606,7 +605,7 @@ function ReportForm({ params, signedIn, user }: {
                 disabled={!canReport || uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES}
                 onPress={() => void handlePickEvidence(false)}
                 accessibilityRole="button"
-                accessibilityLabel="Chọn ảnh bằng chứng từ thư viện"
+                accessibilityLabel={t('Chọn ảnh bằng chứng từ thư viện')}
                 style={({ pressed }) => [
                   styles.secondaryActionBtn,
                   (!canReport || uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES) &&
@@ -615,7 +614,7 @@ function ReportForm({ params, signedIn, user }: {
                 ]}
               >
                 <Icon name="image" size={16} color={semantic.color.textPrimary} />
-                <Text style={styles.secondaryActionText}>Chọn từ thư viện</Text>
+                <Text style={styles.secondaryActionText}>{t('Chọn từ thư viện')}</Text>
               </Pressable>
 
               <Pressable
@@ -623,7 +622,7 @@ function ReportForm({ params, signedIn, user }: {
                 disabled={!canReport || uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES}
                 onPress={() => void handlePickEvidence(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Chụp ảnh bằng chứng"
+                accessibilityLabel={t('Chụp ảnh bằng chứng')}
                 style={({ pressed }) => [
                   styles.secondaryActionBtn,
                   (!canReport || uploadingEvidence || submitting || evidences.length >= MAX_REPORT_IMAGES) &&
@@ -632,14 +631,14 @@ function ReportForm({ params, signedIn, user }: {
                 ]}
               >
                 <Icon name="camera" size={16} color={semantic.color.textPrimary} />
-                <Text style={styles.secondaryActionText}>Chụp ảnh</Text>
+                <Text style={styles.secondaryActionText}>{t('Chụp ảnh')}</Text>
               </Pressable>
             </View>
 
             {uploadingEvidence ? (
               <View style={styles.inlineLoading} testID="report-evidence-uploading">
                 <ActivityIndicator size="small" color={semantic.color.accent} />
-                <Text style={styles.captionText}>Đang kiểm tra và tải lên ảnh bằng chứng…</Text>
+                <Text style={styles.captionText}>{t('Đang kiểm tra và tải lên ảnh bằng chứng…')}</Text>
               </View>
             ) : null}
 
@@ -667,7 +666,7 @@ function ReportForm({ params, signedIn, user }: {
                     <Pressable
                       testID={`report-evidence-remove-${idx}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`Gỡ ảnh bằng chứng ${idx + 1}`}
+                      accessibilityLabel={t('Gỡ ảnh bằng chứng {0}', idx + 1)}
                       onPress={() => handleRemoveEvidence(item.id)}
                       style={styles.removeEvidenceBtn}
                     >
@@ -685,23 +684,23 @@ function ReportForm({ params, signedIn, user }: {
               <View style={styles.sectionGap} />
               <View style={styles.section} testID="report-chat-section">
                 <SectionHeading
-                  title="Nhật ký hội thoại liên quan"
-                  subtitle="Đính kèm tin nhắn làm bằng chứng cho Kiểm duyệt viên."
+                  title={t('Nhật ký hội thoại liên quan')}
+                  subtitle={t('Đính kèm tin nhắn làm bằng chứng cho Kiểm duyệt viên.')}
                 />
                 {chatLoading ? (
                   <View style={styles.inlineLoading}>
                     <ActivityIndicator size="small" color={semantic.color.accent} />
-                    <Text style={styles.captionText}>Đang kiểm tra hội thoại liên quan…</Text>
+                    <Text style={styles.captionText}>{t('Đang kiểm tra hội thoại liên quan…')}</Text>
                   </View>
                 ) : (
                   <>
                     <CheckboxRow
                       testID="report-attach-chat-toggle"
-                      label="Đính kèm nhật ký chat làm bằng chứng"
+                      label={t('Đính kèm nhật ký chat làm bằng chứng')}
                       description={
                         activeConversation?.listingTitle
-                          ? `Hội thoại về: ${activeConversation.listingTitle}`
-                          : `Hội thoại với ${activeConversation?.counterpartyName ?? 'đối phương'}`
+                          ? t('Hội thoại về: {0}', activeConversation.listingTitle)
+                          : t('Hội thoại với {0}', activeConversation?.counterpartyName ?? t('đối phương'))
                       }
                       checked={attachChatLog}
                       onChange={handleToggleAttachChat}
@@ -736,8 +735,8 @@ function ReportForm({ params, signedIn, user }: {
                     {attachChatLog && activeConversation ? (
                       <View style={styles.chatMsgList}>
                         <Text style={styles.captionText}>
-                          Đã chọn {selectedMessageIds.length}/{activeConversation.messages.length}{' '}
-                          tin nhắn (tối đa {MAX_REPORT_CHAT_MESSAGES})
+                          {t('Đã chọn')} {selectedMessageIds.length}/{activeConversation.messages.length}{' '}
+                          {t('tin nhắn (tối đa')} {MAX_REPORT_CHAT_MESSAGES})
                         </Text>
                         {activeConversation.messages.map((msg) => {
                           const checked = selectedMessageIds.includes(msg.id);
@@ -785,14 +784,14 @@ function ReportForm({ params, signedIn, user }: {
             disabled={submitting}
             onPress={handleCancel}
             accessibilityRole="button"
-            accessibilityLabel="Hủy báo cáo"
+            accessibilityLabel={t('Hủy báo cáo')}
             style={({ pressed }) => [
               styles.cancelBtn,
               submitting && styles.disabledControl,
               pressed && styles.pressedControl,
             ]}
           >
-            <Text style={styles.cancelBtnText}>Hủy</Text>
+            <Text style={styles.cancelBtnText}>{t('Hủy')}</Text>
           </Pressable>
 
           <Pressable
@@ -800,7 +799,7 @@ function ReportForm({ params, signedIn, user }: {
             disabled={submitting || uploadingEvidence || !canReport}
             onPress={() => void handleSubmit()}
             accessibilityRole="button"
-            accessibilityLabel="Gửi báo cáo"
+            accessibilityLabel={t('Gửi báo cáo')}
             accessibilityState={{
               disabled: submitting || uploadingEvidence || !canReport,
               busy: submitting,
@@ -816,7 +815,7 @@ function ReportForm({ params, signedIn, user }: {
               <ActivityIndicator size="small" color={semantic.color.textInverse} />
             ) : (
               <Text style={styles.primaryBtnText}>
-                {submitError ? 'Gửi lại báo cáo' : 'Gửi báo cáo'}
+                {submitError ? t('Gửi lại báo cáo') : t('Gửi báo cáo')}
               </Text>
             )}
           </Pressable>

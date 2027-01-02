@@ -1,3 +1,4 @@
+import { locale, translate } from '../i18n';
 import { api, attachment } from '../api/client';
 
 export type PendingProfile = {
@@ -26,5 +27,5 @@ export const adminProfiles = {
   },
 };
 
-export const kindLabel = (kind: PendingProfile['kind']) => (kind === 'CAP_NHAT' ? 'Cập nhật hồ sơ' : 'Đăng ký mới');
-export const formatTime = (iso: string) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+export const kindLabel = (kind: PendingProfile['kind']) => (kind === 'CAP_NHAT' ? translate('Cập nhật hồ sơ') : translate('Đăng ký mới'));
+export const formatTime = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' });

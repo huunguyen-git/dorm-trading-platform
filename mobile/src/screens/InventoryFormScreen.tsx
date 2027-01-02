@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -42,7 +43,7 @@ function sanitizeFormError(err: unknown, fallback: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return fallback;
   if (trimmed.startsWith('API ')) {
-    return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    return translate('Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   return trimmed;
 }
@@ -63,12 +64,13 @@ function ConditionInput({
   onFocus?: () => void;
   onBlur?: () => void;
 }) {
+  const t = useTranslation();
   const [focused, setFocused] = useState(false);
   return (
     <TextInput
-      accessibilityLabel="Mô tả tình trạng"
+      accessibilityLabel={t('Mô tả tình trạng')}
       testID="input-item-condition"
-      placeholder="VD: Còn mới 95%, chỉ dùng 1 học kỳ, không trầy xước, đầy đủ phụ kiện..."
+      placeholder={t('VD: Còn mới 95%, chỉ dùng 1 học kỳ, không trầy xước, đầy đủ phụ kiện...')}
       placeholderTextColor={semantic.color.textSecondary}
       multiline
       numberOfLines={4}
@@ -107,12 +109,13 @@ function ImageUrlInput({
   onFocus?: () => void;
   onBlur?: () => void;
 }) {
+  const t = useTranslation();
   const [focused, setFocused] = useState(false);
   return (
     <TextInput
-      accessibilityLabel="Đường dẫn ảnh"
+      accessibilityLabel={t('Đường dẫn ảnh')}
       testID="input-image-url"
-      placeholder="Hoặc dán liên kết ảnh (https://...)"
+      placeholder={t('Hoặc dán liên kết ảnh (https://...)')}
       placeholderTextColor={semantic.color.textSecondary}
       autoCapitalize="none"
       autoCorrect={false}
@@ -150,6 +153,7 @@ function InventoryThumb({
   index: number;
   token: string | null;
 }) {
+  const t = useTranslation();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -158,7 +162,7 @@ function InventoryThumb({
       <Pressable
         testID={`image-thumb-error-${index}`}
         accessibilityRole="button"
-        accessibilityLabel={`Không tải được ảnh ${index + 1}, chạm để thử lại`}
+        accessibilityLabel={t('Không tải được ảnh {0}, chạm để thử lại', index + 1)}
         onPress={() => {
           setFailed(false);
           setAttempt((n) => n + 1);
@@ -167,9 +171,9 @@ function InventoryThumb({
       >
         <Icon name="alert-triangle" size={18} color={semantic.color.textSecondary} />
         <Text style={styles.thumbErrorText} numberOfLines={2}>
-          Không tải được ảnh
+          {t('Không tải được ảnh')}
         </Text>
-        <Text style={styles.thumbRetryText}>Thử lại</Text>
+        <Text style={styles.thumbRetryText}>{t('Thử lại')}</Text>
       </Pressable>
     );
   }
@@ -188,6 +192,7 @@ function InventoryThumb({
 }
 
 export default function InventoryFormScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteProps>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -234,7 +239,7 @@ export default function InventoryFormScreen() {
   const [aiSnapshot, setAiSnapshot] = useState<{ ten: string; tinhTrang: string } | null>(null);
   const [error, setError] = useState(
     isBlocked
-      ? 'Đồ vật này đang nằm trong tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.'
+      ? t('Đồ vật này đang nằm trong tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.')
       : '',
   );
   const [busy, setBusy] = useState(false);
@@ -295,7 +300,7 @@ export default function InventoryFormScreen() {
     if (pickerInFlightRef.current || uploadingImage || busy || isBlocked) return;
     const remainingSlots = Math.max(0, MAX_LISTING_IMAGES - hinhAnh.length);
     if (remainingSlots <= 0) {
-      reportError(`Đã đạt tối đa ${MAX_LISTING_IMAGES} ảnh thực tế.`);
+      reportError(t('Đã đạt tối đa {0} ảnh thực tế.', MAX_LISTING_IMAGES));
       return;
     }
     pickerInFlightRef.current = true;
@@ -306,12 +311,12 @@ export default function InventoryFormScreen() {
       setUploadingImage(true);
       const uploaded = await uploadListingImages(picked);
       if (uploaded.length === 0) {
-        reportError('Không nhận được đường dẫn ảnh sau khi tải lên. Vui lòng thử lại.');
+        reportError(t('Không nhận được đường dẫn ảnh sau khi tải lên. Vui lòng thử lại.'));
         return;
       }
       appendUniqueImages(uploaded.map((item) => item.url));
     } catch (err: unknown) {
-      handleUploadFailure(err, 'Không thể chọn hoặc tải ảnh từ thư viện lên máy chủ.');
+      handleUploadFailure(err, t('Không thể chọn hoặc tải ảnh từ thư viện lên máy chủ.'));
     } finally {
       pickerInFlightRef.current = false;
       setUploadingImage(false);
@@ -322,7 +327,7 @@ export default function InventoryFormScreen() {
     if (pickerInFlightRef.current || uploadingImage || busy || isBlocked) return;
     const remainingSlots = Math.max(0, MAX_LISTING_IMAGES - hinhAnh.length);
     if (remainingSlots <= 0) {
-      reportError(`Đã đạt tối đa ${MAX_LISTING_IMAGES} ảnh thực tế.`);
+      reportError(t('Đã đạt tối đa {0} ảnh thực tế.', MAX_LISTING_IMAGES));
       return;
     }
     pickerInFlightRef.current = true;
@@ -333,12 +338,12 @@ export default function InventoryFormScreen() {
       setUploadingImage(true);
       const uploaded = await uploadListingImages([photo]);
       if (uploaded.length === 0) {
-        reportError('Không nhận được đường dẫn ảnh sau khi chụp. Vui lòng thử lại.');
+        reportError(t('Không nhận được đường dẫn ảnh sau khi chụp. Vui lòng thử lại.'));
         return;
       }
       appendUniqueImages(uploaded.map((item) => item.url));
     } catch (err: unknown) {
-      handleUploadFailure(err, 'Không thể chụp hoặc tải ảnh lên máy chủ.');
+      handleUploadFailure(err, t('Không thể chụp hoặc tải ảnh lên máy chủ.'));
     } finally {
       pickerInFlightRef.current = false;
       setUploadingImage(false);
@@ -350,19 +355,19 @@ export default function InventoryFormScreen() {
     if (!targetUrl) return;
 
     if (hinhAnh.length >= MAX_LISTING_IMAGES) {
-      reportError('Đã đạt tối đa 5 ảnh thực tế.');
+      reportError(t('Đã đạt tối đa 5 ảnh thực tế.'));
       return;
     }
 
     const validation = validateImageUrl(targetUrl);
     if (!validation.valid) {
-      reportError(validation.error ?? 'Đường dẫn ảnh không hợp lệ.');
+      reportError(validation.error ?? t('Đường dẫn ảnh không hợp lệ.'));
       return;
     }
 
     const targetCanonical = toPersistableMediaUrl(targetUrl);
     if (hinhAnh.some((existing) => toPersistableMediaUrl(existing) === targetCanonical)) {
-      reportError('Ảnh này đã được thêm.');
+      reportError(t('Ảnh này đã được thêm.'));
       return;
     }
 
@@ -471,28 +476,28 @@ export default function InventoryFormScreen() {
     if (uploadingImage) return;
     if (isBlocked) {
       reportError(
-        'Đồ vật này đang nằm trong tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.',
+        t('Đồ vật này đang nằm trong tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.'),
       );
       return;
     }
 
     if (!ten.trim()) {
-      reportError('Vui lòng nhập tên đồ vật.');
+      reportError(t('Vui lòng nhập tên đồ vật.'));
       return;
     }
 
     if (!tinhTrang.trim()) {
-      reportError('Vui lòng nhập mô tả tình trạng đồ vật.');
+      reportError(t('Vui lòng nhập mô tả tình trạng đồ vật.'));
       return;
     }
 
     if (hinhAnh.length < 1) {
-      reportError('Vui lòng chọn ít nhất 1 ảnh thực tế.');
+      reportError(t('Vui lòng chọn ít nhất 1 ảnh thực tế.'));
       return;
     }
 
     if (hinhAnh.length > MAX_LISTING_IMAGES) {
-      reportError('Chỉ được phép tối đa 5 ảnh thực tế.');
+      reportError(t('Chỉ được phép tối đa 5 ảnh thực tế.'));
       return;
     }
 
@@ -507,7 +512,7 @@ export default function InventoryFormScreen() {
           hinhAnh,
         });
       } else {
-        if (!itemId) throw new Error('Không tìm thấy mã đồ vật cần sửa.');
+        if (!itemId) throw new Error(t('Không tìm thấy mã đồ vật cần sửa.'));
         await updateItem(itemId, {
           ten: ten.trim(),
           tinhTrang: tinhTrang.trim(),
@@ -518,7 +523,7 @@ export default function InventoryFormScreen() {
       leavingRef.current = true;
       navigation.goBack();
     } catch (err: unknown) {
-      reportError(sanitizeFormError(err, 'Có lỗi xảy ra khi lưu đồ vật.'));
+      reportError(sanitizeFormError(err, t('Có lỗi xảy ra khi lưu đồ vật.')));
     } finally {
       setBusy(false);
     }
@@ -625,12 +630,12 @@ export default function InventoryFormScreen() {
       if (leavingRef.current || !isDirty || busy) return;
       event.preventDefault();
       Alert.alert(
-        'Bỏ thay đổi?',
-        'Bạn đã nhập thông tin cho đồ vật này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.',
+        t('Bỏ thay đổi?'),
+        t('Bạn đã nhập thông tin cho đồ vật này. Thoát bây giờ sẽ mất các thay đổi chưa lưu.'),
         [
-          { text: 'Ở lại', style: 'cancel' },
+          { text: t('Ở lại'), style: 'cancel' },
           {
-            text: 'Thoát',
+            text: t('Thoát'),
             style: 'destructive',
             onPress: () => {
               leavingRef.current = true;
@@ -669,8 +674,8 @@ export default function InventoryFormScreen() {
         <View style={styles.leadStrip}>
           <Text style={styles.leadText}>
             {mode === 'edit'
-              ? 'Cập nhật tình trạng hoặc hình ảnh thực tế của đồ vật.'
-              : 'Lưu đồ vật vào kho cá nhân với mô tả và ảnh thực tế trước khi đăng bán.'}
+              ? t('Cập nhật tình trạng hoặc hình ảnh thực tế của đồ vật.')
+              : t('Lưu đồ vật vào kho cá nhân với mô tả và ảnh thực tế trước khi đăng bán.')}
           </Text>
           {error ? <InlineBanner tone="danger" message={error} /> : null}
           {!isBlocked ? (
@@ -690,12 +695,12 @@ export default function InventoryFormScreen() {
 
         {/* Section 1: Item Details */}
         <View style={styles.section}>
-          <SectionHeading title="Thông tin đồ vật" />
+          <SectionHeading title={t('Thông tin đồ vật')} />
 
           <Field
-            label="Tên đồ vật"
+            label={t('Tên đồ vật')}
             testID="input-item-name"
-            placeholder="VD: Bàn học gấp gọn, Nồi cơm điện..."
+            placeholder={t('VD: Bàn học gấp gọn, Nồi cơm điện...')}
             value={ten}
             onChangeText={(value) => {
               clearAiFieldMarker('itemName');
@@ -703,13 +708,13 @@ export default function InventoryFormScreen() {
             }}
             editable={!isDisabled}
             required
-            hint="Tên ngắn gọn, rõ ràng của món đồ."
+            hint={t('Tên ngắn gọn, rõ ràng của món đồ.')}
             onFocus={handleInputFocus}
           />
 
           <View style={styles.fieldGroup}>
             <Text style={[ui.label, isDisabled && styles.labelDisabled]}>
-              Mô tả tình trạng
+              {t('Mô tả tình trạng')}
               <Text style={styles.requiredMark}> *</Text>
             </Text>
             <ConditionInput
@@ -722,7 +727,7 @@ export default function InventoryFormScreen() {
               onFocus={handleInputFocus}
             />
             <Text style={styles.hintText}>
-              Nêu rõ tình trạng hao mòn, khuyết điểm (nếu có) để tạo sự minh bạch.
+              {t('Nêu rõ tình trạng hao mòn, khuyết điểm (nếu có) để tạo sự minh bạch.')}
             </Text>
           </View>
         </View>
@@ -733,10 +738,10 @@ export default function InventoryFormScreen() {
         <View style={styles.section}>
           <View style={styles.imageHeaderRow}>
             <View style={styles.imageHeadingGroup}>
-              <Text style={styles.imageHeading}>Ảnh thực tế ({hinhAnh.length}/5)</Text>
+              <Text style={styles.imageHeading}>{t('Ảnh thực tế (')}{hinhAnh.length}/5)</Text>
               <Text style={styles.requiredMark}>*</Text>
             </View>
-            <Text style={styles.imageSubHint}>Từ 1 đến 5 ảnh</Text>
+            <Text style={styles.imageSubHint}>{t('Từ 1 đến 5 ảnh')}</Text>
           </View>
 
           {hinhAnh.length > 0 ? (
@@ -756,7 +761,7 @@ export default function InventoryFormScreen() {
                     <Pressable
                       testID={`remove-image-${idx}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`Xóa ảnh ${idx + 1}`}
+                      accessibilityLabel={t('Xóa ảnh {0}', idx + 1)}
                       onPress={() => handleRemoveImage(idx)}
                       hitSlop={6}
                       style={({ pressed }) => [styles.removeBtn, pressed && styles.pressed]}
@@ -771,7 +776,7 @@ export default function InventoryFormScreen() {
             <View style={styles.emptyPhotoBox}>
               <Icon name="image" size={20} color={semantic.color.textSecondary} />
               <Text style={styles.emptyPhotoText}>
-                Chưa có ảnh nào được thêm. Vui lòng thêm ít nhất 1 ảnh.
+                {t('Chưa có ảnh nào được thêm. Vui lòng thêm ít nhất 1 ảnh.')}
               </Text>
             </View>
           )}
@@ -779,7 +784,7 @@ export default function InventoryFormScreen() {
           {uploadingImage ? (
             <View style={styles.uploadingRow} testID="inventory-image-uploading">
               <ActivityIndicator color={semantic.color.accent} size="small" />
-              <Text style={styles.uploadingText}>Đang tải ảnh lên máy chủ…</Text>
+              <Text style={styles.uploadingText}>{t('Đang tải ảnh lên máy chủ…')}</Text>
             </View>
           ) : null}
 
@@ -789,7 +794,7 @@ export default function InventoryFormScreen() {
                 <Pressable
                   testID="inventory-pick-library-btn"
                   accessibilityRole="button"
-                  accessibilityLabel="Chọn ảnh từ thư viện"
+                  accessibilityLabel={t('Chọn ảnh từ thư viện')}
                   accessibilityState={{ disabled: !canAddMoreImages, busy: uploadingImage }}
                   disabled={!canAddMoreImages}
                   onPress={() => void handlePickFromLibrary()}
@@ -800,13 +805,13 @@ export default function InventoryFormScreen() {
                   ]}
                 >
                   <Icon name="image" size={15} color={semantic.color.textPrimary} />
-                  <Text style={styles.quickActionText}>Thư viện</Text>
+                  <Text style={styles.quickActionText}>{t('Thư viện')}</Text>
                 </Pressable>
 
                 <Pressable
                   testID="inventory-take-photo-btn"
                   accessibilityRole="button"
-                  accessibilityLabel="Chụp ảnh mới"
+                  accessibilityLabel={t('Chụp ảnh mới')}
                   accessibilityState={{ disabled: !canAddMoreImages, busy: uploadingImage }}
                   disabled={!canAddMoreImages}
                   onPress={() => void handleTakePhoto()}
@@ -817,7 +822,7 @@ export default function InventoryFormScreen() {
                   ]}
                 >
                   <Icon name="camera" size={15} color={semantic.color.textPrimary} />
-                  <Text style={styles.quickActionText}>Chụp ảnh</Text>
+                  <Text style={styles.quickActionText}>{t('Chụp ảnh')}</Text>
                 </Pressable>
               </View>
 
@@ -832,7 +837,7 @@ export default function InventoryFormScreen() {
                   variant="secondary"
                   compact
                   icon="plus"
-                  title="Thêm"
+                  title={t('Thêm')}
                   testID="add-image-url-button"
                   disabled={!canAddMoreImages || !newImageUrl.trim()}
                   onPress={() => handleAddImage()}
@@ -856,7 +861,7 @@ export default function InventoryFormScreen() {
         ]}
       >
         <Action
-          title={mode === 'edit' ? 'Cập nhật đồ vật' : 'Lưu đồ vật vào kho'}
+          title={mode === 'edit' ? t('Cập nhật đồ vật') : t('Lưu đồ vật vào kho')}
           testID="submit-inventory-form"
           disabled={isDisabled}
           busy={busy}
@@ -865,7 +870,7 @@ export default function InventoryFormScreen() {
         <Action
           variant="ghost"
           compact
-          title="Hủy"
+          title={t('Hủy')}
           testID="cancel-inventory-form"
           disabled={busy}
           onPress={requestClose}

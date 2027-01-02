@@ -1,3 +1,4 @@
+import { systemText, translate, useTranslation } from '../i18n';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
@@ -32,10 +33,10 @@ type Props = NativeStackScreenProps<RootStack, 'Notifications'>;
 type FilterKey = 'ALL' | 'UNREAD' | 'ORDERS' | 'REVIEWS';
 
 const FILTER_TABS: Array<{ key: FilterKey; label: string }> = [
-  { key: 'ALL', label: 'Tất cả' },
-  { key: 'UNREAD', label: 'Chưa đọc' },
-  { key: 'ORDERS', label: 'Đơn & Giữ chỗ' },
-  { key: 'REVIEWS', label: 'Đánh giá' },
+  { key: 'ALL', get label() { return translate('Tất cả'); } },
+  { key: 'UNREAD', get label() { return translate('Chưa đọc'); } },
+  { key: 'ORDERS', get label() { return translate('Đơn & Giữ chỗ'); } },
+  { key: 'REVIEWS', get label() { return translate('Đánh giá'); } },
 ];
 
 function resolveNotificationIcon(type: string): AppIconName {
@@ -65,6 +66,7 @@ function isOrderRelatedNotification(type: string): boolean {
 }
 
 export default function NotificationsScreen({ navigation }: Props) {
+  const t = useTranslation();
   const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const notifications = useOrders((s) => s.notifications);
   const unreadCount = useOrders((s) => s.unreadCount);
@@ -177,16 +179,16 @@ export default function NotificationsScreen({ navigation }: Props) {
         <View style={styles.cardBody}>
           <View style={styles.cardTopRow}>
             <Text style={[styles.cardTitle, !item.read && styles.cardTitleUnread]} numberOfLines={2}>
-              {item.title}
+              {systemText(item.title)}
             </Text>
             {!item.read ? <View style={styles.unreadDot} testID={`notification-unread-${item.id}`} /> : null}
           </View>
-          <Text style={styles.cardMessage}>{item.message}</Text>
+          <Text style={styles.cardMessage}>{systemText(item.message)}</Text>
           <View style={styles.cardFooter}>
             <Text style={styles.cardTime}>{formatOrderDateTime(item.createdAt)}</Text>
             {item.orderId || item.listingId ? (
               <View style={styles.linkHint}>
-                <Text style={styles.linkHintText}>Xem chi tiết</Text>
+                <Text style={styles.linkHintText}>{t('Xem chi tiết')}</Text>
                 <Icon name="chevron-right" size={12} color={semantic.color.accent} />
               </View>
             ) : null}
@@ -203,14 +205,14 @@ export default function NotificationsScreen({ navigation }: Props) {
           testID="notifications-back-button"
           onPress={() => navigation.goBack()}
           style={({ pressed }) => [styles.headerBack, pressed && styles.pressed]}
-          accessibilityLabel="Quay lại"
+          accessibilityLabel={t('Quay lại')}
         >
           <Icon name="arrow-left" size={20} color={semantic.color.textPrimary} />
         </Pressable>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>Thông báo</Text>
+          <Text style={styles.headerTitle}>{t('Thông báo')}</Text>
           <Text style={styles.headerSubtitle}>
-            {unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : 'Đã cập nhật mới nhất'}
+            {unreadCount > 0 ? t('{0} thông báo chưa đọc', unreadCount) : t('Đã cập nhật mới nhất')}
           </Text>
         </View>
         {unreadCount > 0 ? (
@@ -220,7 +222,7 @@ export default function NotificationsScreen({ navigation }: Props) {
             style={({ pressed }) => [styles.markAllBtn, pressed && styles.pressed]}
           >
             <Icon name="check-square" size={14} color={semantic.color.accent} />
-            <Text style={styles.markAllText}>Đọc tất cả</Text>
+            <Text style={styles.markAllText}>{t('Đọc tất cả')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -248,9 +250,9 @@ export default function NotificationsScreen({ navigation }: Props) {
           <InlineBanner
             testID="notifications-permission-denied-banner"
             tone="warning"
-            title="Thông báo đẩy đang tắt trên thiết bị"
-            message="Bật quyền thông báo trong Cài đặt để nhận tin nhắn và cập nhật giữ chỗ tức thời."
-            actionLabel="Bật thông báo"
+            title={t('Thông báo đẩy đang tắt trên thiết bị')}
+            message={t('Bật quyền thông báo trong Cài đặt để nhận tin nhắn và cập nhật giữ chỗ tức thời.')}
+            actionLabel={t('Bật thông báo')}
             actionTestID="notifications-open-settings-btn"
             onActionPress={() => {
               void Linking.openSettings?.();
@@ -282,11 +284,11 @@ export default function NotificationsScreen({ navigation }: Props) {
           ListEmptyComponent={
             <EmptyState
               icon="bell"
-              title="Chưa có thông báo"
+              title={t('Chưa có thông báo')}
               subtitle={
                 filter === 'UNREAD'
-                  ? 'Bạn đã xem hết các thông báo quan trọng.'
-                  : 'Mọi cập nhật về giữ chỗ, lịch hẹn, giao hàng và đánh giá sẽ hiển thị tại đây.'
+                  ? t('Bạn đã xem hết các thông báo quan trọng.')
+                  : t('Mọi cập nhật về giữ chỗ, lịch hẹn, giao hàng và đánh giá sẽ hiển thị tại đây.')
               }
             />
           }

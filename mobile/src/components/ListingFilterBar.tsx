@@ -1,3 +1,4 @@
+import { systemText, translate, useTranslation } from '../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
@@ -48,9 +49,9 @@ type TypeSegmentValue = 'ALL' | 'SINGLE' | 'COMBO';
 const ALL_CATEGORY_VALUE = '__ALL__';
 
 const TYPE_SEGMENT_OPTIONS: SegmentedOption<TypeSegmentValue>[] = [
-  { value: 'ALL', label: 'Tất cả', testID: 'filter-type-all' },
-  { value: 'SINGLE', label: 'Tin đơn', testID: 'filter-type-single' },
-  { value: 'COMBO', label: 'Combo', testID: 'filter-type-combo' },
+  { value: 'ALL', get label() { return translate('Tất cả'); }, testID: 'filter-type-all' },
+  { value: 'SINGLE', get label() { return translate('Tin đơn'); }, testID: 'filter-type-single' },
+  { value: 'COMBO', get label() { return translate('Combo'); }, testID: 'filter-type-combo' },
 ];
 
 const SORT_OPTIONS: Array<{
@@ -59,25 +60,25 @@ const SORT_OPTIONS: Array<{
   shortLabel: string;
   requiresLocation?: boolean;
 }> = [
-  { value: 'newest', label: 'Mới nhất', shortLabel: 'Mới nhất' },
-  { value: 'price_asc', label: 'Giá thấp đến cao', shortLabel: 'Giá tăng' },
-  { value: 'price_desc', label: 'Giá cao đến thấp', shortLabel: 'Giá giảm' },
-  { value: 'distance_asc', label: 'Gần nhất', shortLabel: 'Gần nhất', requiresLocation: true },
+  { value: 'newest', get label() { return translate('Mới nhất'); }, get shortLabel() { return translate('Mới nhất'); } },
+  { value: 'price_asc', get label() { return translate('Giá thấp đến cao'); }, get shortLabel() { return translate('Giá tăng'); } },
+  { value: 'price_desc', get label() { return translate('Giá cao đến thấp'); }, get shortLabel() { return translate('Giá giảm'); } },
+  { value: 'distance_asc', get label() { return translate('Gần nhất'); }, get shortLabel() { return translate('Gần nhất'); }, requiresLocation: true },
 ];
 
 const QUICK_PRICE_RANGES: Array<{ label: string; min: string; max: string }> = [
-  { label: 'Dưới 50k', min: '', max: '50000' },
+  { get label() { return translate('Dưới 50k'); }, min: '', max: '50000' },
   { label: '50k – 200k', min: '50000', max: '200000' },
   { label: '200k – 500k', min: '200000', max: '500000' },
-  { label: 'Trên 500k', min: '500000', max: '' },
+  { get label() { return translate('Trên 500k'); }, min: '500000', max: '' },
 ];
 
 const QUICK_COURSE_PRESETS = ['SE100', 'IT003', 'MA006'];
 const QUICK_RADIUS_PRESETS = ['1', '2', '5'];
 const FILTER_ZONE_GROUP_TITLES: Array<{ group: LocationZoneGroup; title: string }> = [
-  { group: 'KTX', title: 'Ký túc xá' },
-  { group: 'TRUONG', title: 'Trường thành viên' },
-  { group: 'LAN_CAN', title: 'Khu vực lân cận' },
+  { group: 'KTX', get title() { return translate('Ký túc xá'); } },
+  { group: 'TRUONG', get title() { return translate('Trường thành viên'); } },
+  { group: 'LAN_CAN', get title() { return translate('Khu vực lân cận'); } },
 ];
 
 interface ActiveFilterChip {
@@ -113,17 +114,17 @@ function getCategoryIcon(categoryId: string): AppIconName {
 function getShortCategoryLabel(id: string, name: string): string {
   switch (id) {
     case 'GIAO_TRINH':
-      return 'Giáo trình';
+      return translate('Giáo trình');
     case 'DO_CHO_TANG':
-      return 'Cho tặng';
+      return translate('Cho tặng');
     case 'DO_GIA_DUNG':
-      return 'Gia dụng';
+      return translate('Gia dụng');
     case 'NOI_THAT_TRO':
-      return 'Nội thất';
+      return translate('Nội thất');
     case 'THIET_BI_DIEN':
-      return 'Điện tử';
+      return translate('Điện tử');
     default:
-      return name;
+      return systemText(name);
   }
 }
 
@@ -147,11 +148,11 @@ function findCategoryName(
   categoryId: string,
 ): string {
   const flatMatch = categories.find((cat) => cat.id === categoryId);
-  if (flatMatch?.name) return flatMatch.name;
+  if (flatMatch?.name) return systemText(flatMatch.name);
   for (const root of tree) {
-    if (root.id === categoryId) return root.name;
+    if (root.id === categoryId) return systemText(root.name);
     const child = root.children.find((item) => item.id === categoryId);
-    if (child) return child.name;
+    if (child) return systemText(child.name);
   }
   return categoryId;
 }
@@ -179,6 +180,7 @@ export function ListingFilterBar({
   hideSearchDock = false,
   onRequestZonePicker,
 }: ListingFilterBarProps) {
+  const t = useTranslation();
   const [internalExpanded, setInternalExpanded] = useState(false);
   const [internalQueryText, setInternalQueryText] = useState(filters.q ?? '');
   const [courseCode, setCourseCode] = useState(filters.courseCode ?? '');
@@ -267,7 +269,7 @@ export function ListingFilterBar({
         ...entry,
         zones: locations.filter((z) => z.group === entry.group),
       })).filter((entry) => entry.zones.length > 0),
-    [locations],
+    [t, locations],
   );
 
   const activeFilterCount = useMemo(() => countActiveDiscoveryFilters(filters), [filters]);
@@ -380,7 +382,7 @@ export function ListingFilterBar({
     if (!freeOnly && minPriceText.trim()) {
       const normalized = parseFilterPriceInput(minPriceText);
       if (!Number.isFinite(normalized) || normalized < 0) {
-        setValidationError('Giá tối thiểu phải là số không âm hợp lệ.');
+        setValidationError(t('Giá tối thiểu phải là số không âm hợp lệ.'));
         return;
       }
       parsedMinPrice = Math.round(normalized);
@@ -390,7 +392,7 @@ export function ListingFilterBar({
     if (!freeOnly && maxPriceText.trim()) {
       const normalized = parseFilterPriceInput(maxPriceText);
       if (!Number.isFinite(normalized) || normalized < 0) {
-        setValidationError('Giá tối đa phải là số không âm hợp lệ.');
+        setValidationError(t('Giá tối đa phải là số không âm hợp lệ.'));
         return;
       }
       parsedMaxPrice = Math.round(normalized);
@@ -401,7 +403,7 @@ export function ListingFilterBar({
       parsedMaxPrice !== undefined &&
       parsedMinPrice > parsedMaxPrice
     ) {
-      setValidationError('Giá tối thiểu không được lớn hơn giá tối đa.');
+      setValidationError(t('Giá tối thiểu không được lớn hơn giá tối đa.'));
       return;
     }
 
@@ -409,11 +411,11 @@ export function ListingFilterBar({
     if (radiusText.trim()) {
       const normalized = Number(radiusText.trim().replace(',', '.'));
       if (!Number.isFinite(normalized) || normalized <= 0) {
-        setValidationError('Bán kính tìm kiếm phải lớn hơn 0 km.');
+        setValidationError(t('Bán kính tìm kiếm phải lớn hơn 0 km.'));
         return;
       }
       if (!hasLocationOrigin) {
-        setValidationError('Hãy chọn một khu vực ĐHQG-HCM hoặc vị trí hiện tại trước khi lọc theo bán kính.');
+        setValidationError(t('Hãy chọn một khu vực ĐHQG-HCM hoặc vị trí hiện tại trước khi lọc theo bán kính.'));
         return;
       }
       parsedRadius = normalized;
@@ -474,7 +476,7 @@ export function ListingFilterBar({
     const activeType = normalizeSearchTypeParam(filters.type);
     if (activeType) {
       const typeLabel =
-        activeType === 'COMBO' ? 'Combo' : activeType === 'SINGLE' ? 'Tin đơn' : 'Cho tặng';
+        activeType === 'COMBO' ? t('Combo') : activeType === 'SINGLE' ? t('Tin đơn') : t('Cho tặng');
       chips.push({
         key: 'type',
         label: typeLabel,
@@ -485,21 +487,21 @@ export function ListingFilterBar({
     if (filters.freeOnly === true) {
       chips.push({
         key: 'freeOnly',
-        label: 'Miễn phí',
+        label: t('Miễn phí'),
         onRemove: () => onApply({ ...filters, freeOnly: undefined, page: 0 }),
       });
     } else {
       if (typeof filters.minPrice === 'number' && Number.isFinite(filters.minPrice)) {
         chips.push({
           key: 'minPrice',
-          label: `Từ ${formatVnd(filters.minPrice)}`,
+          label: t('Từ {0}', formatVnd(filters.minPrice)),
           onRemove: () => onApply({ ...filters, minPrice: undefined, page: 0 }),
         });
       }
       if (typeof filters.maxPrice === 'number' && Number.isFinite(filters.maxPrice)) {
         chips.push({
           key: 'maxPrice',
-          label: `Tối đa ${formatVnd(filters.maxPrice)}`,
+          label: t('Tối đa {0}', formatVnd(filters.maxPrice)),
           onRemove: () => onApply({ ...filters, maxPrice: undefined, page: 0 }),
         });
       }
@@ -508,7 +510,7 @@ export function ListingFilterBar({
     if (filters.courseCode?.trim()) {
       chips.push({
         key: 'courseCode',
-        label: `Môn ${filters.courseCode.trim()}`,
+        label: t('Môn {0}', filters.courseCode.trim()),
         onRemove: () => onApply({ ...filters, courseCode: undefined, page: 0 }),
       });
     }
@@ -557,7 +559,7 @@ export function ListingFilterBar({
     }
 
     return chips;
-  }, [categories, filters, locations, onApply, rootCategories]);
+  }, [t, categories, filters, locations, onApply, rootCategories]);
 
   const isFilterActive = expanded || activeFilterCount > 0;
   const segmentValue: TypeSegmentValue =
@@ -576,7 +578,7 @@ export function ListingFilterBar({
               <Pressable
                 testID="search-submit-button"
                 accessibilityRole="button"
-                accessibilityLabel="Tìm kiếm"
+                accessibilityLabel={t('Tìm kiếm')}
                 disabled={loading}
                 hitSlop={6}
                 onPress={handleSearchSubmit}
@@ -591,8 +593,8 @@ export function ListingFilterBar({
 
               <TextInput
                 testID="search-input"
-                accessibilityLabel="Tìm kiếm tin đăng"
-                placeholder="Tìm giáo trình, mã môn SE100, quạt, đèn..."
+                accessibilityLabel={t('Tìm kiếm tin đăng')}
+                placeholder={t('Tìm giáo trình, mã môn SE100, quạt, đèn...')}
                 placeholderTextColor={semantic.color.textSecondary}
                 value={queryText}
                 onChangeText={setQueryText}
@@ -605,7 +607,7 @@ export function ListingFilterBar({
                 <Pressable
                   testID="clear-search-input"
                   accessibilityRole="button"
-                  accessibilityLabel="Xóa từ khóa tìm kiếm"
+                  accessibilityLabel={t('Xóa từ khóa tìm kiếm')}
                   hitSlop={8}
                   onPress={handleClearSearchText}
                   style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}
@@ -619,7 +621,7 @@ export function ListingFilterBar({
               testID="toggle-advanced-filters"
               accessibilityRole="button"
               accessibilityLabel={
-                activeFilterCount > 0 ? `Lọc (${activeFilterCount} bộ lọc đang áp dụng)` : 'Lọc'
+                activeFilterCount > 0 ? t('Lọc ({0} bộ lọc đang áp dụng)', activeFilterCount) : t('Lọc')
               }
               accessibilityState={{ expanded }}
               onPress={handleToggleSheet}
@@ -640,7 +642,7 @@ export function ListingFilterBar({
                   isFilterActive && styles.filterTriggerLabelActive,
                 ]}
               >
-                Lọc
+                {t('Lọc')}
               </Text>
               {activeFilterCount > 0 ? (
                 <View style={styles.countBadge} testID="active-filter-count-badge">
@@ -662,10 +664,10 @@ export function ListingFilterBar({
             testID="category-underline-tabs"
           >
             {[
-              { id: ALL_CATEGORY_VALUE, name: 'Tất cả', isAll: true },
+              { id: ALL_CATEGORY_VALUE, name: t('Tất cả'), isAll: true },
               ...rootCategories.map((root) => ({
                 id: root.id,
-                name: getShortCategoryLabel(root.id, root.name),
+                name: getShortCategoryLabel(root.id, systemText(root.name)),
                 isAll: false,
               })),
             ].map((item) => {
@@ -741,7 +743,7 @@ export function ListingFilterBar({
                       filters.categoryId === activeRoot.id && styles.subChipTextActive,
                     ]}
                   >
-                    Tất cả {getShortCategoryLabel(activeRoot.id, activeRoot.name)}
+                    {t('Tất cả')} {getShortCategoryLabel(activeRoot.id, systemText(activeRoot.name))}
                   </Text>
                 </Pressable>
                 {activeRoot.children.map((child) => {
@@ -765,7 +767,7 @@ export function ListingFilterBar({
                           isChildSelected && styles.subChipTextActive,
                         ]}
                       >
-                        {child.name}
+                        {systemText(child.name)}
                       </Text>
                     </Pressable>
                   );
@@ -795,7 +797,7 @@ export function ListingFilterBar({
                 testID={`quick-sort-${opt.value}`}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  needsZonePrompt ? 'Chọn khu vực để sắp xếp gần nhất' : `Sắp xếp ${opt.label}`
+                  needsZonePrompt ? t('Chọn khu vực để sắp xếp gần nhất') : t('Sắp xếp {0}', opt.label)
                 }
                 accessibilityState={{ selected: active }}
                 onPress={() => handleQuickSort(opt.value)}
@@ -824,7 +826,7 @@ export function ListingFilterBar({
           <Pressable
             testID="quick-pill-free"
             accessibilityRole="button"
-            accessibilityLabel="Lọc tin cho tặng miễn phí"
+            accessibilityLabel={t('Lọc tin cho tặng miễn phí')}
             accessibilityState={{ selected: isFreeQuickActive }}
             onPress={handleQuickToggleFree}
             style={({ pressed }) => [
@@ -845,14 +847,14 @@ export function ListingFilterBar({
                 isFreeQuickActive && styles.quickPillTextInverse,
               ]}
             >
-              Tặng 0đ
+              {t('Tặng 0đ')}
             </Text>
           </Pressable>
 
           <Pressable
             testID="quick-pill-combo"
             accessibilityRole="button"
-            accessibilityLabel="Lọc tin bộ combo"
+            accessibilityLabel={t('Lọc tin bộ combo')}
             accessibilityState={{ selected: isComboQuickActive }}
             onPress={handleQuickToggleCombo}
             style={({ pressed }) => [
@@ -872,7 +874,7 @@ export function ListingFilterBar({
                 isComboQuickActive && styles.quickPillTextActive,
               ]}
             >
-              Bộ Combo
+              {t('Bộ Combo')}
             </Text>
           </Pressable>
         </ScrollView>
@@ -891,7 +893,7 @@ export function ListingFilterBar({
                 key={chip.key}
                 testID={`active-filter-chip-${chip.key}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Xóa bộ lọc ${chip.label}`}
+                accessibilityLabel={t('Xóa bộ lọc {0}', chip.label)}
                 onPress={chip.onRemove}
                 style={({ pressed }) => [styles.activeChip, pressed && styles.pressed]}
               >
@@ -905,11 +907,11 @@ export function ListingFilterBar({
             <Pressable
               testID="quick-reset-filters"
               accessibilityRole="button"
-              accessibilityLabel="Xóa tất cả bộ lọc"
+              accessibilityLabel={t('Xóa tất cả bộ lọc')}
               onPress={handleResetAll}
               style={({ pressed }) => [styles.clearAllBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.clearAllText}>Xóa tất cả</Text>
+              <Text style={styles.clearAllText}>{t('Xóa tất cả')}</Text>
             </Pressable>
           </ScrollView>
         </View>
@@ -919,11 +921,11 @@ export function ListingFilterBar({
       <BottomSheet
         visible={expanded}
         onClose={() => setExpanded(false)}
-        title="Bộ lọc tìm kiếm"
-        rightActionLabel="Đặt lại"
+        title={t('Bộ lọc tìm kiếm')}
+        rightActionLabel={t('Đặt lại')}
         onRightAction={handleResetAll}
         rightActionTestID="reset-filters-button"
-        footerLabel="Áp dụng bộ lọc"
+        footerLabel={t('Áp dụng bộ lọc')}
         footerDisabled={loading}
         onFooterPress={handleApplyAdvanced}
         footerTestID="apply-filters-button"
@@ -936,10 +938,10 @@ export function ListingFilterBar({
 
         {/* Listing type */}
         <View style={styles.sheetSection}>
-          <Text style={styles.sectionLabel}>Loại tin</Text>
+          <Text style={styles.sectionLabel}>{t('Loại tin')}</Text>
           <SegmentedControl
             testID="filter-type-segmented"
-            accessibilityLabel="Loại tin đăng"
+            accessibilityLabel={t('Loại tin đăng')}
             options={TYPE_SEGMENT_OPTIONS}
             value={segmentValue}
             onChange={(next) => setListingType(next === 'ALL' ? undefined : next)}
@@ -952,8 +954,8 @@ export function ListingFilterBar({
         <View style={styles.sheetSectionCompact}>
           <SwitchRow
             testID="filter-free-only"
-            label="Chỉ tin tặng miễn phí (0đ)"
-            description="Chỉ hiển thị đồ dùng cho tặng không tính phí"
+            label={t('Chỉ tin tặng miễn phí (0đ)')}
+            description={t('Chỉ hiển thị đồ dùng cho tặng không tính phí')}
             value={freeOnly}
             onValueChange={(next) => {
               setFreeOnly(next);
@@ -969,15 +971,15 @@ export function ListingFilterBar({
 
         {/* Price Range (Min - Max) & Course Code with quick presets */}
         <View style={styles.sheetSection}>
-          <Text style={styles.sectionLabel}>Khoảng giá (VNĐ)</Text>
+          <Text style={styles.sectionLabel}>{t('Khoảng giá (VNĐ)')}</Text>
           <View style={styles.priceRangeRow}>
             <View style={styles.priceRangeCol}>
               <FormField
                 testID="filter-min-price"
-                label="Giá tối thiểu"
-                accessibilityLabel="Giá tối thiểu (VNĐ)"
-                suffix="đ"
-                placeholder="Từ 0"
+                label={t('Giá tối thiểu')}
+                accessibilityLabel={t('Giá tối thiểu (VNĐ)')}
+                suffix={t('đ')}
+                placeholder={t('Từ 0')}
                 keyboardType="numeric"
                 editable={!freeOnly}
                 value={freeOnly ? '0' : minPriceText}
@@ -987,10 +989,10 @@ export function ListingFilterBar({
             <View style={styles.priceRangeCol}>
               <FormField
                 testID="filter-max-price"
-                label="Giá tối đa (VNĐ)"
-                accessibilityLabel="Giá tối đa (VNĐ)"
-                suffix="đ"
-                placeholder="VD: 150.000"
+                label={t('Giá tối đa (VNĐ)')}
+                accessibilityLabel={t('Giá tối đa (VNĐ)')}
+                suffix={t('đ')}
+                placeholder={t('VD: 150.000')}
                 keyboardType="numeric"
                 editable={!freeOnly}
                 value={freeOnly ? '0' : maxPriceText}
@@ -1000,7 +1002,7 @@ export function ListingFilterBar({
           </View>
           {freeOnly ? (
             <Text style={styles.priceRangeHelper}>
-              Đã tắt khoảng giá khi chọn chỉ tin miễn phí.
+              {t('Đã tắt khoảng giá khi chọn chỉ tin miễn phí.')}
             </Text>
           ) : (
             <View style={styles.presetRow}>
@@ -1013,7 +1015,7 @@ export function ListingFilterBar({
                     key={range.label}
                     testID={`filter-price-preset-${range.min || '0'}-${range.max || 'up'}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`Chọn khoảng giá ${range.label}`}
+                    accessibilityLabel={t('Chọn khoảng giá {0}', range.label)}
                     onPress={() => {
                       if (selected) {
                         setMinPriceText('');
@@ -1036,9 +1038,9 @@ export function ListingFilterBar({
 
           <FormField
             testID="filter-course-code"
-            label="Mã môn học"
-            accessibilityLabel="Mã môn học"
-            placeholder="VD: SE100, IT003"
+            label={t('Mã môn học')}
+            accessibilityLabel={t('Mã môn học')}
+            placeholder={t('VD: SE100, IT003')}
             autoCapitalize="characters"
             autoCorrect={false}
             value={courseCode}
@@ -1052,7 +1054,7 @@ export function ListingFilterBar({
                 <Pressable
                   key={code}
                   accessibilityRole="button"
-                  accessibilityLabel={`Chọn mã môn ${code}`}
+                  accessibilityLabel={t('Chọn mã môn {0}', code)}
                   onPress={() => setCourseCode(selected ? '' : code)}
                   style={[styles.presetChip, selected && styles.presetChipActive]}
                 >
@@ -1069,7 +1071,7 @@ export function ListingFilterBar({
 
         {/* Campus Zone & Open Radius */}
         <View style={styles.sheetSection}>
-          <Text style={styles.sectionLabel}>Khu vực Làng Đại học</Text>
+          <Text style={styles.sectionLabel}>{t('Khu vực Làng Đại học')}</Text>
           <View style={styles.zoneWrap}>
             <Pressable
               testID="filter-location-all"
@@ -1083,7 +1085,7 @@ export function ListingFilterBar({
               ]}
             >
               <Text style={[styles.zoneChipText, !locationCode && styles.zoneChipTextActive]}>
-                Tất cả khu vực
+                {t('Tất cả khu vực')}
               </Text>
             </Pressable>
           </View>
@@ -1108,7 +1110,7 @@ export function ListingFilterBar({
                       ]}
                     >
                       <Text style={[styles.zoneChipText, selected && styles.zoneChipTextActive]}>
-                        {zone.name}
+                        {systemText(zone.name)}
                       </Text>
                     </Pressable>
                   );
@@ -1119,15 +1121,15 @@ export function ListingFilterBar({
 
           <FormField
             testID="filter-radius-km"
-            label="Bán kính tìm kiếm (km)"
-            accessibilityLabel="Bán kính tìm kiếm (km)"
+            label={t('Bán kính tìm kiếm (km)')}
+            accessibilityLabel={t('Bán kính tìm kiếm (km)')}
             suffix="km"
             placeholder={
               selectedZone
-                ? `Từ ${selectedZone.name} (nhập số km bất kỳ)`
+                ? t('Từ {0} (nhập số km bất kỳ)', systemText(selectedZone.name))
                 : hasCustomCoords
-                  ? 'Từ vị trí hiện tại của bạn (nhập số km)'
-                  : 'Chọn khu vực trước để nhập bán kính'
+                  ? t('Từ vị trí hiện tại của bạn (nhập số km)')
+                  : t('Chọn khu vực trước để nhập bán kính')
             }
             keyboardType="decimal-pad"
             editable={hasLocationOrigin}
@@ -1144,7 +1146,7 @@ export function ListingFilterBar({
                   <Pressable
                     key={km}
                     accessibilityRole="button"
-                    accessibilityLabel={`Chọn nhanh bán kính ${km} km`}
+                    accessibilityLabel={t('Chọn nhanh bán kính {0} km', km)}
                     onPress={() => setRadiusText(selected ? '' : km)}
                     style={[styles.presetChip, selected && styles.presetChipActive]}
                   >
@@ -1162,7 +1164,7 @@ export function ListingFilterBar({
 
         {/* Sort radio rows */}
         <View style={styles.sheetSection}>
-          <Text style={styles.sectionLabel}>Sắp xếp</Text>
+          <Text style={styles.sectionLabel}>{t('Sắp xếp')}</Text>
           <View style={styles.sortList}>
             {SORT_OPTIONS.map((option, index) => {
               const disabled = Boolean(option.requiresLocation && !hasLocationOrigin);
@@ -1195,7 +1197,7 @@ export function ListingFilterBar({
                       </Text>
                       {disabled ? (
                         <Text style={styles.sortHint}>
-                          Chọn khu vực ĐHQG-HCM để bật sắp xếp gần nhất
+                          {t('Chọn khu vực ĐHQG-HCM để bật sắp xếp gần nhất')}
                         </Text>
                       ) : null}
                     </View>

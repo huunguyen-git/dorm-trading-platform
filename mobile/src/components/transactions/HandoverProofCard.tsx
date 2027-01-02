@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -37,6 +38,7 @@ export function HandoverProofCard({
   onExternalLightboxClose,
   testID = 'handover-proof-card',
 }: HandoverProofCardProps) {
+  const t = useTranslation();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const stageWidth = Math.max(windowWidth || 375, 320);
   const stageHeight = Math.max((windowHeight || 720) * 0.62, 320);
@@ -136,7 +138,7 @@ export function HandoverProofCard({
         }
         if (!uri) {
           if (activeRequestIdRef.current === reqId && activePhotoUrlRef.current === url) {
-            setLoadError('Không tìm thấy ảnh bàn giao.');
+            setLoadError(t('Không tìm thấy ảnh bàn giao.'));
           }
           return;
         }
@@ -155,7 +157,7 @@ export function HandoverProofCard({
           setLoadError(
             err instanceof Error && err.message && !err.message.startsWith('API ')
               ? err.message
-              : 'Không thể tải ảnh bàn giao. Vui lòng thử lại.',
+              : t('Không thể tải ảnh bàn giao. Vui lòng thử lại.'),
           );
         }
       } finally {
@@ -164,7 +166,7 @@ export function HandoverProofCard({
         }
       }
     },
-    [canViewPhoto, proof.photoUrl],
+    [t, canViewPhoto, proof.photoUrl],
   );
 
   useEffect(() => {
@@ -201,7 +203,7 @@ export function HandoverProofCard({
       <View style={styles.headerRow}>
         <View style={styles.headerTextWrap}>
           <Text style={styles.title} accessibilityRole="header">
-            Ảnh bàn giao
+            {t('Ảnh bàn giao')}
           </Text>
           {uploadedLabel ? (
             <Text style={styles.timestamp} testID="handover-proof-timestamp">
@@ -212,7 +214,7 @@ export function HandoverProofCard({
 
         <View style={styles.privacyPill} testID="handover-privacy-badge">
           <Icon name="shield" size={12} color={semantic.color.success} />
-          <Text style={styles.privacyPillText}>Riêng tư</Text>
+          <Text style={styles.privacyPillText}>{t('Riêng tư')}</Text>
         </View>
       </View>
 
@@ -222,7 +224,7 @@ export function HandoverProofCard({
             <SkeletonBox width="100%" height={198} radius={primitive.radius.md} />
             <View style={styles.loadingBadge}>
               <Icon name="lock" size={12} color={semantic.color.textSecondary} />
-              <Text style={styles.loadingText}>Đang tải ảnh…</Text>
+              <Text style={styles.loadingText}>{t('Đang tải ảnh…')}</Text>
             </View>
           </View>
         ) : loadError && !currentDataUri ? (
@@ -230,7 +232,7 @@ export function HandoverProofCard({
             <InlineBanner
               tone="danger"
               message={loadError}
-              actionLabel="Tải lại"
+              actionLabel={t('Tải lại')}
               actionTestID="handover-proof-retry"
               onActionPress={() => {
                 if (currentPhoto) void loadPhoto(currentPhoto.url);
@@ -241,7 +243,7 @@ export function HandoverProofCard({
           <Pressable
             testID="handover-proof-zoom-trigger"
             accessibilityRole="button"
-            accessibilityLabel="Phóng to ảnh bàn giao"
+            accessibilityLabel={t('Phóng to ảnh bàn giao')}
             onPress={openLightbox}
             style={styles.photoPressable}
           >
@@ -250,12 +252,12 @@ export function HandoverProofCard({
               source={{ uri: currentDataUri }}
               style={styles.photo}
               resizeMode="cover"
-              accessibilityLabel={`Ảnh bàn giao ${safeIndex + 1} / ${photos.length}`}
+              accessibilityLabel={t('Ảnh bàn giao {0} / {1}', safeIndex + 1, photos.length)}
             />
 
             <View style={styles.zoomHintPill}>
               <Icon name="maximize-2" size={12} color={semantic.color.textInverse} />
-              <Text style={styles.zoomHintText}>Phóng to</Text>
+              <Text style={styles.zoomHintText}>{t('Phóng to')}</Text>
             </View>
 
             {photos.length > 1 ? (
@@ -269,7 +271,7 @@ export function HandoverProofCard({
         ) : (
           <View style={styles.centerState}>
             <Icon name="lock" size={20} color={semantic.color.textSecondary} />
-            <Text style={styles.loadingText}>Ảnh bàn giao ở chế độ riêng tư.</Text>
+            <Text style={styles.loadingText}>{t('Ảnh bàn giao ở chế độ riêng tư.')}</Text>
           </View>
         )}
       </View>
@@ -288,7 +290,7 @@ export function HandoverProofCard({
                 testID={`handover-proof-switch-${index}`}
                 onPress={() => selectPhotoIndex(index)}
                 accessibilityRole="button"
-                accessibilityLabel={`Xem ảnh bàn giao ${index + 1}`}
+                accessibilityLabel={t('Xem ảnh bàn giao {0}', index + 1)}
                 accessibilityState={{ selected: active }}
                 style={[styles.switchChip, active && styles.switchChipActive]}
               >
@@ -298,7 +300,7 @@ export function HandoverProofCard({
                   color={active ? semantic.color.accent : semantic.color.textSecondary}
                 />
                 <Text style={[styles.switchChipText, active && styles.switchChipTextActive]}>
-                  {index === 0 ? 'Ảnh chính' : `Ảnh ${index + 1}`}
+                  {index === 0 ? t('Ảnh chính') : t('Ảnh {0}', index + 1)}
                 </Text>
               </Pressable>
             );
@@ -308,7 +310,7 @@ export function HandoverProofCard({
 
       {proof.note ? (
         <View style={styles.noteBox} testID="handover-proof-note">
-          <Text style={styles.noteLabel}>Ghi chú người bán</Text>
+          <Text style={styles.noteLabel}>{t('Ghi chú người bán')}</Text>
           <Text style={styles.noteText}>{proof.note}</Text>
         </View>
       ) : null}
@@ -346,7 +348,7 @@ export function HandoverProofCard({
                   onPress={() => setZoomed((prev) => !prev)}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel={zoomed ? 'Thu nhỏ 1x' : 'Phóng to 2x'}
+                  accessibilityLabel={zoomed ? t('Thu nhỏ 1x') : t('Phóng to 2x')}
                   style={({ pressed }) => [styles.lightboxPillBtn, pressed && styles.pressed]}
                 >
                   <Icon name="maximize-2" size={14} color={semantic.color.textInverse} />
@@ -358,7 +360,7 @@ export function HandoverProofCard({
                   onPress={closeLightbox}
                   hitSlop={10}
                   accessibilityRole="button"
-                  accessibilityLabel="Đóng trình xem ảnh bàn giao"
+                  accessibilityLabel={t('Đóng trình xem ảnh bàn giao')}
                   style={({ pressed }) => [styles.lightboxCloseBtn, pressed && styles.pressed]}
                 >
                   <Icon name="x" size={20} color={semantic.color.textInverse} />
@@ -400,7 +402,7 @@ export function HandoverProofCard({
                           height: zoomedSize,
                         }}
                         resizeMode="contain"
-                        accessibilityLabel={`Ảnh bàn giao phóng to ${safeIndex + 1}`}
+                        accessibilityLabel={t('Ảnh bàn giao phóng to {0}', safeIndex + 1)}
                       />
                     </ScrollView>
                   </ScrollView>
@@ -413,7 +415,7 @@ export function HandoverProofCard({
                       height: Math.min(stageWidth * 1.05, stageHeight),
                     }}
                     resizeMode="contain"
-                    accessibilityLabel={`Ảnh bàn giao phóng to ${safeIndex + 1}`}
+                    accessibilityLabel={t('Ảnh bàn giao phóng to {0}', safeIndex + 1)}
                   />
                 )
               ) : (
@@ -427,7 +429,7 @@ export function HandoverProofCard({
                     onPress={() => stepPhoto(-1)}
                     hitSlop={10}
                     accessibilityRole="button"
-                    accessibilityLabel="Ảnh bàn giao trước"
+                    accessibilityLabel={t('Ảnh bàn giao trước')}
                     style={({ pressed }) => [
                       styles.lightboxNavBtn,
                       styles.lightboxNavPrev,
@@ -441,7 +443,7 @@ export function HandoverProofCard({
                     onPress={() => stepPhoto(1)}
                     hitSlop={10}
                     accessibilityRole="button"
-                    accessibilityLabel="Ảnh bàn giao tiếp theo"
+                    accessibilityLabel={t('Ảnh bàn giao tiếp theo')}
                     style={({ pressed }) => [
                       styles.lightboxNavBtn,
                       styles.lightboxNavNext,
@@ -471,7 +473,7 @@ export function HandoverProofCard({
                         hitSlop={6}
                         onPress={() => selectPhotoIndex(index)}
                         accessibilityRole="button"
-                        accessibilityLabel={`Chuyển sang ảnh ${index + 1}`}
+                        accessibilityLabel={t('Chuyển sang ảnh {0}', index + 1)}
                         accessibilityState={{ selected: active }}
                         style={[styles.lightboxDot, active && styles.lightboxDotActive]}
                       />
@@ -489,7 +491,7 @@ export function HandoverProofCard({
               <View style={styles.lightboxPrivacyRow}>
                 <Icon name="shield" size={13} color={semantic.color.textInverseMuted} />
                 <Text style={styles.lightboxPrivacyText}>
-                  Riêng tư · Chỉ hai bên & Kiểm duyệt
+                  {t('Riêng tư · Chỉ hai bên & Kiểm duyệt')}
                 </Text>
               </View>
 

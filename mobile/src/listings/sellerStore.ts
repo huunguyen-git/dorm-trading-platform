@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { create } from 'zustand';
 import { useSession } from '../auth/session';
 import { useDiscovery } from './discoveryStore';
@@ -151,7 +152,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể tải danh sách tin của bạn.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể tải danh sách tin của bạn.'));
       set({ error: parsed.message });
       throw err;
     } finally {
@@ -171,7 +172,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể tải hạn mức đăng tin.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể tải hạn mức đăng tin.'));
       set({ error: parsed.message });
       throw err;
     }
@@ -194,7 +195,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể tải danh mục và khu vực ĐHQG-HCM.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể tải danh mục và khu vực ĐHQG-HCM.'));
       set({ error: parsed.message });
       throw err;
     } finally {
@@ -221,7 +222,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể tạo tin đăng.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể tạo tin đăng.'));
       set({ error: parsed.message });
       throw err;
     } finally {
@@ -248,7 +249,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể cập nhật tin đăng.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể cập nhật tin đăng.'));
       set({ error: parsed.message });
       throw err;
     } finally {
@@ -275,7 +276,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể công khai tin đăng.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể công khai tin đăng.'));
       set({ error: parsed.message });
       throw err;
     } finally {
@@ -302,7 +303,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể rút tin đăng.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể rút tin đăng.'));
       set({ error: parsed.message });
       throw err;
     } finally {
@@ -329,7 +330,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể gia hạn tin đăng.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể gia hạn tin đăng.'));
       set({ error: parsed.message });
       throw err;
     } finally {
@@ -343,7 +344,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
     try {
       const effectiveVersion = version ?? target?.version;
       if (typeof effectiveVersion !== 'number' || !Number.isFinite(effectiveVersion)) {
-        throw new Error('Thiếu thông tin phiên bản dữ liệu. Vui lòng làm mới danh sách rồi thử lại.');
+        throw new Error(translate('Thiếu thông tin phiên bản dữ liệu. Vui lòng làm mới danh sách rồi thử lại.'));
       }
       await sellerApi.deleteListing(id, effectiveVersion);
       const { myListings, totalElements, quota } = get();
@@ -377,7 +378,7 @@ export const useSellerListings = create<SellerListingsState>((set, get) => ({
         set({ error: null });
         throw err;
       }
-      const parsed = sellerApi.extractApiError(err, 'Không thể xóa tin đăng.');
+      const parsed = sellerApi.extractApiError(err, translate('Không thể xóa tin đăng.'));
       set({ error: parsed.message });
       throw err;
     } finally {

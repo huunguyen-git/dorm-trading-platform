@@ -1594,10 +1594,9 @@ describe('P2-03 V2 [P2] Mobile polish: note >1000 validation, conversationId for
       expect(screen.getByTestId('offer-time-offer-ts-1').props.children).toBe(
         expectedLocalTime(offerCreatedAt),
       );
-      expect(screen.getByTestId('offer-responded-time-offer-ts-1').props.children).toEqual([
-        'Phản hồi: ',
-        expectedLocalTime(offerRespondedAt),
-      ]);
+      expect(screen.getByTestId('offer-responded-time-offer-ts-1')).toHaveTextContent(
+        `Phản hồi: ${expectedLocalTime(offerRespondedAt)}`,
+      );
 
       expect(screen.getByTestId('offer-time-offer-ts-2').props.children).toBe(
         expectedLocalTime(pendingOfferCreatedAt),

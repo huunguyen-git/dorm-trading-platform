@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useContext, useRef, useState, type ComponentRef } from 'react';
 import {
   KeyboardAvoidingView,
@@ -25,12 +26,13 @@ function sanitizeAuthError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const trimmed = raw.trim();
   if (!trimmed || trimmed.startsWith('API ')) {
-    return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    return translate('Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   return trimmed;
 }
 
 export default function LoginScreen() {
+  const t = useTranslation();
   const nav = useNavigation<Nav>();
   const insets = useContext(SafeAreaInsetsContext);
   const restriction = useSession((state) => state.restriction);
@@ -42,7 +44,7 @@ export default function LoginScreen() {
 
   async function submit() {
     if (!email.trim() || !password) {
-      setError('Nhập email và mật khẩu để tiếp tục.');
+      setError(t('Nhập email và mật khẩu để tiếp tục.'));
       return;
     }
     setBusy(true);
@@ -102,7 +104,7 @@ export default function LoginScreen() {
               <Pressable
                 testID="login-back-btn"
                 accessibilityRole="button"
-                accessibilityLabel="Quay lại"
+                accessibilityLabel={t('Quay lại')}
                 hitSlop={8}
                 disabled={busy}
                 onPress={handleBack}
@@ -118,11 +120,11 @@ export default function LoginScreen() {
                 <View style={styles.brandTitleRow}>
                   <Text style={styles.brandName}>UniPass</Text>
                   <View style={styles.campusBadge}>
-                    <Text style={styles.campusBadgeText}>ĐHQG-HCM</Text>
+                    <Text style={styles.campusBadgeText}>{t('ĐHQG-HCM')}</Text>
                   </View>
                 </View>
                 <Text accessibilityRole="header" style={styles.heroTitle}>
-                  Chào mừng trở lại
+                  {t('Chào mừng trở lại')}
                 </Text>
               </View>
             </View>
@@ -152,7 +154,7 @@ export default function LoginScreen() {
 
             <View style={styles.passwordSection}>
               <PasswordField
-                label="Mật khẩu"
+                label={t('Mật khẩu')}
                 inputRef={passwordRef}
                 testID="login-password"
                 leadingIcon="lock"
@@ -169,14 +171,14 @@ export default function LoginScreen() {
               <View style={styles.forgotRow}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Quên mật khẩu"
+                  accessibilityLabel={t('Quên mật khẩu')}
                   accessibilityState={{ disabled: busy }}
                   disabled={busy}
                   hitSlop={6}
                   onPress={() => nav.navigate('AuthFlow', { mode: 'reset' })}
                   style={({ pressed }) => [styles.forgotBtn, pressed && styles.pressed]}
                 >
-                  <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+                  <Text style={styles.forgotText}>{t('Quên mật khẩu?')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -185,7 +187,7 @@ export default function LoginScreen() {
             <Notice message={error} error />
 
             <Action
-              title={busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+              title={busy ? t('Đang đăng nhập…') : t('Đăng nhập')}
               testID="login-submit"
               busy={busy}
               onPress={() => void submit()}
@@ -193,12 +195,12 @@ export default function LoginScreen() {
 
             <View style={styles.orRow}>
               <View style={styles.orLine} />
-              <Text style={styles.orText}>hoặc</Text>
+              <Text style={styles.orText}>{t('hoặc')}</Text>
               <View style={styles.orLine} />
             </View>
 
             <Action
-              title="Đăng ký"
+              title={t('Đăng ký')}
               variant="secondary"
               disabled={busy}
               onPress={() => nav.navigate('AuthFlow', { mode: 'register' })}
@@ -210,28 +212,28 @@ export default function LoginScreen() {
         <View style={styles.footerLinks}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Xác minh email"
+            accessibilityLabel={t('Xác minh email')}
             accessibilityState={{ disabled: busy }}
             disabled={busy}
             hitSlop={6}
             onPress={() => nav.navigate('AuthFlow', { mode: 'verify' })}
             style={({ pressed }) => [styles.footerLinkBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.footerLinkText}>Xác minh email</Text>
+            <Text style={styles.footerLinkText}>{t('Xác minh email')}</Text>
           </Pressable>
 
           <Text style={styles.footerDot}>·</Text>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Xem mặt hàng"
+            accessibilityLabel={t('Xem mặt hàng')}
             accessibilityState={{ disabled: busy }}
             disabled={busy}
             hitSlop={6}
             onPress={() => nav.navigate('Listings')}
             style={({ pressed }) => [styles.footerLinkBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.footerLinkText}>Xem mặt hàng</Text>
+            <Text style={styles.footerLinkText}>{t('Xem mặt hàng')}</Text>
           </Pressable>
         </View>
       </ScrollView>

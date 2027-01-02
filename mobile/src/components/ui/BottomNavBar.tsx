@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useContext } from 'react';
 import {
   Pressable,
@@ -44,6 +45,7 @@ interface NavItemSpec {
 }
 
 export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNavBarProps) {
+  const t = useTranslation();
   const navigation = useContext(NavigationContext) as Nav | undefined;
   const insets = useContext(SafeAreaInsetsContext);
   const token = useSession((state) => state.token);
@@ -71,13 +73,13 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
   };
 
   const accountTarget: BottomNavTab = isAuthenticated ? 'Profile' : 'Login';
-  const accountLabel = isAuthenticated ? 'Hồ sơ' : 'Đăng nhập';
+  const accountLabel = isAuthenticated ? t('Hồ sơ') : t('Đăng nhập');
   const accountIcon: AppIconName = isAuthenticated ? 'user' : 'log-in';
 
   const items: NavItemSpec[] = [
     {
       key: 'listings',
-      label: 'Khám phá',
+      label: t('Khám phá'),
       icon: 'home',
       target: 'Listings',
       isActive: activeTab === 'Listings',
@@ -86,7 +88,7 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
     },
     {
       key: 'inventory',
-      label: 'Kho đồ',
+      label: t('Kho đồ'),
       icon: 'package',
       target: isAuthenticated ? 'InventoryList' : 'Login',
       isActive: activeTab === 'InventoryList',
@@ -95,7 +97,7 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
     },
     {
       key: 'create',
-      label: 'Đăng tin',
+      label: t('Đăng tin'),
       icon: 'plus',
       target: isAuthenticated ? 'CreateListing' : 'Login',
       isActive: activeTab === 'CreateListing',
@@ -105,7 +107,7 @@ export function BottomNavBar({ activeTab, onNavigate, testID, style }: BottomNav
     },
     {
       key: 'my-listings',
-      label: 'Tin của tôi',
+      label: t('Tin của tôi'),
       icon: 'tag',
       target: isAuthenticated ? 'MyListings' : 'Login',
       isActive: activeTab === 'MyListings',

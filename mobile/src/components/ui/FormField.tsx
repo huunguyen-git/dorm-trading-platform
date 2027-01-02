@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #434 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#434
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
@@ -63,6 +64,7 @@ export function FormField({
   testID,
   ...inputProps
 }: FormFieldProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
   const [focused, setFocused] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -234,7 +236,7 @@ export function FormField({
               onPress={() => setShowPassword((prev) => !prev)}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              accessibilityLabel={showPassword ? t('Ẩn mật khẩu') : t('Hiện mật khẩu')}
               style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
             >
               <Icon

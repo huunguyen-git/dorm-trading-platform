@@ -1,3 +1,4 @@
+import { locale, translate, useTranslation } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../api/client';
 import {
@@ -29,23 +30,23 @@ interface LoadedEvidenceState {
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('vi-VN');
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(locale());
 }
 
 function formatCurrency(vnd: number): string {
-  return `${vnd.toLocaleString('vi-VN')}đ`;
+  return translate('{0}đ', vnd.toLocaleString(locale()));
 }
 
 function conclusionLabel(code: string | null | undefined): string {
   switch (code) {
     case 'CHAP_NHAN_KHIEU_NAI':
-      return 'Chấp nhận khiếu nại (đã gỡ & đảo điểm)';
+      return translate('Chấp nhận khiếu nại (đã gỡ & đảo điểm)');
     case 'BAC_KHIEU_NAI':
-      return 'Bác khiếu nại (giữ nguyên đánh giá)';
+      return translate('Bác khiếu nại (giữ nguyên đánh giá)');
     case 'CHAP_NHAN_DANH_GIA':
-      return 'Chấp nhận đánh giá (đã công khai & trừ điểm)';
+      return translate('Chấp nhận đánh giá (đã công khai & trừ điểm)');
     case 'BAC_DANH_GIA':
-      return 'Bác đánh giá (không trừ điểm)';
+      return translate('Bác đánh giá (không trừ điểm)');
     default:
       return code || '—';
   }
@@ -54,15 +55,16 @@ function conclusionLabel(code: string | null | undefined): string {
 function sourceLabel(source: AdminEvidenceItem['source']): string {
   switch (source) {
     case 'KHIEU_NAI_NGUOI_BAN':
-      return 'Bằng chứng Người bán (khiếu nại)';
+      return translate('Bằng chứng Người bán (khiếu nại)');
     case 'DANH_GIA_NGUOI_MUA':
-      return 'Bằng chứng Người mua (đánh giá)';
+      return translate('Bằng chứng Người mua (đánh giá)');
     case 'BO_SUNG':
-      return 'Bằng chứng bổ sung';
+      return translate('Bằng chứng bổ sung');
   }
 }
 
 export default function ReviewModerationPage() {
+  const t = useTranslation();
   const [tab, setTab] = useState<FilterTab>('PENDING_ALL');
   const [queue, setQueue] = useState<ModerationQueueItem[]>([]);
   const [queueTotal, setQueueTotal] = useState(0);
@@ -97,11 +99,11 @@ export default function ReviewModerationPage() {
       setQueue(page.items);
       setQueueTotal(page.total);
     } catch (err) {
-      setQueueError(err instanceof Error ? err.message : 'Không tải được danh sách kiểm duyệt đánh giá.');
+      setQueueError(err instanceof Error ? err.message : t('Không tải được danh sách kiểm duyệt đánh giá.'));
     } finally {
       setQueueLoading(false);
     }
-  }, [tab]);
+  }, [t, tab]);
 
   useEffect(() => {
     setSelectedKey(null);
@@ -122,7 +124,7 @@ export default function ReviewModerationPage() {
         if (!blob) {
           setEvidenceMap((prev) => ({
             ...prev,
-            [item.id]: { loading: false, error: 'Không tìm thấy tệp bằng chứng.' },
+            [item.id]: { loading: false, error: t('Không tìm thấy tệp bằng chứng.') },
           }));
           return;
         }
@@ -134,11 +136,11 @@ export default function ReviewModerationPage() {
         ...prev,
         [item.id]: {
           loading: false,
-          error: err instanceof Error ? err.message : 'Không tải được bằng chứng. Vui lòng thử tải lại.',
+          error: err instanceof Error ? err.message : t('Không tải được bằng chứng. Vui lòng thử tải lại.'),
         },
       }));
     }
-  }, []);
+  }, [t]);
 
   const loadDetail = useCallback(
     async (caseType: ModerationCaseType, caseId: string) => {
@@ -163,12 +165,12 @@ export default function ReviewModerationPage() {
         }
       } catch (err) {
         setDetail(null);
-        setDetailError(err instanceof Error ? err.message : 'Không tải được chi tiết hồ sơ.');
+        setDetailError(err instanceof Error ? err.message : t('Không tải được chi tiết hồ sơ.'));
       } finally {
         setDetailLoading(false);
       }
     },
-    [loadSingleEvidence],
+    [t, loadSingleEvidence],
   );
 
   useEffect(() => {
@@ -198,13 +200,13 @@ export default function ReviewModerationPage() {
 
     const trimmedRationale = rationale.trim();
     if (!trimmedRationale) {
-      setActionError('Vui lòng nhập căn cứ quyết định trước khi xác nhận.');
+      setActionError(t('Vui lòng nhập căn cứ quyết định trước khi xác nhận.'));
       return;
     }
 
     // UC-34 §3.3: Do not allow final conclusion while evidence failed to load
     if (action !== 'REQUEST_MORE_INFO' && hasUnloadedOrFailedEvidence) {
-      setActionError('Cần tải đủ toàn bộ bằng chứng của hồ sơ trước khi đưa ra kết luận.');
+      setActionError(t('Cần tải đủ toàn bộ bằng chứng của hồ sơ trước khi đưa ra kết luận.'));
       return;
     }
 
@@ -229,16 +231,16 @@ export default function ReviewModerationPage() {
 
       const deltaNote =
         typeof response.scoreDelta === 'number' && response.scoreDelta !== 0
-          ? ` Tác động điểm: ${response.scoreDelta > 0 ? '+' : ''}${response.scoreDelta} (điểm sau xử lý: ${response.sellerScoreAfter ?? '—'}).`
+          ? t(' Tác động điểm: {0}{1} (điểm sau xử lý: {2}).', response.scoreDelta > 0 ? '+' : '', response.scoreDelta, response.sellerScoreAfter ?? '—')
           : '';
       const lockNote =
         response.restrictionChange === 'UNLOCKED'
-          ? ' Tài khoản người bán đã được tự động mở khóa.'
+          ? t(' Tài khoản người bán đã được tự động mở khóa.')
           : response.restrictionChange
-            ? ` Trạng thái hạn chế cập nhật: ${response.restrictionChange}.`
+            ? t(' Trạng thái hạn chế cập nhật: {0}.', response.restrictionChange)
             : '';
 
-      setActionSuccess(`Đã ghi nhận quyết định thành công.${deltaNote}${lockNote}`);
+      setActionSuccess(t('Đã ghi nhận quyết định thành công.{0}{1}', deltaNote, lockNote));
       setRationale('');
       await loadQueue();
       if (action === 'REQUEST_MORE_INFO') {
@@ -256,7 +258,7 @@ export default function ReviewModerationPage() {
         setActionError(err.message);
         await loadQueue();
       } else {
-        setActionError(err instanceof Error ? err.message : 'Chưa lưu được quyết định. Vui lòng thử lại.');
+        setActionError(err instanceof Error ? err.message : t('Chưa lưu được quyết định. Vui lòng thử lại.'));
       }
     } finally {
       setSubmitting(false);
@@ -266,22 +268,21 @@ export default function ReviewModerationPage() {
   return (
     <section className="page-content">
       <header className="page-heading">
-        <p className="eyebrow">KIỂM DUYỆT ĐÁNH GIÁ · UC-34</p>
-        <h1>Kiểm duyệt đánh giá &amp; khiếu nại</h1>
+        <p className="eyebrow">{t('KIỂM DUYỆT ĐÁNH GIÁ · UC-34')}</p>
+        <h1>{t('Kiểm duyệt đánh giá & khiếu nại')}</h1>
         <p>
-          Xét duyệt đánh giá 1–3 sao đang chờ và giải quyết khiếu nại của người bán kèm áp dụng hoặc
-          đảo tác động điểm uy tín theo FR-10/FR-12.
+          {t('Xét duyệt đánh giá 1–3 sao đang chờ và giải quyết khiếu nại của người bán kèm áp dụng hoặc đảo tác động điểm uy tín theo FR-10/FR-12.')}
         </p>
       </header>
 
-      <div className="rv-tabs" role="group" aria-label="Bộ lọc hàng chờ kiểm duyệt">
+      <div className="rv-tabs" role="group" aria-label={t('Bộ lọc hàng chờ kiểm duyệt')}>
         <button
           type="button"
           className="rv-tab"
           aria-pressed={tab === 'PENDING_ALL'}
           onClick={() => setTab('PENDING_ALL')}
         >
-          Tất cả chờ xử lý
+          {t('Tất cả chờ xử lý')}
         </button>
         <button
           type="button"
@@ -289,7 +290,7 @@ export default function ReviewModerationPage() {
           aria-pressed={tab === 'PENDING_COMPLAINT'}
           onClick={() => setTab('PENDING_COMPLAINT')}
         >
-          Khiếu nại đánh giá
+          {t('Khiếu nại đánh giá')}
         </button>
         <button
           type="button"
@@ -297,7 +298,7 @@ export default function ReviewModerationPage() {
           aria-pressed={tab === 'PENDING_LOW_STAR'}
           onClick={() => setTab('PENDING_LOW_STAR')}
         >
-          Đánh giá 1–3 sao
+          {t('Đánh giá 1–3 sao')}
         </button>
         <button
           type="button"
@@ -305,7 +306,7 @@ export default function ReviewModerationPage() {
           aria-pressed={tab === 'PROCESSED'}
           onClick={() => setTab('PROCESSED')}
         >
-          Đã xử lý
+          {t('Đã xử lý')}
         </button>
       </div>
 
@@ -321,23 +322,23 @@ export default function ReviewModerationPage() {
             <div className="notice notice-error" role="alert">
               <p>{queueError}</p>
               <button type="button" className="button" onClick={() => void loadQueue()}>
-                Thử tải lại
+                {t('Thử tải lại')}
               </button>
             </div>
           ) : queueLoading ? (
             <p className="notice" role="status">
-              Đang tải hàng chờ kiểm duyệt…
+              {t('Đang tải hàng chờ kiểm duyệt…')}
             </p>
           ) : queue.length === 0 ? (
             <p className="notice" role="status">
-              Không có hồ sơ đánh giá hoặc khiếu nại nào trong mục này.
+              {t('Không có hồ sơ đánh giá hoặc khiếu nại nào trong mục này.')}
             </p>
           ) : (
             <>
               <p className="form-help" style={{ marginBottom: 8 }}>
-                Tổng số: {queueTotal} hồ sơ
+                {t('Tổng số:')} {queueTotal} {t('hồ sơ')}
               </p>
-              <ul className="rv-list" aria-label="Danh sách hồ sơ kiểm duyệt đánh giá">
+              <ul className="rv-list" aria-label={t('Danh sách hồ sơ kiểm duyệt đánh giá')}>
                 {queue.map((item) => {
                   const isCurrent =
                     selectedKey?.caseType === item.caseType && selectedKey?.caseId === item.caseId;
@@ -359,21 +360,21 @@ export default function ReviewModerationPage() {
                                 : 'rv-badge-lowstar'
                             }`}
                           >
-                            {item.caseType === 'COMPLAINT' ? 'Khiếu nại' : 'Đánh giá 1–3 sao'}
+                            {item.caseType === 'COMPLAINT' ? t('Khiếu nại') : t('Đánh giá 1–3 sao')}
                           </span>
                           <strong>{item.stars}/5 sao</strong>
                         </div>
                         <strong>{item.listingTitle}</strong>
                         <span className="profile-row-meta">
-                          Người mua: {item.buyerName} · Người bán: {item.sellerName}
+                          {t('Người mua:')} {item.buyerName} {t('· Người bán:')} {item.sellerName}
                         </span>
                         <span className="profile-row-meta">
                           {item.reasonLabel} · {formatDate(item.submittedAt)}
                         </span>
                         {item.supplementalStatus === 'CHO_BO_SUNG' ? (
-                          <span className="rv-badge">Đang chờ bổ sung</span>
+                          <span className="rv-badge">{t('Đang chờ bổ sung')}</span>
                         ) : item.supplementalStatus === 'DA_BO_SUNG' ? (
-                          <span className="rv-badge rv-badge-done">Đã nhận bổ sung</span>
+                          <span className="rv-badge rv-badge-done">{t('Đã nhận bổ sung')}</span>
                         ) : null}
                       </button>
                     </li>
@@ -388,7 +389,7 @@ export default function ReviewModerationPage() {
           {detailLoading ? (
             <div className="rv-detail-card">
               <p className="notice" role="status">
-                Đang tải chi tiết hồ sơ…
+                {t('Đang tải chi tiết hồ sơ…')}
               </p>
             </div>
           ) : detailError ? (
@@ -401,7 +402,7 @@ export default function ReviewModerationPage() {
                     className="button"
                     onClick={() => void loadDetail(selectedKey.caseType, selectedKey.caseId)}
                   >
-                    Thử tải lại
+                    {t('Thử tải lại')}
                   </button>
                 ) : null}
               </div>
@@ -409,12 +410,11 @@ export default function ReviewModerationPage() {
           ) : !detail ? (
             <div className="rv-detail-card">
               <p className="form-help">
-                Chọn một khiếu nại hoặc đánh giá 1–3 sao ở danh sách bên trái để xem bằng chứng và
-                ghi nhận kết luận.
+                {t('Chọn một khiếu nại hoặc đánh giá 1–3 sao ở danh sách bên trái để xem bằng chứng và ghi nhận kết luận.')}
               </p>
             </div>
           ) : (
-            <article className="rv-detail-card" aria-label="Chi tiết hồ sơ kiểm duyệt">
+            <article className="rv-detail-card" aria-label={t('Chi tiết hồ sơ kiểm duyệt')}>
               <header>
                 <span
                   className={`rv-badge ${
@@ -422,69 +422,69 @@ export default function ReviewModerationPage() {
                   }`}
                 >
                   {detail.caseType === 'COMPLAINT'
-                    ? 'Khiếu nại đánh giá (UC-33)'
-                    : 'Đánh giá 1–3 sao chờ xét (UC-30)'}
+                    ? t('Khiếu nại đánh giá (UC-33)')
+                    : t('Đánh giá 1–3 sao chờ xét (UC-30)')}
                 </span>
                 <h2 style={{ marginTop: 8, marginBottom: 4 }}>{detail.listingTitle}</h2>
                 <p className="form-help">
-                  Giao dịch: {detail.transactionId} · Giá thỏa thuận:{' '}
-                  {formatCurrency(detail.agreedPriceVnd)} · Hoàn tất:{' '}
+                  {t('Giao dịch:')} {detail.transactionId} {t('· Giá thỏa thuận:')}{' '}
+                  {formatCurrency(detail.agreedPriceVnd)} {t('· Hoàn tất:')}{' '}
                   {formatDate(detail.transactionCompletedAt)}
                 </p>
               </header>
 
               <dl className="rv-meta-grid">
                 <div>
-                  <dt>Người mua (đánh giá)</dt>
+                  <dt>{t('Người mua (đánh giá)')}</dt>
                   <dd>{detail.buyerName}</dd>
                 </div>
                 <div>
-                  <dt>Người bán (bị đánh giá)</dt>
+                  <dt>{t('Người bán (bị đánh giá)')}</dt>
                   <dd>
-                    {detail.sellerName} (Uy tín: {detail.sellerReputationScore} ·{' '}
+                    {detail.sellerName} {t('(Uy tín:')} {detail.sellerReputationScore} ·{' '}
                     {detail.sellerAccountStatus})
                   </dd>
                 </div>
                 <div>
-                  <dt>Số sao &amp; trạng thái đánh giá</dt>
+                  <dt>{t('Số sao & trạng thái đánh giá')}</dt>
                   <dd>
                     {detail.stars}/5 sao · {detail.reviewStatus} (v{detail.reviewVersion})
                   </dd>
                 </div>
                 <div>
-                  <dt>Tác động điểm hiện hành</dt>
+                  <dt>{t('Tác động điểm hiện hành')}</dt>
                   <dd>
                     {detail.appliedScoreDelta !== null
-                      ? `${detail.appliedScoreDelta > 0 ? '+' : ''}${detail.appliedScoreDelta} điểm`
-                      : 'Chưa áp dụng'}
+                      ? t('{0}{1} điểm', detail.appliedScoreDelta > 0 ? '+' : '', detail.appliedScoreDelta)
+                      : t('Chưa áp dụng')}
                   </dd>
                 </div>
               </dl>
 
               <div>
-                <strong>Nội dung đánh giá</strong>
+                <strong>{t('Nội dung đánh giá')}</strong>
                 <blockquote className="rv-quote">
-                  {detail.reviewComment || 'Người mua không nhập nhận xét văn bản.'}
+                  {detail.reviewComment || t('Người mua không nhập nhận xét văn bản.')}
                 </blockquote>
               </div>
 
               {detail.caseType === 'COMPLAINT' ? (
                 <div>
-                  <strong>Nội dung khiếu nại của người bán</strong>
+                  <strong>{t('Nội dung khiếu nại của người bán')}</strong>
                   <p style={{ marginBottom: 4 }}>
-                    <strong>Lý do:</strong> {detail.complaintReasonLabel}
+                    <strong>{t('Lý do:')}</strong> {detail.complaintReasonLabel}
                   </p>
                   <blockquote className="rv-quote">
-                    {detail.complaintDescription || 'Người bán đính kèm bằng chứng không có mô tả thêm.'}
+                    {detail.complaintDescription || t('Người bán đính kèm bằng chứng không có mô tả thêm.')}
                   </blockquote>
                 </div>
               ) : null}
 
               {/* Private evidence list (NFR-01) */}
               <div>
-                <strong>Bằng chứng đính kèm ({detail.evidences.length})</strong>
+                <strong>{t('Bằng chứng đính kèm (')}{detail.evidences.length})</strong>
                 {detail.evidences.length === 0 ? (
-                  <p className="form-help">Không có tệp bằng chứng hay nhật ký chat đính kèm.</p>
+                  <p className="form-help">{t('Không có tệp bằng chứng hay nhật ký chat đính kèm.')}</p>
                 ) : (
                   <div className="rv-evidence-grid">
                     {detail.evidences.map((ev) => {
@@ -496,7 +496,7 @@ export default function ReviewModerationPage() {
                           </span>
                           {!state || state.loading ? (
                             <p className="form-help" role="status">
-                              Đang tải bằng chứng…
+                              {t('Đang tải bằng chứng…')}
                             </p>
                           ) : state.error ? (
                             <div className="notice notice-error" role="alert">
@@ -506,7 +506,7 @@ export default function ReviewModerationPage() {
                                 className="button"
                                 onClick={() => void loadSingleEvidence(ev)}
                               >
-                                Tải lại bằng chứng
+                                {t('Tải lại bằng chứng')}
                               </button>
                             </div>
                           ) : ev.type === 'NHAT_KY_CHAT' && state.chatLog ? (
@@ -522,7 +522,7 @@ export default function ReviewModerationPage() {
                           ) : (
                             <img
                               src={state.imageUrl}
-                              alt={ev.originalFilename || 'Ảnh bằng chứng'}
+                              alt={ev.originalFilename || t('Ảnh bằng chứng')}
                               className="rv-evidence-img"
                             />
                           )}
@@ -536,16 +536,16 @@ export default function ReviewModerationPage() {
               {/* Supplemental requests history */}
               {detail.supplementalRequests.length > 0 ? (
                 <div>
-                  <strong>Lịch sử yêu cầu bổ sung</strong>
+                  <strong>{t('Lịch sử yêu cầu bổ sung')}</strong>
                   <ul className="rv-chat-log" style={{ marginTop: 6 }}>
                     {detail.supplementalRequests.map((req) => (
                       <li key={req.id}>
                         <strong>
-                          Gửi {req.recipientRole === 'NGUOI_BAN' ? 'Người bán' : 'Người mua'} (
-                          {req.status === 'DA_PHAN_HOI' ? 'Đã phản hồi' : 'Chờ phản hồi'})
+                          {t('Gửi')} {req.recipientRole === 'NGUOI_BAN' ? t('Người bán') : t('Người mua')} (
+                          {req.status === 'DA_PHAN_HOI' ? t('Đã phản hồi') : t('Chờ phản hồi')})
                         </strong>
-                        <div>Yêu cầu: {req.requestNote}</div>
-                        {req.responseNote ? <div>Phản hồi: {req.responseNote}</div> : null}
+                        <div>{t('Yêu cầu:')} {req.requestNote}</div>
+                        {req.responseNote ? <div>{t('Phản hồi:')} {req.responseNote}</div> : null}
                       </li>
                     ))}
                   </ul>
@@ -555,13 +555,13 @@ export default function ReviewModerationPage() {
               {/* Decision history */}
               {detail.decisions.length > 0 ? (
                 <div>
-                  <strong>Lịch sử quyết định kiểm duyệt</strong>
+                  <strong>{t('Lịch sử quyết định kiểm duyệt')}</strong>
                   <ul className="rv-chat-log" style={{ marginTop: 6 }}>
                     {detail.decisions.map((dec) => (
                       <li key={dec.id}>
                         <strong>{conclusionLabel(dec.conclusion)}</strong> · {dec.moderatorName} (
                         {formatDate(dec.decidedAt)})
-                        <div>Căn cứ: {dec.rationale}</div>
+                        <div>{t('Căn cứ:')} {dec.rationale}</div>
                       </li>
                     ))}
                   </ul>
@@ -579,15 +579,13 @@ export default function ReviewModerationPage() {
                     <>
                       {detail.singleModeratorOverride ? (
                         <p className="notice" role="status">
-                          Lưu ý (UC-34 §4): Bạn là kiểm duyệt viên hiệu lực duy nhất nên hệ thống sẽ
-                          ghi nhận tình huống này vào căn cứ quyết định.
+                          {t('Lưu ý (UC-34 §4): Bạn là kiểm duyệt viên hiệu lực duy nhất nên hệ thống sẽ ghi nhận tình huống này vào căn cứ quyết định.')}
                         </p>
                       ) : null}
 
                       {hasUnloadedOrFailedEvidence ? (
                         <p className="notice notice-error" role="alert">
-                          Chưa thể kết luận khi còn bằng chứng chưa tải xong hoặc lỗi tải. Hãy bấm
-                          “Tải lại bằng chứng” ở trên.
+                          {t('Chưa thể kết luận khi còn bằng chứng chưa tải xong hoặc lỗi tải. Hãy bấm “Tải lại bằng chứng” ở trên.')}
                         </p>
                       ) : null}
 
@@ -598,26 +596,26 @@ export default function ReviewModerationPage() {
                       ) : null}
 
                       <label>
-                        <strong>Căn cứ quyết định / Nội dung yêu cầu bổ sung *</strong>
+                        <strong>{t('Căn cứ quyết định / Nội dung yêu cầu bổ sung *')}</strong>
                         <textarea
                           rows={3}
                           maxLength={1000}
                           value={rationale}
                           onChange={(e) => setRationale(e.target.value)}
-                          placeholder="Nhập căn cứ cụ thể theo bằng chứng và lịch sử giao dịch…"
+                          placeholder={t('Nhập căn cứ cụ thể theo bằng chứng và lịch sử giao dịch…')}
                           disabled={submitting}
                         />
                       </label>
 
                       <label>
-                        <span className="form-help">Bên nhận nếu chọn “Yêu cầu bổ sung”</span>
+                        <span className="form-help">{t('Bên nhận nếu chọn “Yêu cầu bổ sung”')}</span>
                         <select
                           value={targetParty}
                           onChange={(e) => setTargetParty(e.target.value as 'SELLER' | 'BUYER')}
                           disabled={submitting}
                         >
-                          <option value="SELLER">Người bán ({detail.sellerName})</option>
-                          <option value="BUYER">Người mua ({detail.buyerName})</option>
+                          <option value="SELLER">{t('Người bán (')}{detail.sellerName})</option>
+                          <option value="BUYER">{t('Người mua (')}{detail.buyerName})</option>
                         </select>
                       </label>
 
@@ -630,7 +628,7 @@ export default function ReviewModerationPage() {
                               disabled={submitting || hasUnloadedOrFailedEvidence}
                               onClick={() => void submitDecision('UPHOLD')}
                             >
-                              Chấp nhận khiếu nại (Gỡ &amp; đảo điểm)
+                              {t('Chấp nhận khiếu nại (Gỡ & đảo điểm)')}
                             </button>
                             <button
                               type="button"
@@ -638,7 +636,7 @@ export default function ReviewModerationPage() {
                               disabled={submitting || hasUnloadedOrFailedEvidence}
                               onClick={() => void submitDecision('DISMISS')}
                             >
-                              Bác khiếu nại
+                              {t('Bác khiếu nại')}
                             </button>
                           </>
                         ) : (
@@ -649,7 +647,7 @@ export default function ReviewModerationPage() {
                               disabled={submitting || hasUnloadedOrFailedEvidence}
                               onClick={() => void submitDecision('APPROVE')}
                             >
-                              Chấp nhận đánh giá (Công khai &amp; trừ điểm)
+                              {t('Chấp nhận đánh giá (Công khai & trừ điểm)')}
                             </button>
                             <button
                               type="button"
@@ -657,7 +655,7 @@ export default function ReviewModerationPage() {
                               disabled={submitting || hasUnloadedOrFailedEvidence}
                               onClick={() => void submitDecision('REJECT')}
                             >
-                              Bác đánh giá
+                              {t('Bác đánh giá')}
                             </button>
                           </>
                         )}
@@ -667,7 +665,7 @@ export default function ReviewModerationPage() {
                           disabled={submitting}
                           onClick={() => void submitDecision('REQUEST_MORE_INFO')}
                         >
-                          Yêu cầu bổ sung
+                          {t('Yêu cầu bổ sung')}
                         </button>
                       </div>
                     </>

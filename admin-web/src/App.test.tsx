@@ -21,6 +21,28 @@ beforeEach(() => {
   });
 });
 
+it('switches the current account and navigation in place without fetching or translating the user again', async () => {
+  request.mockResolvedValueOnce({ ...moderator, name: 'Đăng nhập' } as never);
+  render(<MemoryRouter initialEntries={['/account']}><App /></MemoryRouter>);
+  const language = await screen.findByRole('combobox', { name: 'Ngôn ngữ' });
+  const calls = request.mock.calls.length;
+  fireEvent.change(language, { target: { value: 'en' } });
+
+  expect(screen.getByRole('heading', { name: 'Account & security' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Overview' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe('en');
+  expect(localStorage.getItem('unipass_admin_language')).toBe('en');
+  expect(request.mock.calls).toHaveLength(calls);
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'vi' } });
+  expect(screen.getByRole('heading', { name: 'Tài khoản & bảo mật' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Tổng quan' })).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe('vi');
+  expect(localStorage.getItem('unipass_admin_language')).toBe('vi');
+});
+
 describe('role-based session', () => {
   it('opens account actions after changing password and signing in again', async () => {
     render(<MemoryRouter><App /></MemoryRouter>);

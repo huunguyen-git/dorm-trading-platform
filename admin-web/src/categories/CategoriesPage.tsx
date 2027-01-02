@@ -1,3 +1,4 @@
+import { systemText, useTranslation } from '../i18n';
 import { useEffect, useState } from 'react';
 import { api as request } from '../api/client';
 import { errorMessage, LoadState } from '../gov/shared';
@@ -10,6 +11,7 @@ function treeRows(nodes: CategoryTree[], depth = 0): { node: CategoryTree; depth
 }
 
 export default function CategoriesPage() {
+  const t = useTranslation();
   const [state, setState] = useState<{ data?: CategoriesResponse; error?: string; loading: boolean }>({ loading: true });
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -28,25 +30,25 @@ export default function CategoriesPage() {
   return <section className="page-content gov-page">
     <header className="page-heading gov-page-heading">
       <div>
-        <p className="eyebrow">DANH MỤC TIN ĐĂNG</p>
-        <h1>Danh mục</h1>
-        <p>Danh mục đang hiển thị dùng cho tin đăng và tìm kiếm công khai.</p>
+        <p className="eyebrow">{t('DANH MỤC TIN ĐĂNG')}</p>
+        <h1>{t('Danh mục')}</h1>
+        <p>{t('Danh mục đang hiển thị dùng cho tin đăng và tìm kiếm công khai.')}</p>
       </div>
-      <button type="button" className="button" disabled={state.loading} onClick={reload}>Tải lại</button>
+      <button type="button" className="button" disabled={state.loading} onClick={reload}>{t('Tải lại')}</button>
     </header>
-    <section className="gov-card" aria-label="Danh sách danh mục">
+    <section className="gov-card" aria-label={t('Danh sách danh mục')}>
       <LoadState loading={state.loading} error={state.error} empty={state.data !== undefined && rows.length === 0}
-        emptyText="Chưa có danh mục nào." reload={reload} />
+        emptyText={t('Chưa có danh mục nào.')} reload={reload} />
       {rows.length > 0 && <div className="gov-table-wrap">
         <table className="gov-table">
-          <caption className="gov-sr-only">Cây danh mục</caption>
-          <thead><tr><th scope="col">Tên danh mục</th><th scope="col">Mã</th><th scope="col">Mô tả</th></tr></thead>
+          <caption className="gov-sr-only">{t('Cây danh mục')}</caption>
+          <thead><tr><th scope="col">{t('Tên danh mục')}</th><th scope="col">{t('Mã')}</th><th scope="col">{t('Mô tả')}</th></tr></thead>
           <tbody>{rows.map(({ node, depth }) => <tr key={node.id}>
-            <td data-label="Tên danh mục" style={{ paddingLeft: depth * 22 + 10 }}>
-              <strong>{node.name}</strong>
+            <td data-label={t('Tên danh mục')} style={{ paddingLeft: depth * 22 + 10 }}>
+              <strong>{systemText(node.name)}</strong>
             </td>
-            <td data-label="Mã"><span className="gov-muted">{node.id}</span></td>
-            <td data-label="Mô tả">{node.description || '—'}</td>
+            <td data-label={t('Mã')}><span className="gov-muted">{node.id}</span></td>
+            <td data-label={t('Mô tả')}>{systemText(node.description) || '—'}</td>
           </tr>)}</tbody>
         </table>
       </div>}

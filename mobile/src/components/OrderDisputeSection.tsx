@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -90,6 +91,7 @@ export function OrderDisputeSection({
   emptyFallbackMessage,
   onDisputeUpdated,
 }: OrderDisputeSectionProps) {
+  const t = useTranslation();
   const activeOrderId = order ? order.id : orderId;
   const effectiveStatus: OrderDetail['status'] = order
     ? order.status
@@ -196,12 +198,12 @@ export function OrderDisputeSection({
         setLoadError(
           extractDisputeError(
             err,
-            'Không thể tải hồ sơ xử lý tranh chấp. Vui lòng thử lại.',
+            t('Không thể tải hồ sơ xử lý tranh chấp. Vui lòng thử lại.'),
           ),
         );
       }
     },
-    [activeOrderId, effectiveStatus, eligible],
+    [t, activeOrderId, effectiveStatus, eligible],
   );
 
   useEffect(() => {
@@ -274,7 +276,7 @@ export function OrderDisputeSection({
     setPickerError('');
     const remaining = Math.max(0, MAX_DISPUTE_EVIDENCE_FILES - selectedFiles.length);
     if (remaining <= 0) {
-      setPickerError(`Bạn chỉ có thể đính kèm tối đa ${MAX_DISPUTE_EVIDENCE_FILES} ảnh.`);
+      setPickerError(t('Bạn chỉ có thể đính kèm tối đa {0} ảnh.', MAX_DISPUTE_EVIDENCE_FILES));
       return;
     }
     const targetOrderId = activeOrderIdRef.current;
@@ -298,7 +300,7 @@ export function OrderDisputeSection({
       });
     } catch (err) {
       if (!mountedRef.current || activeOrderIdRef.current !== targetOrderId) return;
-      setPickerError(extractDisputeError(err, 'Không thể chọn ảnh từ thư viện.'));
+      setPickerError(extractDisputeError(err, t('Không thể chọn ảnh từ thư viện.')));
     } finally {
       pickerInFlightRef.current = false;
     }
@@ -308,7 +310,7 @@ export function OrderDisputeSection({
     if (pickerInFlightRef.current || submittingRef.current || submitting) return;
     setPickerError('');
     if (selectedFiles.length >= MAX_DISPUTE_EVIDENCE_FILES) {
-      setPickerError(`Bạn chỉ có thể đính kèm tối đa ${MAX_DISPUTE_EVIDENCE_FILES} ảnh.`);
+      setPickerError(t('Bạn chỉ có thể đính kèm tối đa {0} ảnh.', MAX_DISPUTE_EVIDENCE_FILES));
       return;
     }
     const targetOrderId = activeOrderIdRef.current;
@@ -323,7 +325,7 @@ export function OrderDisputeSection({
       });
     } catch (err) {
       if (!mountedRef.current || activeOrderIdRef.current !== targetOrderId) return;
-      setPickerError(extractDisputeError(err, 'Không thể chụp ảnh bằng chứng.'));
+      setPickerError(extractDisputeError(err, t('Không thể chụp ảnh bằng chứng.')));
     } finally {
       pickerInFlightRef.current = false;
     }
@@ -342,13 +344,13 @@ export function OrderDisputeSection({
     const trimmed = noteDraft.trim();
     if (trimmed.length < DISPUTE_EVIDENCE_NOTE_MIN_LENGTH) {
       setNoteError(
-        `Vui lòng nhập nội dung bổ sung tối thiểu ${DISPUTE_EVIDENCE_NOTE_MIN_LENGTH} ký tự.`,
+        t('Vui lòng nhập nội dung bổ sung tối thiểu {0} ký tự.', DISPUTE_EVIDENCE_NOTE_MIN_LENGTH),
       );
       return;
     }
     if (trimmed.length > DISPUTE_EVIDENCE_NOTE_MAX_LENGTH) {
       setNoteError(
-        `Nội dung bổ sung tối đa ${DISPUTE_EVIDENCE_NOTE_MAX_LENGTH} ký tự.`,
+        t('Nội dung bổ sung tối đa {0} ký tự.', DISPUTE_EVIDENCE_NOTE_MAX_LENGTH),
       );
       return;
     }
@@ -379,7 +381,7 @@ export function OrderDisputeSection({
       setSubmitError('');
       setConflictNotice('');
       setSubmitNotice(
-        'Đã gửi bằng chứng bổ sung thành công. Kiểm duyệt viên sẽ xem xét hồ sơ của bạn.',
+        t('Đã gửi bằng chứng bổ sung thành công. Kiểm duyệt viên sẽ xem xét hồ sơ của bạn.'),
       );
       onDisputeUpdated?.(updated);
     } catch (err) {
@@ -390,11 +392,11 @@ export function OrderDisputeSection({
       }
       const parsedErr = extractApiError(
         err,
-        'Không thể gửi bằng chứng bổ sung. Vui lòng thử lại.',
+        t('Không thể gửi bằng chứng bổ sung. Vui lòng thử lại.'),
       );
       const friendlyMsg = extractDisputeError(
         err,
-        'Không thể gửi bằng chứng bổ sung. Vui lòng thử lại.',
+        t('Không thể gửi bằng chứng bổ sung. Vui lòng thử lại.'),
       );
       if (parsedErr.code && DISPUTE_STALE_CONFLICT_CODES.has(parsedErr.code)) {
         setSheetOpen(false);
@@ -441,7 +443,7 @@ export function OrderDisputeSection({
         return;
       }
       if (!uri) {
-        setPreviewError('Không tìm thấy tệp ảnh bằng chứng hoặc bạn không có quyền xem.');
+        setPreviewError(t('Không tìm thấy tệp ảnh bằng chứng hoặc bạn không có quyền xem.'));
       } else {
         setPreviewUri(uri);
       }
@@ -453,7 +455,7 @@ export function OrderDisputeSection({
       ) {
         return;
       }
-      setPreviewError(extractDisputeError(err, 'Không thể tải ảnh bằng chứng. Vui lòng thử lại.'));
+      setPreviewError(extractDisputeError(err, t('Không thể tải ảnh bằng chứng. Vui lòng thử lại.')));
     } finally {
       if (
         mountedRef.current &&
@@ -463,7 +465,7 @@ export function OrderDisputeSection({
         setPreviewLoading(false);
       }
     }
-  }, []);
+  }, [t]);
 
   if (!eligible) {
     return null;
@@ -476,7 +478,7 @@ export function OrderDisputeSection({
         <View style={styles.section} testID="dispute-loading">
           <View style={styles.loadingRow}>
             <ActivityIndicator size="small" color={semantic.color.accent} />
-            <Text style={styles.caption}>Đang tải hồ sơ xử lý tranh chấp…</Text>
+            <Text style={styles.caption}>{t('Đang tải hồ sơ xử lý tranh chấp…')}</Text>
           </View>
         </View>
       </>
@@ -490,9 +492,9 @@ export function OrderDisputeSection({
         <View style={styles.section} testID="dispute-load-error">
           <InlineBanner
             tone="danger"
-            title="Chưa thể tải hồ sơ tranh chấp"
+            title={t('Chưa thể tải hồ sơ tranh chấp')}
             message={loadError}
-            actionLabel="Thử lại"
+            actionLabel={t('Thử lại')}
             actionTestID="dispute-retry-button"
             onActionPress={() => void loadDispute({ forceLoading: true })}
           />
@@ -542,7 +544,7 @@ export function OrderDisputeSection({
           >
             <View style={styles.rowBetween}>
               <Text style={styles.responseSender}>
-                {resp.senderRole === 'BUYER' ? 'Người mua' : 'Người bán'}
+                {resp.senderRole === 'BUYER' ? t('Người mua') : t('Người bán')}
                 {resp.senderName ? ` · ${resp.senderName}` : ''}
               </Text>
               <Text style={styles.microMuted}>{formatOrderDateTime(resp.createdAt)}</Text>
@@ -555,13 +557,13 @@ export function OrderDisputeSection({
                     key={att.id}
                     testID={`dispute-attachment-${att.id}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`Xem ảnh bằng chứng ${att.originalFilename ?? idx + 1}`}
+                    accessibilityLabel={t('Xem ảnh bằng chứng {0}', att.originalFilename ?? idx + 1)}
                     onPress={() => void loadAttachmentPreview(att)}
                     style={({ pressed }) => [styles.attachmentChip, pressed && styles.pressed]}
                   >
                     <Icon name="image" size={13} color={semantic.color.accent} />
                     <Text style={styles.attachmentChipText} numberOfLines={1}>
-                      {att.originalFilename ?? `Ảnh bằng chứng ${idx + 1}`}
+                      {att.originalFilename ?? t('Ảnh bằng chứng {0}', idx + 1)}
                     </Text>
                     {att.sizeBytes > 0 ? (
                       <Text style={styles.attachmentSizeText}>
@@ -586,10 +588,10 @@ export function OrderDisputeSection({
           <CollapsibleAlert
             testID="dispute-submit-success-notice"
             tone="success"
-            title="Đã gửi bằng chứng bổ sung"
+            title={t('Đã gửi bằng chứng bổ sung')}
             message={submitNotice}
             onDismiss={() => setSubmitNotice('')}
-            dismissLabel="Đóng thông báo"
+            dismissLabel={t('Đóng thông báo')}
           />
         ) : null}
 
@@ -597,7 +599,7 @@ export function OrderDisputeSection({
           <InlineBanner
             testID="dispute-conflict-notice"
             tone="warning"
-            title="Hồ sơ tranh chấp đã thay đổi"
+            title={t('Hồ sơ tranh chấp đã thay đổi')}
             message={conflictNotice}
             onDismiss={() => setConflictNotice('')}
             dismissTestID="dispute-conflict-notice-dismiss"
@@ -609,7 +611,7 @@ export function OrderDisputeSection({
             testID="dispute-inline-load-error"
             tone="danger"
             message={loadError}
-            actionLabel="Tải lại"
+            actionLabel={t('Tải lại')}
             actionTestID="dispute-inline-retry-button"
             onActionPress={() => void loadDispute({ forceLoading: true })}
           />
@@ -619,7 +621,7 @@ export function OrderDisputeSection({
         {decision ? (
           <View style={styles.cardBlock} testID="dispute-decision-card">
             <View style={styles.headerBlock}>
-              <SectionHeading title="Kết quả xử lý của Kiểm duyệt viên" />
+              <SectionHeading title={t('Kết quả xử lý của Kiểm duyệt viên')} />
               <View style={styles.headerBadgeRow}>
                 <StatusIndicator
                   testID="dispute-decision-conclusion-badge"
@@ -627,7 +629,7 @@ export function OrderDisputeSection({
                   tone={decision.conclusion === 'HOAN_TAT' ? 'success' : 'danger'}
                   icon={decision.conclusion === 'HOAN_TAT' ? 'check-circle' : 'x-circle'}
                   label={
-                    decision.conclusion === 'HOAN_TAT' ? 'Xác nhận hoàn tất' : 'Hủy giao dịch'
+                    decision.conclusion === 'HOAN_TAT' ? t('Xác nhận hoàn tất') : t('Hủy giao dịch')
                   }
                   style={styles.headerBadge}
                 />
@@ -636,28 +638,28 @@ export function OrderDisputeSection({
 
             <View style={styles.metaStrip}>
               <View style={styles.metaCell}>
-                <Text style={styles.metaLabel}>Thời điểm quyết định</Text>
+                <Text style={styles.metaLabel}>{t('Thời điểm quyết định')}</Text>
                 <Text style={styles.metaValue} testID="dispute-decision-decided-at">
                   {formatOrderDateTime(decision.decidedAt)}
                 </Text>
               </View>
               {dispute.escalationReason ? (
                 <View style={styles.metaCell}>
-                  <Text style={styles.metaLabel}>Lý do chuyển xử lý</Text>
+                  <Text style={styles.metaLabel}>{t('Lý do chuyển xử lý')}</Text>
                   <Text style={styles.metaValue}>{reasonMeta.label}</Text>
                 </View>
               ) : null}
             </View>
 
             <View style={styles.basisBox} testID="dispute-decision-basis">
-              <Text style={styles.basisLabel}>Căn cứ quyết định</Text>
+              <Text style={styles.basisLabel}>{t('Căn cứ quyết định')}</Text>
               <Text style={styles.basisText}>{decision.basis}</Text>
             </View>
 
             <View style={styles.reputationNoteRow} testID="dispute-reputation-unchanged-note">
               <Icon name="shield" size={14} color={semantic.color.textSecondary} />
               <Text style={styles.reputationNoteText}>
-                Điểm uy tín không thay đổi từ quyết định này.
+                {t('Điểm uy tín không thay đổi từ quyết định này.')}
               </Text>
             </View>
 
@@ -669,8 +671,8 @@ export function OrderDisputeSection({
                 testID="dispute-buyer-review-window"
                 tone="success"
                 icon="star"
-                title="Mở quyền đánh giá giao dịch (15 ngày)"
-                message={`Hạn đánh giá giao dịch đến ${formatOrderDateTime(dispute.reviewDeadlineAt)}. Bạn có thể đánh giá đối tác cho giao dịch này.`}
+                title={t('Mở quyền đánh giá giao dịch (15 ngày)')}
+                message={t('Hạn đánh giá giao dịch đến {0}. Bạn có thể đánh giá đối tác cho giao dịch này.', formatOrderDateTime(dispute.reviewDeadlineAt))}
               />
             ) : null}
 
@@ -682,10 +684,8 @@ export function OrderDisputeSection({
                 testID="dispute-seller-listing-hidden-alert"
                 tone="warning"
                 icon="alert-triangle"
-                title="Tin đăng tạm giữ trạng thái Ẩn"
-                message={`Đồ vật trong giao dịch đã trở về trạng thái Khả dụng, nhưng tin đăng được giữ ở trạng thái Ẩn do: ${
-                  decision.listingHiddenReason || 'tin đăng không còn đủ điều kiện công khai tự động.'
-                }`}
+                title={t('Tin đăng tạm giữ trạng thái Ẩn')}
+                message={t('Đồ vật trong giao dịch đã trở về trạng thái Khả dụng, nhưng tin đăng được giữ ở trạng thái Ẩn do: {0}', decision.listingHiddenReason || t('tin đăng không còn đủ điều kiện công khai tự động.'))}
               />
             ) : null}
 
@@ -697,7 +697,7 @@ export function OrderDisputeSection({
                 testID="dispute-seller-listing-reopened-notice"
                 tone="success"
                 icon="check-circle"
-                message="Đồ vật đã trở về trạng thái Khả dụng và tin đăng đã được công khai trở lại."
+                message={t('Đồ vật đã trở về trạng thái Khả dụng và tin đăng đã được công khai trở lại.')}
               />
             ) : null}
           </View>
@@ -707,7 +707,7 @@ export function OrderDisputeSection({
         {isPendingReview ? (
           <View style={styles.cardBlock} testID="dispute-pending-card">
             <View style={styles.headerBlock}>
-              <SectionHeading title="Hồ sơ chờ Kiểm duyệt viên xử lý" />
+              <SectionHeading title={t('Hồ sơ chờ Kiểm duyệt viên xử lý')} />
               <View style={styles.headerBadgeRow}>
                 <StatusIndicator
                   testID="dispute-escalation-reason"
@@ -723,13 +723,13 @@ export function OrderDisputeSection({
 
             <View style={styles.metaStrip}>
               <View style={styles.metaCell}>
-                <Text style={styles.metaLabel}>Thời điểm chuyển xử lý</Text>
+                <Text style={styles.metaLabel}>{t('Thời điểm chuyển xử lý')}</Text>
                 <Text style={styles.metaValue} testID="dispute-escalated-at">
                   {formatOrderDateTime(dispute.escalatedAt)}
                 </Text>
               </View>
               <View style={styles.metaCell}>
-                <Text style={styles.metaLabel}>Hạn phản hồi KDV</Text>
+                <Text style={styles.metaLabel}>{t('Hạn phản hồi KDV')}</Text>
                 <Text style={styles.metaValue} testID="dispute-response-deadline">
                   {formatOrderDateTime(dispute.responseDeadlineAt)}
                 </Text>
@@ -740,11 +740,11 @@ export function OrderDisputeSection({
               testID="dispute-sla-note"
               tone="warning"
               icon="clock"
-              title="Phản hồi dự kiến trong 3 ngày làm việc"
+              title={t('Phản hồi dự kiến trong 3 ngày làm việc')}
               message={
                 dispute.responseDeadlineAt
-                  ? `Kiểm duyệt viên dự kiến phản hồi hồ sơ trước ${formatOrderDateTime(dispute.responseDeadlineAt)} (3 ngày làm việc kể từ lúc chuyển Chờ xử lý).`
-                  : 'Kiểm duyệt viên dự kiến phản hồi hồ sơ trong 3 ngày làm việc kể từ lúc chuyển Chờ xử lý.'
+                  ? t('Kiểm duyệt viên dự kiến phản hồi hồ sơ trước {0} (3 ngày làm việc kể từ lúc chuyển Chờ xử lý).', formatOrderDateTime(dispute.responseDeadlineAt))
+                  : t('Kiểm duyệt viên dự kiến phản hồi hồ sơ trong 3 ngày làm việc kể từ lúc chuyển Chờ xử lý.')
               }
             />
 
@@ -752,7 +752,7 @@ export function OrderDisputeSection({
               testID="dispute-hold-reputation-note"
               tone="neutral"
               icon="shield"
-              message="Đồ vật vẫn đang được giữ cho giao dịch này cho đến khi có quyết định. Điểm uy tín của hai bên không thay đổi từ quy trình xử lý này."
+              message={t('Đồ vật vẫn đang được giữ cho giao dịch này cho đến khi có quyết định. Điểm uy tín của hai bên không thay đổi từ quy trình xử lý này.')}
             />
           </View>
         ) : null}
@@ -763,7 +763,7 @@ export function OrderDisputeSection({
             <HairlineDivider />
             <View style={styles.cardBlock} testID="dispute-active-evidence-request">
               <View style={styles.rowBetweenWrap}>
-                <Text style={styles.subHeading}>Yêu cầu bổ sung bằng chứng</Text>
+                <Text style={styles.subHeading}>{t('Yêu cầu bổ sung bằng chứng')}</Text>
                 <StatusIndicator
                   testID="dispute-active-evidence-status"
                   variant="soft"
@@ -774,7 +774,7 @@ export function OrderDisputeSection({
                   }
                   label={
                     activeRequestExpired
-                      ? 'Đã quá hạn bổ sung'
+                      ? t('Đã quá hạn bổ sung')
                       : getEvidenceRequestStatusMeta(activeEvidenceRequest.status).label
                   }
                   style={styles.headerBadge}
@@ -785,17 +785,17 @@ export function OrderDisputeSection({
                 <View style={styles.hintLine}>
                   <Icon name="user" size={14} color={semantic.color.accent} />
                   <Text style={styles.evidenceMetaText} testID="dispute-evidence-target">
-                    Bên cần bổ sung: {getTargetPartyLabel(activeEvidenceRequest.targetParty)}
+                    {t('Bên cần bổ sung:')} {getTargetPartyLabel(activeEvidenceRequest.targetParty)}
                   </Text>
                 </View>
                 <View style={styles.hintLine}>
                   <Icon name="clock" size={14} color={semantic.color.warning} />
                   <Text style={styles.evidenceMetaText} testID="dispute-evidence-due-at">
-                    Hạn nộp bổ sung: {formatOrderDateTime(activeEvidenceRequest.dueAt)}
+                    {t('Hạn nộp bổ sung:')} {formatOrderDateTime(activeEvidenceRequest.dueAt)}
                   </Text>
                 </View>
                 <View style={styles.instructionWrap}>
-                  <Text style={styles.basisLabel}>Nội dung Kiểm duyệt viên yêu cầu</Text>
+                  <Text style={styles.basisLabel}>{t('Nội dung Kiểm duyệt viên yêu cầu')}</Text>
                   <Text style={styles.instructionText} testID="dispute-evidence-instruction">
                     {activeEvidenceRequest.instruction}
                   </Text>
@@ -809,7 +809,7 @@ export function OrderDisputeSection({
                     variant="soft"
                     tone="success"
                     icon="check-circle"
-                    label="Bạn đã gửi bằng chứng bổ sung"
+                    label={t('Bạn đã gửi bằng chứng bổ sung')}
                   />
                 </View>
               ) : activeRequestExpired ? (
@@ -817,22 +817,22 @@ export function OrderDisputeSection({
                   testID="dispute-evidence-expired-notice"
                   tone="danger"
                   icon="clock"
-                  title="Đã quá hạn bổ sung"
-                  message={`Yêu cầu bổ sung bằng chứng này đã quá thời hạn nộp (${formatOrderDateTime(activeEvidenceRequest.dueAt)}).`}
+                  title={t('Đã quá hạn bổ sung')}
+                  message={t('Yêu cầu bổ sung bằng chứng này đã quá thời hạn nộp ({0}).', formatOrderDateTime(activeEvidenceRequest.dueAt))}
                 />
               ) : isRestricted ? (
                 <InlineBanner
                   testID="dispute-restricted-readonly-notice"
                   tone="warning"
                   icon="lock"
-                  title="Tài khoản ở chế độ chỉ xem"
-                  message="Tài khoản của bạn đang bị khóa hoặc hạn chế nên không thể gửi bổ sung bằng chứng mới. Bạn vẫn có thể theo dõi tiến độ và quyết định của Kiểm duyệt viên."
+                  title={t('Tài khoản ở chế độ chỉ xem')}
+                  message={t('Tài khoản của bạn đang bị khóa hoặc hạn chế nên không thể gửi bổ sung bằng chứng mới. Bạn vẫn có thể theo dõi tiến độ và quyết định của Kiểm duyệt viên.')}
                 />
               ) : activeEvidenceRequest.canSubmitResponse ? (
                 <Pressable
                   testID="open-evidence-sheet-button"
                   accessibilityRole="button"
-                  accessibilityLabel="Bổ sung bằng chứng"
+                  accessibilityLabel={t('Bổ sung bằng chứng')}
                   onPress={() => openEvidenceSheet(activeEvidenceRequest)}
                   style={({ pressed }) => [
                     styles.primaryBtn,
@@ -840,14 +840,14 @@ export function OrderDisputeSection({
                   ]}
                 >
                   <Icon name="send" size={15} color={component.button.primaryFg} />
-                  <Text style={styles.primaryBtnText}>Bổ sung bằng chứng</Text>
+                  <Text style={styles.primaryBtnText}>{t('Bổ sung bằng chứng')}</Text>
                 </Pressable>
               ) : (
                 <InlineBanner
                   testID="dispute-waiting-other-party"
                   tone="neutral"
                   icon="clock"
-                  message={`Đang chờ ${getTargetPartyLabel(activeEvidenceRequest.targetParty).toLowerCase()} gửi bổ sung bằng chứng trước ${formatOrderDateTime(activeEvidenceRequest.dueAt)}.`}
+                  message={t('Đang chờ {0} gửi bổ sung bằng chứng trước {1}.', getTargetPartyLabel(activeEvidenceRequest.targetParty).toLowerCase(), formatOrderDateTime(activeEvidenceRequest.dueAt))}
                 />
               )}
 
@@ -862,7 +862,7 @@ export function OrderDisputeSection({
             <HairlineDivider />
             <View style={styles.cardBlock} testID="dispute-past-evidence-requests">
               <Text style={styles.subHeading}>
-                Lịch sử yêu cầu bổ sung ({pastEvidenceRequests.length})
+                {t('Lịch sử yêu cầu bổ sung (')}{pastEvidenceRequests.length})
               </Text>
               {pastEvidenceRequests.map((req, idx) => {
                 const statusMeta = getEvidenceRequestStatusMeta(req.status);
@@ -872,7 +872,7 @@ export function OrderDisputeSection({
                     <View style={styles.pastReqBlock} testID={`dispute-evidence-req-${req.id}`}>
                       <View style={styles.rowBetween}>
                         <Text style={styles.pastReqTitle}>
-                          {getTargetPartyLabel(req.targetParty)} · Hạn{' '}
+                          {getTargetPartyLabel(req.targetParty)} {t('· Hạn')}{' '}
                           {formatOrderDateTime(req.dueAt)}
                         </Text>
                         <StatusIndicator
@@ -887,7 +887,7 @@ export function OrderDisputeSection({
                           variant="soft"
                           tone="success"
                           icon="check"
-                          label="Bạn đã gửi bằng chứng bổ sung"
+                          label={t('Bạn đã gửi bằng chứng bổ sung')}
                         />
                       ) : null}
                       {renderResponsesList(req)}
@@ -904,7 +904,7 @@ export function OrderDisputeSection({
           <>
             <HairlineDivider />
             <View style={styles.cardBlock} testID="dispute-timeline-section">
-              <Text style={styles.subHeading}>Lịch sử xử lý tranh chấp</Text>
+              <Text style={styles.subHeading}>{t('Lịch sử xử lý tranh chấp')}</Text>
               <View style={styles.timelineList}>
                 {dispute.timeline.map((entry, idx) => {
                   const isLast = idx === dispute.timeline.length - 1;
@@ -961,8 +961,8 @@ export function OrderDisputeSection({
         onClose={() => {
           if (!submittingRef.current && !submitting) setSheetOpen(false);
         }}
-        title="Bổ sung bằng chứng"
-        subtitle="Cung cấp giải trình rõ ràng và tối đa 5 ảnh chụp (JPEG/PNG/WebP, ≤ 5MB/ảnh)."
+        title={t('Bổ sung bằng chứng')}
+        subtitle={t('Cung cấp giải trình rõ ràng và tối đa 5 ảnh chụp (JPEG/PNG/WebP, ≤ 5MB/ảnh).')}
         testID="dispute-evidence-sheet"
         footerSlot={
           <View style={styles.rowActions}>
@@ -970,7 +970,7 @@ export function OrderDisputeSection({
               testID="cancel-dispute-evidence-button"
               disabled={submitting}
               accessibilityRole="button"
-              accessibilityLabel="Hủy"
+              accessibilityLabel={t('Hủy')}
               onPress={() => setSheetOpen(false)}
               style={({ pressed }) => [
                 styles.secondaryBtn,
@@ -979,13 +979,13 @@ export function OrderDisputeSection({
                 pressed && !submitting && styles.pressed,
               ]}
             >
-              <Text style={styles.secondaryBtnText}>Hủy</Text>
+              <Text style={styles.secondaryBtnText}>{t('Hủy')}</Text>
             </Pressable>
             <Pressable
               testID="submit-dispute-evidence-button"
               disabled={submitting}
               accessibilityRole="button"
-              accessibilityLabel="Gửi bằng chứng"
+              accessibilityLabel={t('Gửi bằng chứng')}
               accessibilityState={{ disabled: submitting, busy: submitting }}
               onPress={() => void handleSubmitEvidence()}
               style={({ pressed }) => [
@@ -997,7 +997,7 @@ export function OrderDisputeSection({
             >
               <Icon name="send" size={15} color={component.button.primaryFg} />
               <Text style={styles.primaryBtnText}>
-                {submitting ? 'Đang gửi…' : 'Gửi bằng chứng'}
+                {submitting ? t('Đang gửi…') : t('Gửi bằng chứng')}
               </Text>
             </Pressable>
           </View>
@@ -1006,10 +1006,10 @@ export function OrderDisputeSection({
         <View style={styles.sheetBody}>
           {sheetRequest ? (
             <View style={styles.sheetReminderBox}>
-              <Text style={styles.basisLabel}>Yêu cầu của Kiểm duyệt viên</Text>
+              <Text style={styles.basisLabel}>{t('Yêu cầu của Kiểm duyệt viên')}</Text>
               <Text style={styles.bodyCaption}>{sheetRequest.instruction}</Text>
               <Text style={styles.microMuted}>
-                Hạn nộp: {formatOrderDateTime(sheetRequest.dueAt)}
+                {t('Hạn nộp:')} {formatOrderDateTime(sheetRequest.dueAt)}
               </Text>
             </View>
           ) : null}
@@ -1024,12 +1024,12 @@ export function OrderDisputeSection({
 
           <FormField
             testID="dispute-evidence-note-input"
-            label="Nội dung giải trình"
+            label={t('Nội dung giải trình')}
             required
             multiline
             maxLength={DISPUTE_EVIDENCE_NOTE_MAX_LENGTH}
-            placeholder="Trình bày rõ sự việc, thời gian hẹn/bàn giao và thông tin cần xác minh…"
-            helperText={`${noteDraft.trim().length}/${DISPUTE_EVIDENCE_NOTE_MAX_LENGTH} ký tự (tối thiểu ${DISPUTE_EVIDENCE_NOTE_MIN_LENGTH} ký tự)`}
+            placeholder={t('Trình bày rõ sự việc, thời gian hẹn/bàn giao và thông tin cần xác minh…')}
+            helperText={t('{0}/{1} ký tự (tối thiểu {2} ký tự)', noteDraft.trim().length, DISPUTE_EVIDENCE_NOTE_MAX_LENGTH, DISPUTE_EVIDENCE_NOTE_MIN_LENGTH)}
             error={noteError}
             value={noteDraft}
             editable={!submitting}
@@ -1042,9 +1042,9 @@ export function OrderDisputeSection({
 
           <View style={styles.photoPickerSection}>
             <View style={styles.rowBetween}>
-              <Text style={styles.photoSectionTitle}>Ảnh bằng chứng (tùy chọn)</Text>
+              <Text style={styles.photoSectionTitle}>{t('Ảnh bằng chứng (tùy chọn)')}</Text>
               <Text style={styles.microMuted} testID="dispute-selected-files-count">
-                {selectedFiles.length}/{MAX_DISPUTE_EVIDENCE_FILES} ảnh
+                {selectedFiles.length}/{MAX_DISPUTE_EVIDENCE_FILES} {t('ảnh')}
               </Text>
             </View>
 
@@ -1053,7 +1053,7 @@ export function OrderDisputeSection({
                 testID="dispute-pick-library-button"
                 disabled={submitting || remainingPhotoSlots <= 0}
                 accessibilityRole="button"
-                accessibilityLabel="Chọn ảnh từ thư viện"
+                accessibilityLabel={t('Chọn ảnh từ thư viện')}
                 onPress={() => void handlePickFromLibrary()}
                 style={({ pressed }) => [
                   styles.pickerBtn,
@@ -1063,14 +1063,14 @@ export function OrderDisputeSection({
                 ]}
               >
                 <Icon name="image" size={15} color={semantic.color.textPrimary} />
-                <Text style={styles.pickerBtnText}>Thư viện</Text>
+                <Text style={styles.pickerBtnText}>{t('Thư viện')}</Text>
               </Pressable>
 
               <Pressable
                 testID="dispute-take-photo-button"
                 disabled={submitting || remainingPhotoSlots <= 0}
                 accessibilityRole="button"
-                accessibilityLabel="Chụp ảnh bằng chứng"
+                accessibilityLabel={t('Chụp ảnh bằng chứng')}
                 onPress={() => void handleTakePhoto()}
                 style={({ pressed }) => [
                   styles.pickerBtn,
@@ -1080,7 +1080,7 @@ export function OrderDisputeSection({
                 ]}
               >
                 <Icon name="camera" size={15} color={semantic.color.textPrimary} />
-                <Text style={styles.pickerBtnText}>Chụp ảnh</Text>
+                <Text style={styles.pickerBtnText}>{t('Chụp ảnh')}</Text>
               </Pressable>
             </View>
 
@@ -1108,14 +1108,14 @@ export function OrderDisputeSection({
                       source={{ uri: asset.uri }}
                       style={styles.previewThumb}
                       resizeMode="cover"
-                      accessibilityLabel={`Ảnh bằng chứng ${index + 1}`}
+                      accessibilityLabel={t('Ảnh bằng chứng {0}', index + 1)}
                     />
                     <Pressable
                       testID={`dispute-remove-photo-${index}`}
                       hitSlop={6}
                       disabled={submitting}
                       accessibilityRole="button"
-                      accessibilityLabel={`Xóa ảnh ${index + 1}`}
+                      accessibilityLabel={t('Xóa ảnh {0}', index + 1)}
                       onPress={() => handleRemoveSelectedFile(index)}
                       style={({ pressed }) => [styles.removePhotoBtn, pressed && styles.pressed]}
                     >
@@ -1139,10 +1139,10 @@ export function OrderDisputeSection({
           setPreviewError('');
           setPreviewLoading(false);
         }}
-        title={previewAttachment?.originalFilename ?? 'Ảnh bằng chứng'}
+        title={previewAttachment?.originalFilename ?? t('Ảnh bằng chứng')}
         subtitle={
           previewAttachment?.uploadedAt
-            ? `Tải lên lúc ${formatOrderDateTime(previewAttachment.uploadedAt)}`
+            ? t('Tải lên lúc {0}', formatOrderDateTime(previewAttachment.uploadedAt))
             : undefined
         }
         testID="dispute-attachment-preview-sheet"
@@ -1151,14 +1151,14 @@ export function OrderDisputeSection({
           {previewLoading ? (
             <View style={styles.previewCenter}>
               <ActivityIndicator size="small" color={semantic.color.accent} />
-              <Text style={styles.caption}>Đang tải ảnh bằng chứng…</Text>
+              <Text style={styles.caption}>{t('Đang tải ảnh bằng chứng…')}</Text>
             </View>
           ) : previewError ? (
             <InlineBanner
               testID="dispute-preview-error"
               tone="danger"
               message={previewError}
-              actionLabel="Thử lại"
+              actionLabel={t('Thử lại')}
               actionTestID="dispute-preview-retry-button"
               onActionPress={() => {
                 if (previewAttachment) void loadAttachmentPreview(previewAttachment);
@@ -1170,12 +1170,12 @@ export function OrderDisputeSection({
               source={{ uri: previewUri }}
               style={styles.previewFullImage}
               resizeMode="contain"
-              accessibilityLabel={previewAttachment?.originalFilename ?? 'Ảnh bằng chứng'}
+              accessibilityLabel={previewAttachment?.originalFilename ?? t('Ảnh bằng chứng')}
               onError={() => {
                 if (!mountedRef.current) return;
                 setPreviewUri(null);
                 setPreviewError(
-                  'Không thể hiển thị ảnh bằng chứng. Tệp ảnh có thể bị hỏng hoặc không hợp lệ.',
+                  t('Không thể hiển thị ảnh bằng chứng. Tệp ảnh có thể bị hỏng hoặc không hợp lệ.'),
                 );
               }}
             />

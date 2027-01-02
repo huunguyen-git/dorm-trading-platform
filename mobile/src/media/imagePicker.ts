@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { apiMultipart } from '../api/client';
@@ -126,16 +127,16 @@ export function validateImageAsset(
   options?: ImageValidationOptions,
 ): ImageValidationResult {
   if (!asset || typeof asset.uri !== 'string' || !asset.uri.trim()) {
-    return { valid: false, error: 'Ảnh không hợp lệ hoặc thiếu đường dẫn.' };
+    return { valid: false, error: translate('Ảnh không hợp lệ hoặc thiếu đường dẫn.') };
   }
 
   const size = asset.fileSize ?? asset.file?.size ?? null;
   if (typeof size === 'number' && Number.isFinite(size)) {
     if (size <= 0) {
-      return { valid: false, error: 'Tệp ảnh rỗng hoặc không hợp lệ.' };
+      return { valid: false, error: translate('Tệp ảnh rỗng hoặc không hợp lệ.') };
     }
     if (size > MAX_IMAGE_SIZE_BYTES) {
-      return { valid: false, error: 'Kích thước mỗi ảnh không được vượt quá 5MB.' };
+      return { valid: false, error: translate('Kích thước mỗi ảnh không được vượt quá 5MB.') };
     }
   }
 
@@ -149,7 +150,7 @@ export function validateImageAsset(
   if (!isAllowedMimeType(mimeType)) {
     return {
       valid: false,
-      error: 'Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP.',
+      error: translate('Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP.'),
     };
   }
 
@@ -162,24 +163,24 @@ const RELATIVE_MEDIA_PATH_RE =
 export function validateImageUrl(url: string): ImageValidationResult {
   const trimmed = (url ?? '').trim();
   if (!trimmed) {
-    return { valid: false, error: 'Vui lòng nhập đường dẫn ảnh.' };
+    return { valid: false, error: translate('Vui lòng nhập đường dẫn ảnh.') };
   }
   if (trimmed.length > MAX_IMAGE_URL_LENGTH) {
-    return { valid: false, error: `Đường dẫn ảnh quá dài (tối đa ${MAX_IMAGE_URL_LENGTH} ký tự).` };
+    return { valid: false, error: translate('Đường dẫn ảnh quá dài (tối đa {0} ký tự).', MAX_IMAGE_URL_LENGTH) };
   }
   if (RELATIVE_MEDIA_PATH_RE.test(trimmed)) {
     return { valid: true };
   }
   if (!/^https?:\/\//i.test(trimmed)) {
-    return { valid: false, error: 'Đường dẫn ảnh phải bắt đầu bằng http:// hoặc https://.' };
+    return { valid: false, error: translate('Đường dẫn ảnh phải bắt đầu bằng http:// hoặc https://.') };
   }
   try {
     const parsed = new URL(trimmed);
     if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
-      return { valid: false, error: 'Đường dẫn ảnh không hợp lệ.' };
+      return { valid: false, error: translate('Đường dẫn ảnh không hợp lệ.') };
     }
   } catch {
-    return { valid: false, error: 'Đường dẫn ảnh không hợp lệ.' };
+    return { valid: false, error: translate('Đường dẫn ảnh không hợp lệ.') };
   }
   return { valid: true };
 }
@@ -187,11 +188,11 @@ export function validateImageUrl(url: string): ImageValidationResult {
 export async function pickImagesFromLibrary(remainingSlots: number): Promise<PickableImageAsset[]> {
   const limit = Math.min(Math.floor(remainingSlots), MAX_LISTING_IMAGES);
   if (!Number.isFinite(limit) || limit <= 0) {
-    throw new Error(`Bạn chỉ có thể đính kèm tối đa ${MAX_LISTING_IMAGES} ảnh cho mỗi tin đăng.`);
+    throw new Error(translate('Bạn chỉ có thể đính kèm tối đa {0} ảnh cho mỗi tin đăng.', MAX_LISTING_IMAGES));
   }
 
   if (typeof ImagePicker.launchImageLibraryAsync !== 'function') {
-    throw new Error('Thiết bị hiện tại chưa hỗ trợ chọn ảnh từ thư viện. Bạn có thể dán liên kết ảnh.');
+    throw new Error(translate('Thiết bị hiện tại chưa hỗ trợ chọn ảnh từ thư viện. Bạn có thể dán liên kết ảnh.'));
   }
 
   if (Platform.OS !== 'web' && typeof ImagePicker.requestMediaLibraryPermissionsAsync === 'function') {
@@ -199,7 +200,7 @@ export async function pickImagesFromLibrary(remainingSlots: number): Promise<Pic
     const granted = Boolean(permission?.granted || permission?.accessPrivileges === 'limited');
     if (!granted) {
       throw new Error(
-        'Ứng dụng chưa có quyền truy cập thư viện ảnh. Vui lòng cấp quyền trong cài đặt thiết bị.',
+        translate('Ứng dụng chưa có quyền truy cập thư viện ảnh. Vui lòng cấp quyền trong cài đặt thiết bị.'),
       );
     }
   }
@@ -220,7 +221,7 @@ export async function pickImagesFromLibrary(remainingSlots: number): Promise<Pic
   for (const asset of picked) {
     const check = validateImageAsset(asset);
     if (!check.valid) {
-      throw new Error(check.error ?? 'Ảnh được chọn không hợp lệ.');
+      throw new Error(check.error ?? translate('Ảnh được chọn không hợp lệ.'));
     }
   }
   return picked;
@@ -228,13 +229,13 @@ export async function pickImagesFromLibrary(remainingSlots: number): Promise<Pic
 
 export async function takePhotoWithCamera(): Promise<PickableImageAsset | null> {
   if (typeof ImagePicker.launchCameraAsync !== 'function') {
-    throw new Error('Thiết bị hiện tại chưa hỗ trợ chụp ảnh. Bạn có thể chọn ảnh từ thư viện hoặc dán liên kết ảnh.');
+    throw new Error(translate('Thiết bị hiện tại chưa hỗ trợ chụp ảnh. Bạn có thể chọn ảnh từ thư viện hoặc dán liên kết ảnh.'));
   }
 
   if (Platform.OS !== 'web' && typeof ImagePicker.requestCameraPermissionsAsync === 'function') {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission?.granted) {
-      throw new Error('Ứng dụng chưa có quyền truy cập camera. Vui lòng cấp quyền trong cài đặt thiết bị.');
+      throw new Error(translate('Ứng dụng chưa có quyền truy cập camera. Vui lòng cấp quyền trong cài đặt thiết bị.'));
     }
   }
 
@@ -246,7 +247,7 @@ export async function takePhotoWithCamera(): Promise<PickableImageAsset | null> 
     });
   } catch (err) {
     if (Platform.OS === 'web') {
-      throw new Error('Trình duyệt hiện chưa hỗ trợ chụp ảnh trực tiếp. Hãy chọn ảnh từ thư viện hoặc dán liên kết ảnh.');
+      throw new Error(translate('Trình duyệt hiện chưa hỗ trợ chụp ảnh trực tiếp. Hãy chọn ảnh từ thư viện hoặc dán liên kết ảnh.'));
     }
     throw err;
   }
@@ -258,7 +259,7 @@ export async function takePhotoWithCamera(): Promise<PickableImageAsset | null> 
   const asset = mapPickerAsset(result.assets[0]);
   const check = validateImageAsset(asset, { fallbackToJpeg: true });
   if (!check.valid || !check.mimeType) {
-    throw new Error(check.error ?? 'Ảnh chụp không hợp lệ.');
+    throw new Error(check.error ?? translate('Ảnh chụp không hợp lệ.'));
   }
   const rawName = (asset.fileName ?? '').trim();
   const safeName =
@@ -317,30 +318,30 @@ function finalizeAvatarAsset(
 
 export async function pickAvatarFromLibrary(): Promise<{ asset: PickableImageAsset; mimeType: AllowedImageMimeType } | null> {
   if (typeof ImagePicker.launchImageLibraryAsync !== 'function') {
-    throw new Error('Thiết bị hiện tại chưa hỗ trợ chọn ảnh từ thư viện.');
+    throw new Error(translate('Thiết bị hiện tại chưa hỗ trợ chọn ảnh từ thư viện.'));
   }
   if (Platform.OS !== 'web' && typeof ImagePicker.requestMediaLibraryPermissionsAsync === 'function') {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     const granted = Boolean(permission?.granted || permission?.accessPrivileges === 'limited');
     if (!granted) {
-      throw new Error('Ứng dụng chưa có quyền truy cập thư viện ảnh. Vui lòng cấp quyền trong cài đặt.');
+      throw new Error(translate('Ứng dụng chưa có quyền truy cập thư viện ảnh. Vui lòng cấp quyền trong cài đặt.'));
     }
   }
   const result = await ImagePicker.launchImageLibraryAsync(buildAvatarPickerOptions());
   if (result.canceled || !Array.isArray(result.assets) || result.assets.length === 0) {
     return null;
   }
-  return finalizeAvatarAsset(result.assets[0], 'Ảnh đại diện không hợp lệ.');
+  return finalizeAvatarAsset(result.assets[0], translate('Ảnh đại diện không hợp lệ.'));
 }
 
 export async function takeAvatarPhoto(): Promise<{ asset: PickableImageAsset; mimeType: AllowedImageMimeType } | null> {
   if (typeof ImagePicker.launchCameraAsync !== 'function') {
-    throw new Error('Thiết bị hiện tại chưa hỗ trợ chụp ảnh.');
+    throw new Error(translate('Thiết bị hiện tại chưa hỗ trợ chụp ảnh.'));
   }
   if (Platform.OS !== 'web' && typeof ImagePicker.requestCameraPermissionsAsync === 'function') {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission?.granted) {
-      throw new Error('Ứng dụng chưa có quyền truy cập camera. Vui lòng cấp quyền trong cài đặt.');
+      throw new Error(translate('Ứng dụng chưa có quyền truy cập camera. Vui lòng cấp quyền trong cài đặt.'));
     }
   }
   let result: ImagePicker.ImagePickerResult;
@@ -348,14 +349,14 @@ export async function takeAvatarPhoto(): Promise<{ asset: PickableImageAsset; mi
     result = await ImagePicker.launchCameraAsync(buildAvatarPickerOptions());
   } catch (err) {
     if (Platform.OS === 'web') {
-      throw new Error('Trình duyệt hiện chưa hỗ trợ chụp ảnh trực tiếp. Hãy chọn ảnh từ thư viện.');
+      throw new Error(translate('Trình duyệt hiện chưa hỗ trợ chụp ảnh trực tiếp. Hãy chọn ảnh từ thư viện.'));
     }
     throw err;
   }
   if (result.canceled || !Array.isArray(result.assets) || result.assets.length === 0) {
     return null;
   }
-  return finalizeAvatarAsset(result.assets[0], 'Ảnh chụp không hợp lệ.');
+  return finalizeAvatarAsset(result.assets[0], translate('Ảnh chụp không hợp lệ.'));
 }
 
 export async function uploadListingImages(assets: PickableImageAsset[]): Promise<UploadedMediaItem[]> {
@@ -363,14 +364,14 @@ export async function uploadListingImages(assets: PickableImageAsset[]): Promise
     return [];
   }
   if (assets.length > MAX_LISTING_IMAGES) {
-    throw new Error(`Chỉ được tải lên tối đa ${MAX_LISTING_IMAGES} ảnh mỗi lần.`);
+    throw new Error(translate('Chỉ được tải lên tối đa {0} ảnh mỗi lần.', MAX_LISTING_IMAGES));
   }
 
   const validated: Array<{ asset: PickableImageAsset; mimeType: AllowedImageMimeType }> = [];
   for (const asset of assets) {
     const check = validateImageAsset(asset);
     if (!check.valid || !check.mimeType) {
-      throw new Error(check.error ?? 'Ảnh tải lên không hợp lệ.');
+      throw new Error(check.error ?? translate('Ảnh tải lên không hợp lệ.'));
     }
     validated.push({ asset, mimeType: check.mimeType });
   }

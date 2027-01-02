@@ -1,3 +1,4 @@
+import { systemText, translate, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -43,15 +44,15 @@ import {
 import { component, primitive, semantic } from '../theme';
 
 const STATUS_TABS: UnderlineTabItem<ListingStatus | ''>[] = [
-  { value: '', label: 'Tất cả', testID: 'filter-status-ALL' },
-  { value: 'CONG_KHAI', label: 'Đang hiển thị', testID: 'filter-status-CONG_KHAI' },
-  { value: 'NHAP', label: 'Bản nháp', testID: 'filter-status-NHAP' },
-  { value: 'GIU_CHO', label: 'Đang giữ chỗ', testID: 'filter-status-GIU_CHO' },
-  { value: 'CHO_DUYET', label: 'Chờ duyệt', testID: 'filter-status-CHO_DUYET' },
-  { value: 'HET_HAN', label: 'Hết hạn', testID: 'filter-status-HET_HAN' },
-  { value: 'DA_RUT', label: 'Đã rút', testID: 'filter-status-DA_RUT' },
+  { value: '', get label() { return translate('Tất cả'); }, testID: 'filter-status-ALL' },
+  { value: 'CONG_KHAI', get label() { return translate('Đang hiển thị'); }, testID: 'filter-status-CONG_KHAI' },
+  { value: 'NHAP', get label() { return translate('Bản nháp'); }, testID: 'filter-status-NHAP' },
+  { value: 'GIU_CHO', get label() { return translate('Đang giữ chỗ'); }, testID: 'filter-status-GIU_CHO' },
+  { value: 'CHO_DUYET', get label() { return translate('Chờ duyệt'); }, testID: 'filter-status-CHO_DUYET' },
+  { value: 'HET_HAN', get label() { return translate('Hết hạn'); }, testID: 'filter-status-HET_HAN' },
+  { value: 'DA_RUT', get label() { return translate('Đã rút'); }, testID: 'filter-status-DA_RUT' },
   // Bổ sung trạng thái Đã kết thúc để lọc được tin đã bán xong (lỗi #24).
-  { value: 'KET_THUC', label: 'Đã kết thúc', testID: 'filter-status-KET_THUC' },
+  { value: 'KET_THUC', get label() { return translate('Đã kết thúc'); }, testID: 'filter-status-KET_THUC' },
 ];
 
 const EDITABLE_STATUSES: ReadonlySet<ListingStatus> = new Set([
@@ -72,35 +73,36 @@ const DELETABLE_STATUSES: ReadonlySet<ListingStatus> = new Set([
 
 function formatExpiryMeta(item: ListingSummary): string {
   if (item.status === 'NHAP') {
-    return 'Bản nháp · Chưa công khai';
+    return translate('Bản nháp · Chưa công khai');
   }
   if (item.status === 'GIU_CHO') {
-    return 'Đang giữ chỗ cho giao dịch';
+    return translate('Đang giữ chỗ cho giao dịch');
   }
   if (item.status === 'HET_HAN') {
     const dateStr = formatShortDate(item.expiresAt);
-    return dateStr ? `Hết hạn ${dateStr}` : 'Đã hết hạn';
+    return dateStr ? translate('Hết hạn {0}', dateStr) : translate('Đã hết hạn');
   }
   if (item.status === 'DA_RUT') {
-    return 'Đã rút tin';
+    return translate('Đã rút tin');
   }
   if (item.status === 'CONG_KHAI' && item.expiresAt) {
     const expiresMs = new Date(item.expiresAt).getTime();
     if (!Number.isNaN(expiresMs)) {
       const daysLeft = Math.ceil((expiresMs - Date.now()) / (24 * 60 * 60 * 1000));
       if (daysLeft <= 0) {
-        return 'Hết hạn hôm nay';
+        return translate('Hết hạn hôm nay');
       }
-      return `Còn ${daysLeft} ngày`;
+      return translate('Còn {0} ngày', daysLeft);
     }
   }
   if (item.createdAt) {
-    return `Tạo ${formatShortDate(item.createdAt)}`;
+    return translate('Tạo {0}', formatShortDate(item.createdAt));
   }
   return '';
 }
 
 export default function MyListingsScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteProp<RootStack, 'MyListings'>>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -208,14 +210,14 @@ export default function MyListingsScreen() {
       setActionSuccess('');
       try {
         await publish(item.id, item.version);
-        setActionSuccess(`Đã công khai tin "${item.title}".`);
+        setActionSuccess(t('Đã công khai tin "{0}".', item.title));
       } catch (err) {
-        handleMutationError(err, 'Không thể công khai tin đăng.');
+        handleMutationError(err, t('Không thể công khai tin đăng.'));
       } finally {
         setBusyId(null);
       }
     },
-    [publish, handleMutationError],
+    [t, publish, handleMutationError],
   );
 
   const handleRenew = useCallback(
@@ -225,14 +227,14 @@ export default function MyListingsScreen() {
       setActionSuccess('');
       try {
         await renew(item.id, item.version);
-        setActionSuccess(`Đã gia hạn tin "${item.title}" thêm 30 ngày.`);
+        setActionSuccess(t('Đã gia hạn tin "{0}" thêm 30 ngày.', item.title));
       } catch (err) {
-        handleMutationError(err, 'Không thể gia hạn tin đăng.');
+        handleMutationError(err, t('Không thể gia hạn tin đăng.'));
       } finally {
         setBusyId(null);
       }
     },
-    [renew, handleMutationError],
+    [t, renew, handleMutationError],
   );
 
   const performWithdraw = useCallback(
@@ -243,15 +245,15 @@ export default function MyListingsScreen() {
       try {
         await withdraw(item.id, item.version);
         setActionSuccess(
-          `Đã rút tin "${item.title}" khỏi hiển thị công khai và giải phóng liên kết đồ vật.`,
+          t('Đã rút tin "{0}" khỏi hiển thị công khai và giải phóng liên kết đồ vật.', item.title),
         );
       } catch (err) {
-        handleMutationError(err, 'Không thể rút tin đăng.');
+        handleMutationError(err, t('Không thể rút tin đăng.'));
       } finally {
         setBusyId(null);
       }
     },
-    [withdraw, handleMutationError],
+    [t, withdraw, handleMutationError],
   );
 
   const confirmWithdraw = useCallback(
@@ -259,22 +261,22 @@ export default function MyListingsScreen() {
       setActionError('');
       setActionSuccess('');
       const comboNote = item.isCombo
-        ? `Toàn bộ ${item.itemCount} đồ vật trong combo sẽ được giải phóng liên kết khỏi tin này.`
-        : 'Đồ vật gắn với tin sẽ được giải phóng liên kết khỏi tin này.';
+        ? t('Toàn bộ {0} đồ vật trong combo sẽ được giải phóng liên kết khỏi tin này.', item.itemCount)
+        : t('Đồ vật gắn với tin sẽ được giải phóng liên kết khỏi tin này.');
       Alert.alert(
-        'Xác nhận rút tin',
-        `Rút tin "${item.title}" sẽ ngừng hiển thị tin với người mua và hoàn lại 1 suất hạn mức (nếu đang công khai). ${comboNote}`,
+        t('Xác nhận rút tin'),
+        t('Rút tin "{0}" sẽ ngừng hiển thị tin với người mua và hoàn lại 1 suất hạn mức (nếu đang công khai). {1}', item.title, comboNote),
         [
-          { text: 'Hủy', style: 'cancel' },
+          { text: t('Hủy'), style: 'cancel' },
           {
-            text: 'Rút tin',
+            text: t('Rút tin'),
             style: 'destructive',
             onPress: () => void performWithdraw(item),
           },
         ],
       );
     },
-    [performWithdraw],
+    [t, performWithdraw],
   );
 
   const performDelete = useCallback(
@@ -284,14 +286,14 @@ export default function MyListingsScreen() {
       setActionSuccess('');
       try {
         await remove(item.id, item.version);
-        setActionSuccess(`Đã xóa tin "${item.title}".`);
+        setActionSuccess(t('Đã xóa tin "{0}".', item.title));
       } catch (err) {
-        handleMutationError(err, 'Không thể xóa tin đăng.');
+        handleMutationError(err, t('Không thể xóa tin đăng.'));
       } finally {
         setBusyId(null);
       }
     },
-    [remove, handleMutationError],
+    [t, remove, handleMutationError],
   );
 
   const confirmDelete = useCallback(
@@ -299,19 +301,19 @@ export default function MyListingsScreen() {
       setActionError('');
       setActionSuccess('');
       Alert.alert(
-        'Xác nhận xóa tin',
-        `Bạn có chắc chắn muốn xóa vĩnh viễn tin "${item.title}"? Các liên kết với Kho đồ cá nhân sẽ được gỡ bỏ (nếu tin đã có lịch sử giao dịch, vui lòng dùng nút "Rút tin").`,
+        t('Xác nhận xóa tin'),
+        t('Bạn có chắc chắn muốn xóa vĩnh viễn tin "{0}"? Các liên kết với Kho đồ cá nhân sẽ được gỡ bỏ (nếu tin đã có lịch sử giao dịch, vui lòng dùng nút "Rút tin").', item.title),
         [
-          { text: 'Hủy', style: 'cancel' },
+          { text: t('Hủy'), style: 'cancel' },
           {
-            text: 'Xóa tin',
+            text: t('Xóa tin'),
             style: 'destructive',
             onPress: () => void performDelete(item),
           },
         ],
       );
     },
-    [performDelete],
+    [t, performDelete],
   );
 
   const actionSheetOptions = useMemo<ActionSheetOption[]>(() => {
@@ -329,14 +331,14 @@ export default function MyListingsScreen() {
     const options: ActionSheetOption[] = [
       {
         key: 'view',
-        label: 'Xem chi tiết',
+        label: t('Xem chi tiết'),
         icon: 'eye',
         testID: `action-sheet-view-${item.id}`,
         onPress: () => navigation.navigate('Listing', { id: item.id, listing: item }),
       },
       {
         key: 'orders',
-        label: 'Giao dịch của tin này',
+        label: t('Giao dịch của tin này'),
         icon: 'shopping-bag',
         testID: `action-sheet-orders-${item.id}`,
         onPress: () =>
@@ -352,7 +354,7 @@ export default function MyListingsScreen() {
     if (canEdit) {
       options.push({
         key: 'edit',
-        label: 'Sửa tin',
+        label: t('Sửa tin'),
         icon: 'edit-2',
         disabled: isBusy,
         testID: `action-sheet-edit-${item.id}`,
@@ -363,7 +365,7 @@ export default function MyListingsScreen() {
     if (canPublish) {
       options.push({
         key: 'publish',
-        label: item.status === 'NHAP' ? 'Công khai' : 'Công khai lại',
+        label: item.status === 'NHAP' ? t('Công khai') : t('Công khai lại'),
         icon: 'send',
         disabled: isBusy || Boolean(quota && !quota.canPublish),
         testID: `action-sheet-publish-${item.id}`,
@@ -376,7 +378,7 @@ export default function MyListingsScreen() {
         item.status === 'HET_HAN' && Boolean(quota && !quota.canPublish);
       options.push({
         key: 'renew',
-        label: 'Gia hạn +30 ngày',
+        label: t('Gia hạn +30 ngày'),
         icon: 'refresh-cw',
         disabled: isBusy || renewBlockedByQuota,
         testID: `action-sheet-renew-${item.id}`,
@@ -387,7 +389,7 @@ export default function MyListingsScreen() {
     if (canWithdraw) {
       options.push({
         key: 'withdraw',
-        label: 'Rút tin',
+        label: t('Rút tin'),
         icon: 'eye-off',
         disabled: isBusy,
         testID: `my-listing-withdraw-${item.id}`,
@@ -398,7 +400,7 @@ export default function MyListingsScreen() {
     if (canDelete) {
       options.push({
         key: 'delete',
-        label: 'Xóa tin',
+        label: t('Xóa tin'),
         icon: 'trash-2',
         destructive: true,
         disabled: isBusy,
@@ -408,7 +410,7 @@ export default function MyListingsScreen() {
     }
 
     return options;
-  }, [
+  }, [t, 
     actionSheetItem,
     busyId,
     quota,
@@ -424,16 +426,16 @@ export default function MyListingsScreen() {
       <View style={styles.screen}>
         <View style={[styles.topBar, { paddingTop: topPad }]}>
           <Text accessibilityRole="header" style={styles.screenTitle}>
-            Tin của tôi
+            {t('Tin của tôi')}
           </Text>
         </View>
         <HairlineDivider />
         <View style={styles.gatedBody}>
           <EmptyState
             icon="log-in"
-            title="Đăng nhập để quản lý tin"
-            subtitle="Vui lòng đăng nhập bằng tài khoản sinh viên để quản lý tin đăng cá nhân."
-            primaryActionLabel="Đăng nhập"
+            title={t('Đăng nhập để quản lý tin')}
+            subtitle={t('Vui lòng đăng nhập bằng tài khoản sinh viên để quản lý tin đăng cá nhân.')}
+            primaryActionLabel={t('Đăng nhập')}
             primaryActionTestID="my-listings-login-btn"
             onPrimaryAction={() => navigation.navigate('Login')}
           />
@@ -448,7 +450,7 @@ export default function MyListingsScreen() {
       <View style={styles.screen}>
         <View style={[styles.topBar, { paddingTop: topPad }]}>
           <Text accessibilityRole="header" style={styles.screenTitle}>
-            Tin của tôi
+            {t('Tin của tôi')}
           </Text>
         </View>
         <HairlineDivider />
@@ -456,11 +458,11 @@ export default function MyListingsScreen() {
           <RestrictedAccountNotice />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Quay lại tin công khai"
+            accessibilityLabel={t('Quay lại tin công khai')}
             onPress={() => navigation.navigate('Listings')}
             style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressedState]}
           >
-            <Text style={styles.secondaryBtnText}>Quay lại tin công khai</Text>
+            <Text style={styles.secondaryBtnText}>{t('Quay lại tin công khai')}</Text>
           </Pressable>
         </View>
         <BottomNavBar activeTab="MyListings" />
@@ -473,16 +475,16 @@ export default function MyListingsScreen() {
       <View style={styles.screen}>
         <View style={[styles.topBar, { paddingTop: topPad }]}>
           <Text accessibilityRole="header" style={styles.screenTitle}>
-            Tin của tôi
+            {t('Tin của tôi')}
           </Text>
         </View>
         <HairlineDivider />
         <View style={styles.gatedBody}>
           <EmptyState
             icon="shield"
-            title="Tài khoản chưa kích hoạt"
-            subtitle="Tài khoản đang chờ hoàn tất xác minh email hoặc duyệt hồ sơ. Bạn chưa thể quản lý tin đăng."
-            primaryActionLabel="Quay lại tin công khai"
+            title={t('Tài khoản chưa kích hoạt')}
+            subtitle={t('Tài khoản đang chờ hoàn tất xác minh email hoặc duyệt hồ sơ. Bạn chưa thể quản lý tin đăng.')}
+            primaryActionLabel={t('Quay lại tin công khai')}
             onPrimaryAction={() => navigation.navigate('Listings')}
           />
         </View>
@@ -498,7 +500,7 @@ export default function MyListingsScreen() {
       {/* Top SafeArea Header */}
       <View style={[styles.topBar, { paddingTop: topPad }]}>
         <Text accessibilityRole="header" style={styles.screenTitle}>
-          Tin của tôi
+          {t('Tin của tôi')}
         </Text>
         <View style={styles.topBarActions}>
           <Pressable
@@ -506,8 +508,8 @@ export default function MyListingsScreen() {
             accessibilityRole="button"
             accessibilityLabel={
               pendingTxCount > 0
-                ? `Giao dịch của tôi (${pendingTxCount} cần xử lý)`
-                : 'Giao dịch của tôi'
+                ? t('Giao dịch của tôi ({0} cần xử lý)', pendingTxCount)
+                : t('Giao dịch của tôi')
             }
             onPress={() => navigation.navigate('Transactions', { initialRole: 'SELLER' })}
             style={({ pressed }) => [styles.txShortcutBtn, pressed && styles.pressedState]}
@@ -524,22 +526,22 @@ export default function MyListingsScreen() {
           <Pressable
             testID="my-listings-orders-btn"
             accessibilityRole="button"
-            accessibilityLabel="Yêu cầu giữ chỗ & lịch hẹn"
+            accessibilityLabel={t('Yêu cầu giữ chỗ & lịch hẹn')}
             onPress={() => navigation.navigate('Orders', { initialRole: 'SELLER' })}
             style={({ pressed }) => [styles.ordersBtn, pressed && styles.pressedState]}
           >
             <Icon name="calendar" size={14} color={semantic.color.textPrimary} />
-            <Text style={styles.ordersBtnText}>Giữ chỗ</Text>
+            <Text style={styles.ordersBtnText}>{t('Giữ chỗ')}</Text>
           </Pressable>
           <Pressable
             testID="my-listings-create-btn"
             accessibilityRole="button"
-            accessibilityLabel="Tạo tin"
+            accessibilityLabel={t('Tạo tin')}
             onPress={() => navigation.navigate('CreateListing')}
             style={({ pressed }) => [styles.createBtn, pressed && styles.createBtnPressed]}
           >
             <Icon name="plus" size={16} color={component.button.primaryFg} />
-            <Text style={styles.createBtnText}>Tạo tin</Text>
+            <Text style={styles.createBtnText}>{t('Tạo tin')}</Text>
           </Pressable>
         </View>
       </View>
@@ -552,12 +554,12 @@ export default function MyListingsScreen() {
               <Text style={styles.metricValue}>
                 {quota.activeCount}/{quota.limit}
               </Text>
-              <Text style={styles.metricLabel}>Đang mở</Text>
+              <Text style={styles.metricLabel}>{t('Đang mở')}</Text>
             </View>
             <View style={styles.metricTile}>
               <Text style={styles.metricValue}>{totalElements}</Text>
               <Text style={styles.metricLabel}>
-                {statusFilter ? 'Trong mục này' : 'Tổng tin'}
+                {statusFilter ? t('Trong mục này') : t('Tổng tin')}
               </Text>
             </View>
             <View style={styles.metricTile}>
@@ -569,7 +571,7 @@ export default function MyListingsScreen() {
               >
                 {quota.reputationScore}
               </Text>
-              <Text style={styles.metricLabel}>Điểm uy tín</Text>
+              <Text style={styles.metricLabel}>{t('Điểm uy tín')}</Text>
             </View>
           </View>
 
@@ -580,20 +582,20 @@ export default function MyListingsScreen() {
             highTierThreshold={quota.highTierThreshold}
             standardLimit={quota.standardLimit}
             highTierLimit={quota.highTierLimit}
-            label="Hạn mức tin đang mở"
+            label={t('Hạn mức tin đang mở')}
             showUnlockCue={false}
             warningMessage={
               quota.remaining === 0
-                ? 'Đã dùng hết hạn mức công khai. Bạn vẫn có thể lưu Bản nháp hoặc rút bớt tin cũ.'
+                ? t('Đã dùng hết hạn mức công khai. Bạn vẫn có thể lưu Bản nháp hoặc rút bớt tin cũ.')
                 : undefined
             }
             style={styles.quotaMeterFlush}
           />
           <View style={styles.quotaSubRow}>
             <Text style={styles.quotaCountText}>
-              Đang mở/giữ chỗ: {quota.activeCount} / {quota.limit} tin
+              {t('Đang mở/giữ chỗ:')} {quota.activeCount} / {quota.limit} tin
             </Text>
-            <Text style={styles.quotaRepText}>Uy tín: {quota.reputationScore}</Text>
+            <Text style={styles.quotaRepText}>{t('Uy tín:')} {quota.reputationScore}</Text>
           </View>
         </View>
       ) : null}
@@ -603,7 +605,7 @@ export default function MyListingsScreen() {
         items={STATUS_TABS}
         value={statusFilter}
         onChange={handleSelectFilter}
-        accessibilityLabel="Lọc trạng thái tin đăng"
+        accessibilityLabel={t('Lọc trạng thái tin đăng')}
         testID="my-listings-status-tabs"
       />
 
@@ -632,14 +634,14 @@ export default function MyListingsScreen() {
               testID="my-listings-empty"
               icon="tag"
               title={
-                statusFilter ? 'Không có tin đăng ở trạng thái này' : 'Bạn chưa có tin đăng nào'
+                statusFilter ? t('Không có tin đăng ở trạng thái này') : t('Bạn chưa có tin đăng nào')
               }
               subtitle={
                 statusFilter
-                  ? 'Hãy thử chuyển sang mục khác hoặc tạo tin đăng mới từ Kho đồ cá nhân.'
-                  : 'Bắt đầu đăng bán hoặc cho tặng đồ dùng KTX ngay từ Kho đồ cá nhân của bạn.'
+                  ? t('Hãy thử chuyển sang mục khác hoặc tạo tin đăng mới từ Kho đồ cá nhân.')
+                  : t('Bắt đầu đăng bán hoặc cho tặng đồ dùng KTX ngay từ Kho đồ cá nhân của bạn.')
               }
-              primaryActionLabel="Tạo tin mới"
+              primaryActionLabel={t('Tạo tin mới')}
               primaryActionTestID="my-listings-empty-create-btn"
               onPrimaryAction={() => navigation.navigate('CreateListing')}
             />
@@ -651,7 +653,7 @@ export default function MyListingsScreen() {
               <Pressable
                 testID="my-listings-load-more"
                 accessibilityRole="button"
-                accessibilityLabel="Tải thêm tin"
+                accessibilityLabel={t('Tải thêm tin')}
                 accessibilityState={{ disabled: loading, busy: loading }}
                 disabled={loading}
                 onPress={handleLoadMore}
@@ -662,7 +664,7 @@ export default function MyListingsScreen() {
                 ]}
               >
                 <Text style={styles.secondaryBtnText}>
-                  {loading ? 'Đang tải...' : 'Tải thêm tin'}
+                  {loading ? t('Đang tải...') : t('Tải thêm tin')}
                 </Text>
               </Pressable>
             </View>
@@ -677,7 +679,7 @@ export default function MyListingsScreen() {
           const canRenewExpired = item.status === 'HET_HAN';
           const thumb = item.thumbnailUrl ?? item.images[0] ?? null;
           const expiryMeta = formatExpiryMeta(item);
-          const locationLabel = item.locationName || item.locationText || '';
+          const locationLabel = systemText(item.locationName) || item.locationText || '';
           const metaLine = [locationLabel, expiryMeta, item.courseCode].filter(Boolean).join(' · ');
           const publishDisabled = isBusy || Boolean(quota && !quota.canPublish);
           const renewExpiredDisabled = isBusy || Boolean(quota && !quota.canPublish);
@@ -726,7 +728,7 @@ export default function MyListingsScreen() {
                     </Text>
                     {item.isCombo ? (
                       <StatusIndicator
-                        label={`Combo · ${item.itemCount} món`}
+                        label={t('Combo · {0} món', item.itemCount)}
                         tone="neutral"
                         variant="soft"
                       />
@@ -755,7 +757,7 @@ export default function MyListingsScreen() {
                 <InlineBanner
                   tone="warning"
                   testID={`unavailable-items-${item.id}`}
-                  message="Một đồ vật trong tin hiện đang được giữ hoặc đã chuyển giao ở tin khác."
+                  message={t('Một đồ vật trong tin hiện đang được giữ hoặc đã chuyển giao ở tin khác.')}
                 />
               ) : null}
 
@@ -763,8 +765,8 @@ export default function MyListingsScreen() {
                 <InlineBanner
                   tone="warning"
                   testID={`renewal-banner-${item.id}`}
-                  message="Tin sắp hết hạn trong 7 ngày tới. Gia hạn để tiếp tục hiển thị thêm 30 ngày."
-                  actionLabel={isBusy ? 'Đang gia hạn...' : 'Gia hạn +30 ngày'}
+                  message={t('Tin sắp hết hạn trong 7 ngày tới. Gia hạn để tiếp tục hiển thị thêm 30 ngày.')}
+                  actionLabel={isBusy ? t('Đang gia hạn...') : t('Gia hạn +30 ngày')}
                   actionTestID={`renew-banner-btn-${item.id}`}
                   onActionPress={() => {
                     if (!isBusy) {
@@ -779,8 +781,8 @@ export default function MyListingsScreen() {
                   tone="warning"
                   icon="lock"
                   testID={`locked-badge-${item.id}`}
-                  message="Tin đang được giữ chỗ cho giao dịch — không thể sửa, rút tin hoặc xóa lúc này."
-                  actionLabel="Xem giao dịch"
+                  message={t('Tin đang được giữ chỗ cho giao dịch — không thể sửa, rút tin hoặc xóa lúc này.')}
+                  actionLabel={t('Xem giao dịch')}
                   actionTestID={`my-listing-view-order-${item.id}`}
                   onActionPress={() =>
                     navigation.navigate('Orders', {
@@ -801,7 +803,7 @@ export default function MyListingsScreen() {
                       testID={`my-listing-handover-${item.id}`}
                       hitSlop={6}
                       accessibilityRole="button"
-                      accessibilityLabel={`Xử lý bàn giao ${item.title}`}
+                      accessibilityLabel={t('Xử lý bàn giao {0}', item.title)}
                       onPress={() => {
                         if (item.activeTransactionId) {
                           navigation.navigate('TransactionDetail', { id: item.activeTransactionId });
@@ -814,13 +816,13 @@ export default function MyListingsScreen() {
                         pressed && styles.pressedState,
                       ]}
                     >
-                      <Text style={styles.inlinePrimaryText}>Xử lý bàn giao</Text>
+                      <Text style={styles.inlinePrimaryText}>{t('Xử lý bàn giao')}</Text>
                     </Pressable>
                   ) : canPublish ? (
                     <Pressable
                       testID={`my-listing-publish-${item.id}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`Công khai ${item.title}`}
+                      accessibilityLabel={t('Công khai {0}', item.title)}
                       accessibilityState={{ disabled: publishDisabled }}
                       disabled={publishDisabled}
                       onPress={() => void handlePublish(item)}
@@ -830,13 +832,13 @@ export default function MyListingsScreen() {
                         pressed && !publishDisabled && styles.pressedState,
                       ]}
                     >
-                      <Text style={styles.inlinePrimaryText}>Công khai</Text>
+                      <Text style={styles.inlinePrimaryText}>{t('Công khai')}</Text>
                     </Pressable>
                   ) : canRenewExpired ? (
                     <Pressable
                       testID={`my-listing-renew-${item.id}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`Gia hạn ${item.title}`}
+                      accessibilityLabel={t('Gia hạn {0}', item.title)}
                       accessibilityState={{ disabled: renewExpiredDisabled }}
                       disabled={renewExpiredDisabled}
                       onPress={() => void handleRenew(item)}
@@ -846,13 +848,13 @@ export default function MyListingsScreen() {
                         pressed && !renewExpiredDisabled && styles.pressedState,
                       ]}
                     >
-                      <Text style={styles.inlinePrimaryText}>Gia hạn</Text>
+                      <Text style={styles.inlinePrimaryText}>{t('Gia hạn')}</Text>
                     </Pressable>
                   ) : canEdit ? (
                     <Pressable
                       testID={`my-listing-edit-${item.id}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`Sửa ${item.title}`}
+                      accessibilityLabel={t('Sửa {0}', item.title)}
                       accessibilityState={{ disabled: isBusy }}
                       disabled={isBusy}
                       onPress={() => navigation.navigate('EditListing', { id: item.id })}
@@ -863,7 +865,7 @@ export default function MyListingsScreen() {
                       ]}
                     >
                       <Icon name="edit-2" size={14} color={semantic.color.textPrimary} />
-                      <Text style={styles.inlineSecondaryText}>Sửa</Text>
+                      <Text style={styles.inlineSecondaryText}>{t('Sửa')}</Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -872,7 +874,7 @@ export default function MyListingsScreen() {
                   testID={`my-listing-more-${item.id}`}
                   hitSlop={6}
                   accessibilityRole="button"
-                  accessibilityLabel={`Tùy chọn ${item.title}`}
+                  accessibilityLabel={t('Tùy chọn {0}', item.title)}
                   accessibilityState={{ disabled: isBusy }}
                   disabled={isBusy}
                   onPress={() => setActionSheetItem(item)}
@@ -883,7 +885,7 @@ export default function MyListingsScreen() {
                   ]}
                 >
                   <Icon name="more-horizontal" size={16} color={semantic.color.textSecondary} />
-                  <Text style={styles.moreBtnText}>Tùy chọn</Text>
+                  <Text style={styles.moreBtnText}>{t('Tùy chọn')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -897,7 +899,7 @@ export default function MyListingsScreen() {
         title={actionSheetItem?.title}
         subtitle={actionSheetItem ? LISTING_STATUS_META[actionSheetItem.status].label : undefined}
         options={actionSheetOptions}
-        cancelLabel="Hủy"
+        cancelLabel={t('Hủy')}
         testID="my-listing-action-sheet"
       />
 

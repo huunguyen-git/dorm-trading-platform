@@ -1,3 +1,4 @@
+import { locale, translate, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   FlatList,
@@ -70,21 +71,21 @@ function parsePositiveIntegerPrice(raw: string): number | null {
 function validateOfferAmount(raw: string, listingPrice: number | null): { price?: number; error?: string } {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { error: 'Vui lòng nhập mức giá đề nghị.' };
+    return { error: translate('Vui lòng nhập mức giá đề nghị.') };
   }
   const parsed = parsePositiveIntegerPrice(trimmed);
   if (parsed === null) {
     return {
       error:
-        'Mức giá đề nghị phải là số nguyên VND hợp lệ (chỉ nhập chữ số, không dùng dấu chấm hoặc dấu phẩy).',
+        translate('Mức giá đề nghị phải là số nguyên VND hợp lệ (chỉ nhập chữ số, không dùng dấu chấm hoặc dấu phẩy).'),
     };
   }
   if (parsed <= 0) {
-    return { error: 'Mức giá đề nghị phải lớn hơn 0 ₫.' };
+    return { error: translate('Mức giá đề nghị phải lớn hơn 0 ₫.') };
   }
   if (listingPrice != null && parsed > listingPrice) {
     return {
-      error: `Mức giá đề nghị không được cao hơn giá niêm yết (${listingPrice.toLocaleString('vi-VN')} ₫).`,
+      error: translate('Mức giá đề nghị không được cao hơn giá niêm yết ({0} ₫).', listingPrice.toLocaleString(locale())),
     };
   }
   return { price: parsed };
@@ -96,16 +97,16 @@ function getRestrictionMessage(
 ): string | null {
   switch (reason) {
     case 'COUNTERPARTY_RESTRICTED':
-      return 'Tài khoản của đối phương hiện đang bị khóa hoặc hạn chế giao dịch. Tính năng nhắn tin và thương lượng đã bị khóa.';
+      return translate('Tài khoản của đối phương hiện đang bị khóa hoặc hạn chế giao dịch. Tính năng nhắn tin và thương lượng đã bị khóa.');
     case 'LISTING_NOT_AVAILABLE':
       if (canSendMessage) {
-        return 'Tin đăng đang được giữ chỗ nên tạm khóa thương lượng giá. Bạn vẫn có thể nhắn tin trao đổi thông thường.';
+        return translate('Tin đăng đang được giữ chỗ nên tạm khóa thương lượng giá. Bạn vẫn có thể nhắn tin trao đổi thông thường.');
       }
-      return 'Tin đăng không còn ở trạng thái công khai. Lịch sử hội thoại được giữ ở chế độ chỉ đọc.';
+      return translate('Tin đăng không còn ở trạng thái công khai. Lịch sử hội thoại được giữ ở chế độ chỉ đọc.');
     case 'FREE_LISTING_NO_NEGOTIATION':
-      return 'Tin đăng cho tặng miễn phí (0đ) không hỗ trợ thương lượng giá. Bạn vẫn có thể nhắn tin trao đổi thông thường.';
+      return translate('Tin đăng cho tặng miễn phí (0đ) không hỗ trợ thương lượng giá. Bạn vẫn có thể nhắn tin trao đổi thông thường.');
     case 'ACCOUNT_RESTRICTED':
-      return 'Tài khoản của bạn đang bị khóa hoặc hạn chế giao dịch.';
+      return translate('Tài khoản của bạn đang bị khóa hoặc hạn chế giao dịch.');
     default:
       return null;
   }
@@ -115,26 +116,26 @@ function renderOfferStatusLabel(status: OfferStatus | null): { label: string; bg
   switch (status) {
     case 'DA_DONG_Y':
       return {
-        label: 'Đã đồng ý giá',
+        label: translate('Đã đồng ý giá'),
         bg: semantic.color.successSoft,
         fg: semantic.color.success,
       };
     case 'DA_TU_CHOI':
       return {
-        label: 'Đã từ chối',
+        label: translate('Đã từ chối'),
         bg: semantic.color.dangerSoft,
         fg: semantic.color.danger,
       };
     case 'DA_THAY_THE':
       return {
-        label: 'Đã thay thế',
+        label: translate('Đã thay thế'),
         bg: semantic.color.bgTrack,
         fg: semantic.color.textSecondary,
       };
     case 'CHO_PHAN_HOI':
     default:
       return {
-        label: 'Đang chờ phản hồi',
+        label: translate('Đang chờ phản hồi'),
         bg: semantic.color.warningSoft,
         fg: semantic.color.warning,
       };
@@ -146,17 +147,17 @@ function getListingStatusBadge(
 ): { label: string; tone: StatusTone } | null {
   switch (status) {
     case 'CONG_KHAI':
-      return { label: 'Đang mở', tone: 'success' };
+      return { label: translate('Đang mở'), tone: 'success' };
     case 'GIU_CHO':
-      return { label: 'Đang giữ chỗ', tone: 'warning' };
+      return { label: translate('Đang giữ chỗ'), tone: 'warning' };
     case 'DA_RUT':
-      return { label: 'Đã rút', tone: 'neutral' };
+      return { label: translate('Đã rút'), tone: 'neutral' };
     case 'HET_HAN':
-      return { label: 'Hết hạn', tone: 'danger' };
+      return { label: translate('Hết hạn'), tone: 'danger' };
     case 'KET_THUC':
-      return { label: 'Đã kết thúc', tone: 'neutral' };
+      return { label: translate('Đã kết thúc'), tone: 'neutral' };
     case 'AN':
-      return { label: 'Đang ẩn', tone: 'danger' };
+      return { label: translate('Đang ẩn'), tone: 'danger' };
     default:
       return null;
   }
@@ -169,33 +170,33 @@ function getOrderBannerCopy(
   if (status === 'YEU_CAU') {
     return isBuyer
       ? {
-          title: 'Đã gửi yêu cầu giữ chỗ · Chờ người bán duyệt',
-          ctaLabel: 'Xem yêu cầu giữ chỗ',
+          title: translate('Đã gửi yêu cầu giữ chỗ · Chờ người bán duyệt'),
+          ctaLabel: translate('Xem yêu cầu giữ chỗ'),
           tone: 'warning',
         }
       : {
-          title: 'Người mua đã gửi yêu cầu giữ chỗ',
-          ctaLabel: 'Xem & duyệt giữ chỗ',
+          title: translate('Người mua đã gửi yêu cầu giữ chỗ'),
+          ctaLabel: translate('Xem & duyệt giữ chỗ'),
           tone: 'warning',
         };
   }
   if (status === 'DANG_GIAO') {
     return {
-      title: 'Đang giao nhận · Hẹn gặp bàn giao',
-      ctaLabel: 'Mở đơn hàng',
+      title: translate('Đang giao nhận · Hẹn gặp bàn giao'),
+      ctaLabel: translate('Mở đơn hàng'),
       tone: 'accent',
     };
   }
   if (status === 'CHO_XAC_NHAN' || status === 'CHO_XU_LY') {
     return {
-      title: 'Đã báo giao · Chờ xác nhận hoàn tất',
-      ctaLabel: 'Mở giao dịch',
+      title: translate('Đã báo giao · Chờ xác nhận hoàn tất'),
+      ctaLabel: translate('Mở giao dịch'),
       tone: 'accent',
     };
   }
   return {
-    title: 'Đã giữ chỗ · Sẵn sàng hẹn giao nhận',
-    ctaLabel: 'Mở đơn hàng',
+    title: translate('Đã giữ chỗ · Sẵn sàng hẹn giao nhận'),
+    ctaLabel: translate('Mở đơn hàng'),
     tone: 'success',
   };
 }
@@ -238,9 +239,9 @@ function computeCounterQuickOffers(
   const midpoint = Math.round(((incomingOfferPrice + listingPrice) / 2) / 1000) * 1000;
   const higherStep = Math.round(((midpoint + listingPrice) / 2) / 1000) * 1000;
   const candidates: { label: string; amount: number }[] = [
-    { label: 'Mức giữa', amount: midpoint },
-    { label: 'Nhích nhẹ', amount: higherStep },
-    { label: 'Giá niêm yết', amount: listingPrice },
+    { label: translate('Mức giữa'), amount: midpoint },
+    { label: translate('Nhích nhẹ'), amount: higherStep },
+    { label: translate('Giá niêm yết'), amount: listingPrice },
   ];
   const seen = new Set<number>();
   const result: { label: string; amount: number }[] = [];
@@ -269,23 +270,24 @@ function formatOfferDeltaHint(
     return null;
   }
   if (parsed === listingPrice) {
-    return { text: 'Bằng giá niêm yết', tone: 'neutral' };
+    return { text: translate('Bằng giá niêm yết'), tone: 'neutral' };
   }
   const diff = listingPrice - parsed;
   const pct = Math.round((diff / listingPrice) * 100);
   if (pct >= 50) {
     return {
-      text: `Thấp hơn giá niêm yết ${diff.toLocaleString('vi-VN')} ₫ (-${pct}%) · Kiểm tra lại số 0 nếu nhập nhầm`,
+      text: translate('Thấp hơn giá niêm yết {0} ₫ (-{1}%) · Kiểm tra lại số 0 nếu nhập nhầm', diff.toLocaleString(locale()), pct),
       tone: 'warning',
     };
   }
   return {
-    text: `Thấp hơn giá niêm yết ${diff.toLocaleString('vi-VN')} ₫ (-${pct}%)`,
+    text: translate('Thấp hơn giá niêm yết {0} ₫ (-{1}%)', diff.toLocaleString(locale()), pct),
     tone: 'success',
   };
 }
 
 export default function ChatScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'Chat'>>();
   const { conversationId, autoOpenOffer } = params;
@@ -403,7 +405,7 @@ export default function ChatScreen() {
   const reservationNotice =
     detail?.agreedPrice != null
       ? detail.reservationNotice ||
-        'Đã ghi nhận mức giá thỏa thuận. Lưu ý: Đồng ý giá chưa phải là giữ chỗ hàng, bạn cần gửi yêu cầu giữ chỗ để chính thức giữ đồ.'
+        t('Đã ghi nhận mức giá thỏa thuận. Lưu ý: Đồng ý giá chưa phải là giữ chỗ hàng, bạn cần gửi yêu cầu giữ chỗ để chính thức giữ đồ.')
       : null;
 
   const canBuyerReserve = Boolean(
@@ -530,17 +532,17 @@ export default function ChatScreen() {
     clearError();
     if (!canSendMessage) {
       setLocalError(
-        restrictionBanner || 'Không thể gửi tin nhắn trong trạng thái hội thoại hiện tại.',
+        restrictionBanner || t('Không thể gửi tin nhắn trong trạng thái hội thoại hiện tại.'),
       );
       return;
     }
     const content = messageInput.trim();
     if (!content) {
-      setLocalError('Nội dung tin nhắn không được để trống.');
+      setLocalError(t('Nội dung tin nhắn không được để trống.'));
       return;
     }
     if (content.length > 2000) {
-      setLocalError('Nội dung tin nhắn không được vượt quá 2000 ký tự.');
+      setLocalError(t('Nội dung tin nhắn không được vượt quá 2000 ký tự.'));
       return;
     }
     sendingTextRef.current = true;
@@ -548,7 +550,7 @@ export default function ChatScreen() {
     try {
       await sendMessage(conversationId, content);
     } catch (err: any) {
-      setLocalError(err?.message || 'Gửi tin nhắn thất bại.');
+      setLocalError(err?.message || t('Gửi tin nhắn thất bại.'));
     } finally {
       sendingTextRef.current = false;
     }
@@ -560,7 +562,7 @@ export default function ChatScreen() {
     try {
       await retryMessage(conversationId, clientMessageId);
     } catch (err: any) {
-      setLocalError(err?.message || 'Gửi lại tin nhắn thất bại.');
+      setLocalError(err?.message || t('Gửi lại tin nhắn thất bại.'));
     }
   };
 
@@ -570,17 +572,17 @@ export default function ChatScreen() {
     clearError();
     if (!canMakeOffer) {
       setLocalError(
-        restrictionBanner || 'Không thể gửi đề nghị giá cho tin đăng này.',
+        restrictionBanner || t('Không thể gửi đề nghị giá cho tin đăng này.'),
       );
       return;
     }
     const validation = validateOfferAmount(offerPriceInput, detail?.listingPrice ?? null);
     if (validation.error || validation.price === undefined) {
-      setLocalError(validation.error || 'Mức giá đề nghị không hợp lệ.');
+      setLocalError(validation.error || t('Mức giá đề nghị không hợp lệ.'));
       return;
     }
     if (offerNoteInput.trim().length > MAX_OFFER_NOTE_LENGTH) {
-      setLocalError('Ghi chú kèm đề nghị giá không được vượt quá 1000 ký tự.');
+      setLocalError(t('Ghi chú kèm đề nghị giá không được vượt quá 1000 ký tự.'));
       return;
     }
 
@@ -594,9 +596,9 @@ export default function ChatScreen() {
       setOfferPriceInput('');
       setOfferNoteInput('');
       setShowOfferForm(false);
-      showToast(`Đã gửi đề nghị giá ${validation.price.toLocaleString('vi-VN')} ₫`, 'info');
+      showToast(t('Đã gửi đề nghị giá {0} ₫', validation.price.toLocaleString(locale())), 'info');
     } catch (err: any) {
-      setLocalError(err?.message || 'Không thể gửi đề nghị giá.');
+      setLocalError(err?.message || t('Không thể gửi đề nghị giá.'));
     } finally {
       submittingOfferRef.current = false;
       setSubmittingOffer(false);
@@ -616,13 +618,13 @@ export default function ChatScreen() {
     if (action === 'COUNTER') {
       const validation = validateOfferAmount(counterPriceInput, detail?.listingPrice ?? null);
       if (validation.error || validation.price === undefined) {
-        setLocalError(validation.error || 'Mức giá đề xuất lại không hợp lệ.');
+        setLocalError(validation.error || t('Mức giá đề xuất lại không hợp lệ.'));
         return;
       }
       counterPrice = validation.price;
     }
     if (responseNoteInput.trim().length > MAX_OFFER_NOTE_LENGTH) {
-      setLocalError('Ghi chú phản hồi đề nghị giá không được vượt quá 1000 ký tự.');
+      setLocalError(t('Ghi chú phản hồi đề nghị giá không được vượt quá 1000 ký tự.'));
       return;
     }
 
@@ -640,17 +642,17 @@ export default function ChatScreen() {
       if (action === 'ACCEPT') {
         showToast(
           targetOfferPrice
-            ? `Đã chốt giá ${targetOfferPrice.toLocaleString('vi-VN')} ₫!`
-            : 'Đã chấp nhận mức giá thỏa thuận!',
+            ? t('Đã chốt giá {0} ₫!', targetOfferPrice.toLocaleString(locale()))
+            : t('Đã chấp nhận mức giá thỏa thuận!'),
           'success',
         );
       } else if (action === 'REJECT') {
-        showToast('Đã từ chối đề nghị giá.', 'info');
+        showToast(t('Đã từ chối đề nghị giá.'), 'info');
       } else if (counterPrice != null) {
-        showToast(`Đã gửi đề xuất giá mới ${counterPrice.toLocaleString('vi-VN')} ₫`, 'info');
+        showToast(t('Đã gửi đề xuất giá mới {0} ₫', counterPrice.toLocaleString(locale())), 'info');
       }
     } catch (err: any) {
-      setLocalError(err?.message || 'Không thể phản hồi đề nghị giá.');
+      setLocalError(err?.message || t('Không thể phản hồi đề nghị giá.'));
     } finally {
       respondingOfferRef.current = false;
       setRespondingMessageId(null);
@@ -673,18 +675,18 @@ export default function ChatScreen() {
             </Text>
           ) : null}
           {pending.status === 'sending' ? (
-            <Text style={styles.pendingStatusText}>Đang gửi...</Text>
+            <Text style={styles.pendingStatusText}>{t('Đang gửi...')}</Text>
           ) : (
             <View style={styles.failedRow}>
               <Text style={styles.failedStatusText}>
-                Gửi thất bại{pending.error ? `: ${pending.error}` : ''}
+                {t('Gửi thất bại')}{pending.error ? `: ${pending.error}` : ''}
               </Text>
               <View style={styles.offerButtonsRow}>
                 {pending.retryable !== false ? (
                   <Action
                     secondary
                     compact
-                    title="Thử gửi lại"
+                    title={t('Thử gửi lại')}
                     testID={`retry-message-${pending.clientMessageId}`}
                     onPress={() => void handleRetryMessage(pending.clientMessageId)}
                   />
@@ -692,7 +694,7 @@ export default function ChatScreen() {
                 <Action
                   secondary
                   compact
-                  title="Xóa"
+                  title={t('Xóa')}
                   testID={`dismiss-message-${pending.clientMessageId}`}
                   onPress={() => dismissPendingMessage(conversationId, pending.clientMessageId)}
                 />
@@ -749,7 +751,7 @@ export default function ChatScreen() {
                 style={[styles.offerTitle, isAcceptedOffer && styles.offerTitleAccepted]}
                 numberOfLines={1}
               >
-                Đề nghị giá · {msg.senderName}
+                {t('Đề nghị giá ·')} {msg.senderName}
               </Text>
             </View>
             <View style={[styles.badge, { backgroundColor: statusBadge.bg }]}>
@@ -758,7 +760,7 @@ export default function ChatScreen() {
           </View>
 
           <Text style={styles.offerAmount} testID={`offer-amount-${msg.id}`}>
-            {(msg.offeredPrice ?? 0).toLocaleString('vi-VN')} ₫
+            {(msg.offeredPrice ?? 0).toLocaleString(locale())} ₫
           </Text>
 
           {msg.content && msg.content.trim().length > 0 ? (
@@ -769,7 +771,7 @@ export default function ChatScreen() {
 
           {msg.responseNote && msg.responseNote.trim().length > 0 ? (
             <Text style={styles.responseNote} testID={`offer-response-note-${msg.id}`}>
-              Ghi chú phản hồi: {msg.responseNote}
+              {t('Ghi chú phản hồi:')} {msg.responseNote}
             </Text>
           ) : null}
 
@@ -782,7 +784,7 @@ export default function ChatScreen() {
               ) : null}
               {respondedTime ? (
                 <Text style={styles.timestampText} testID={`offer-responded-time-${msg.id}`}>
-                  Phản hồi: {respondedTime}
+                  {t('Phản hồi: {0}', respondedTime)}
                 </Text>
               ) : null}
             </View>
@@ -792,7 +794,7 @@ export default function ChatScreen() {
             <Pressable
               testID="offer-card-reserve-button"
               accessibilityRole="button"
-              accessibilityLabel={`Giữ chỗ ngay với giá ${(msg.offeredPrice ?? 0).toLocaleString('vi-VN')} đồng`}
+              accessibilityLabel={t('Giữ chỗ ngay với giá {0} đồng', (msg.offeredPrice ?? 0).toLocaleString(locale()))}
               onPress={handleReserveFromChat}
               style={({ pressed }) => [
                 styles.inlineReserveCta,
@@ -801,7 +803,7 @@ export default function ChatScreen() {
             >
               <Icon name="bookmark" size={15} color={component.button.primaryFg} />
               <Text style={styles.inlineReserveCtaText}>
-                Giữ chỗ ngay với giá {(msg.offeredPrice ?? 0).toLocaleString('vi-VN')} ₫
+                {t('Giữ chỗ ngay với giá')} {(msg.offeredPrice ?? 0).toLocaleString(locale())} ₫
               </Text>
               <Icon name="arrow-right" size={15} color={component.button.primaryFg} />
             </Pressable>
@@ -811,8 +813,8 @@ export default function ChatScreen() {
             <View style={styles.offerActionsContainer} testID={`offer-actions-${msg.id}`}>
               <TextInput
                 testID={`offer-response-note-input-${msg.id}`}
-                accessibilityLabel="Ghi chú phản hồi"
-                placeholder="Ghi chú phản hồi (tùy chọn)"
+                accessibilityLabel={t('Ghi chú phản hồi')}
+                placeholder={t('Ghi chú phản hồi (tùy chọn)')}
                 placeholderTextColor={semantic.color.textSecondary}
                 value={responseNoteInput}
                 onChangeText={setResponseNoteInput}
@@ -821,7 +823,7 @@ export default function ChatScreen() {
               <View style={styles.offerButtonsRow}>
                 <Action
                   compact
-                  title="Chấp nhận"
+                  title={t('Chấp nhận')}
                   testID={`accept-offer-${msg.id}`}
                   busy={isResponding}
                   disabled={isResponding}
@@ -830,7 +832,7 @@ export default function ChatScreen() {
                 <Action
                   secondary
                   compact
-                  title="Từ chối"
+                  title={t('Từ chối')}
                   testID={`reject-offer-${msg.id}`}
                   disabled={isResponding}
                   onPress={() => void handleRespondOffer(msg.id, 'REJECT')}
@@ -838,7 +840,7 @@ export default function ChatScreen() {
                 <Action
                   secondary
                   compact
-                  title="Đề xuất lại giá"
+                  title={t('Đề xuất lại giá')}
                   testID={`toggle-counter-offer-${msg.id}`}
                   disabled={isResponding}
                   onPress={() =>
@@ -858,7 +860,7 @@ export default function ChatScreen() {
                             key={preset.label}
                             testID={`counter-quick-chip-${msg.id}-${preset.amount}`}
                             accessibilityRole="button"
-                            accessibilityLabel={`Đề xuất lại ${preset.amount.toLocaleString('vi-VN')} đồng`}
+                            accessibilityLabel={t('Đề xuất lại {0} đồng', preset.amount.toLocaleString(locale()))}
                             onPress={() => setCounterPriceInput(String(preset.amount))}
                             style={({ pressed }) => [
                               styles.quickOfferChip,
@@ -872,7 +874,7 @@ export default function ChatScreen() {
                                 active && styles.quickOfferChipTextActive,
                               ]}
                             >
-                              {preset.label} · {preset.amount.toLocaleString('vi-VN')} ₫
+                              {preset.label} · {preset.amount.toLocaleString(locale())} ₫
                             </Text>
                           </Pressable>
                         );
@@ -881,8 +883,8 @@ export default function ChatScreen() {
                   ) : null}
                   <TextInput
                     testID={`counter-price-input-${msg.id}`}
-                    accessibilityLabel="Mức giá đề xuất lại"
-                    placeholder="Nhập mức giá đề xuất lại (VND)"
+                    accessibilityLabel={t('Mức giá đề xuất lại')}
+                    placeholder={t('Nhập mức giá đề xuất lại (VND)')}
                     placeholderTextColor={semantic.color.textSecondary}
                     keyboardType="numeric"
                     value={counterPriceInput}
@@ -903,7 +905,7 @@ export default function ChatScreen() {
                   ) : null}
                   <Action
                     compact
-                    title="Gửi đề xuất lại"
+                    title={t('Gửi đề xuất lại')}
                     testID={`submit-counter-offer-${msg.id}`}
                     busy={isResponding}
                     disabled={isResponding}
@@ -946,8 +948,8 @@ export default function ChatScreen() {
     detail?.listingTitle ??
     detail?.listing?.title ??
     (detail && detail.listingId === null
-      ? 'Tin đăng đã bị gỡ'
-      : 'Đang tải thông tin tin đăng...');
+      ? t('Tin đăng đã bị gỡ')
+      : t('Đang tải thông tin tin đăng...'));
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.container}>
@@ -968,19 +970,19 @@ export default function ChatScreen() {
             <UserAvatar
               size={38}
               uri={counterpartyAvatar}
-              name={detail?.counterpartyName || 'Thành viên'}
+              name={detail?.counterpartyName || t('Thành viên')}
             />
             <View style={styles.counterpartyMeta}>
               <View style={styles.counterpartyNameRow}>
                 <Text style={styles.counterpartyName} numberOfLines={1}>
                   {detail?.counterpartyName
-                    ? `Đối phương: ${detail.counterpartyName}`
-                    : 'CUỘC HỘI THOẠI'}
+                    ? t('Đối phương: {0}', detail.counterpartyName)
+                    : t('CUỘC HỘI THOẠI')}
                 </Text>
                 {isBuyer || isSeller ? (
                   <View style={styles.rolePill}>
                     <Text style={styles.rolePillText}>
-                      {isBuyer ? 'Người bán' : 'Người mua'}
+                      {isBuyer ? t('Người bán') : t('Người mua')}
                     </Text>
                   </View>
                 ) : null}
@@ -989,19 +991,19 @@ export default function ChatScreen() {
             <Pressable
               testID="chat-refresh-button"
               accessibilityRole="button"
-              accessibilityLabel="Làm mới"
+              accessibilityLabel={t('Làm mới')}
               onPress={refresh}
               style={({ pressed }) => [styles.refreshPillBtn, pressed && styles.pressed]}
             >
               <Icon name="refresh-cw" size={14} color={semantic.color.textPrimary} />
-              <Text style={styles.refreshPillText}>Làm mới</Text>
+              <Text style={styles.refreshPillText}>{t('Làm mới')}</Text>
             </Pressable>
           </View>
 
           <Pressable
             testID="chat-listing-context"
             accessibilityRole="button"
-            accessibilityLabel={`Xem tin đăng ${listingTitle}`}
+            accessibilityLabel={t('Xem tin đăng {0}', listingTitle)}
             disabled={!detail?.listingId}
             onPress={handleOpenListing}
             style={({ pressed }) => [
@@ -1036,7 +1038,7 @@ export default function ChatScreen() {
               </View>
               <View style={styles.listingPriceLine}>
                 {isFreeListing ? (
-                  <Text style={styles.freePriceTag}>Miễn phí (0đ)</Text>
+                  <Text style={styles.freePriceTag}>{t('Miễn phí (0đ)')}</Text>
                 ) : detail?.listingPrice != null ? (
                   <Text
                     style={[
@@ -1046,18 +1048,18 @@ export default function ChatScreen() {
                         styles.headerPriceStrike,
                     ]}
                   >
-                    Giá niêm yết: {detail.listingPrice.toLocaleString('vi-VN')} ₫
+                    {t('Giá niêm yết:')} {detail.listingPrice.toLocaleString(locale())} ₫
                   </Text>
                 ) : null}
                 {detail?.agreedPrice != null ? (
                   <View style={styles.agreedPriceRow}>
                     <Text style={styles.agreedPriceHighlight} testID="agreed-price-banner">
-                      Giá thỏa thuận: {detail.agreedPrice.toLocaleString('vi-VN')} ₫
+                      {t('Giá thỏa thuận:')} {detail.agreedPrice.toLocaleString(locale())} ₫
                     </Text>
                     {priceSavings > 0 ? (
                       <View style={styles.savingsPill}>
                         <Text style={styles.savingsPillText}>
-                          -{priceSavings.toLocaleString('vi-VN')} ₫
+                          -{priceSavings.toLocaleString(locale())} ₫
                         </Text>
                       </View>
                     ) : null}
@@ -1096,12 +1098,12 @@ export default function ChatScreen() {
                   <Text style={styles.orderStatusTitle}>{orderBannerCopy.title}</Text>
                   {(detail.activeOrderAgreedPrice ?? detail.agreedPrice) != null ? (
                     <Text style={styles.orderStatusSub}>
-                      Giá giữ chỗ:{' '}
+                      {t('Giá giữ chỗ:')}{' '}
                       {(
                         detail.activeOrderAgreedPrice ??
                         detail.agreedPrice ??
                         0
-                      ).toLocaleString('vi-VN')}{' '}
+                      ).toLocaleString(locale())}{' '}
                       ₫
                     </Text>
                   ) : null}
@@ -1129,13 +1131,13 @@ export default function ChatScreen() {
                 <View style={styles.dealBannerTitleRow}>
                   <Icon name="check-circle" size={16} color={semantic.color.success} />
                   <Text style={styles.dealBannerTitle}>
-                    Đã chốt giá {(detail?.agreedPrice ?? 0).toLocaleString('vi-VN')} ₫
+                    {t('Đã chốt giá')} {(detail?.agreedPrice ?? 0).toLocaleString(locale())} ₫
                   </Text>
                 </View>
                 {priceSavings > 0 ? (
                   <View style={styles.savingsBadgeLarge}>
                     <Text style={styles.savingsBadgeLargeText}>
-                      Tiết kiệm {priceSavings.toLocaleString('vi-VN')} ₫
+                      {t('Tiết kiệm')} {priceSavings.toLocaleString(locale())} ₫
                     </Text>
                   </View>
                 ) : null}
@@ -1145,7 +1147,7 @@ export default function ChatScreen() {
                 <Pressable
                   testID="chat-reserve-agreed-button"
                   accessibilityRole="button"
-                  accessibilityLabel={`Giữ chỗ với giá ${(detail?.agreedPrice ?? 0).toLocaleString('vi-VN')} đồng`}
+                  accessibilityLabel={t('Giữ chỗ với giá {0} đồng', (detail?.agreedPrice ?? 0).toLocaleString(locale()))}
                   onPress={handleReserveFromChat}
                   style={({ pressed }) => [
                     styles.reserveBannerCta,
@@ -1154,19 +1156,19 @@ export default function ChatScreen() {
                 >
                   <Icon name="bookmark" size={16} color={component.button.primaryFg} />
                   <Text style={styles.reserveBannerCtaText}>
-                    Giữ chỗ với giá {(detail?.agreedPrice ?? 0).toLocaleString('vi-VN')} ₫
+                    {t('Giữ chỗ với giá')} {(detail?.agreedPrice ?? 0).toLocaleString(locale())} ₫
                   </Text>
                   <Icon name="arrow-right" size={16} color={component.button.primaryFg} />
                 </Pressable>
               ) : isSeller ? (
                 <Text style={styles.dealRoleHint}>
-                  Đang chờ người mua gửi yêu cầu giữ chỗ với mức giá đã chốt.
+                  {t('Đang chờ người mua gửi yêu cầu giữ chỗ với mức giá đã chốt.')}
                 </Text>
               ) : isBuyer && !canBuyerReserve ? (
                 <Text style={styles.dealRoleHint}>
                   {detail?.listingStatus === 'GIU_CHO'
-                    ? 'Tin đăng hiện đang được giữ chỗ cho một giao dịch khác.'
-                    : 'Tin đăng tạm thời không thể gửi yêu cầu giữ chỗ mới.'}
+                    ? t('Tin đăng hiện đang được giữ chỗ cho một giao dịch khác.')
+                    : t('Tin đăng tạm thời không thể gửi yêu cầu giữ chỗ mới.')}
                 </Text>
               ) : null}
             </View>
@@ -1218,7 +1220,7 @@ export default function ChatScreen() {
               onPress={() => void loadOlderMessages(conversationId)}
               style={{ alignSelf: 'center', padding: primitive.space[3] }}
             >
-              <Text style={ui.caption}>{loadingOlderMessages ? 'Đang tải…' : 'Xem tin cũ hơn'}</Text>
+              <Text style={ui.caption}>{loadingOlderMessages ? t('Đang tải…') : t('Xem tin cũ hơn')}</Text>
             </Pressable>
           ) : null}</View>}
           ListEmptyComponent={
@@ -1228,7 +1230,7 @@ export default function ChatScreen() {
                   <Icon name="message-circle" size={22} color={semantic.color.accent} />
                 </View>
                 <Text style={styles.emptyChatText}>
-                  Chưa có tin nhắn nào. Hãy gửi lời chào hoặc đề nghị mức giá phù hợp!
+                  {t('Chưa có tin nhắn nào. Hãy gửi lời chào hoặc đề nghị mức giá phù hợp!')}
                 </Text>
               </View>
             ) : undefined
@@ -1242,7 +1244,7 @@ export default function ChatScreen() {
               <Pressable
                 testID="open-offer-form-button"
                 accessibilityRole="button"
-                accessibilityLabel="Đề nghị giá"
+                accessibilityLabel={t('Đề nghị giá')}
                 onPress={() => {
                   setLocalError('');
                   setShowOfferForm(true);
@@ -1250,15 +1252,15 @@ export default function ChatScreen() {
                 style={({ pressed }) => [styles.openOfferPill, pressed && styles.pressed]}
               >
                 <Icon name="tag" size={15} color={semantic.color.accent} />
-                <Text style={styles.openOfferPillText}>Đề nghị giá</Text>
+                <Text style={styles.openOfferPillText}>{t('Đề nghị giá')}</Text>
               </Pressable>
             ) : (
               <View style={styles.offerFormBox} testID="offer-form-box">
                 <View style={styles.offerFormHeader}>
-                  <Text style={ui.label}>Đề nghị mức giá mới (VND)</Text>
+                  <Text style={ui.label}>{t('Đề nghị mức giá mới (VND)')}</Text>
                   {detail?.listingPrice ? (
                     <Text style={styles.offerFormListedHint}>
-                      Niêm yết: {detail.listingPrice.toLocaleString('vi-VN')} ₫
+                      {t('Niêm yết:')} {detail.listingPrice.toLocaleString(locale())} ₫
                     </Text>
                   ) : null}
                 </View>
@@ -1270,7 +1272,7 @@ export default function ChatScreen() {
                         <Pressable
                           key={preset.label}
                           accessibilityRole="button"
-                          accessibilityLabel={`Chọn giá ${preset.amount.toLocaleString('vi-VN')} đồng`}
+                          accessibilityLabel={t('Chọn giá {0} đồng', preset.amount.toLocaleString(locale()))}
                           onPress={() => setOfferPriceInput(String(preset.amount))}
                           style={({ pressed }) => [
                             styles.quickOfferChip,
@@ -1284,7 +1286,7 @@ export default function ChatScreen() {
                               active && styles.quickOfferChipTextActive,
                             ]}
                           >
-                            {preset.label} · {preset.amount.toLocaleString('vi-VN')} ₫
+                            {preset.label} · {preset.amount.toLocaleString(locale())} ₫
                           </Text>
                         </Pressable>
                       );
@@ -1293,8 +1295,8 @@ export default function ChatScreen() {
                 ) : null}
                 <TextInput
                   testID="offer-price-input"
-                  accessibilityLabel="Số tiền đề nghị"
-                  placeholder="Nhập mức giá mong muốn (VND)"
+                  accessibilityLabel={t('Số tiền đề nghị')}
+                  placeholder={t('Nhập mức giá mong muốn (VND)')}
                   placeholderTextColor={semantic.color.textSecondary}
                   keyboardType="numeric"
                   value={offerPriceInput}
@@ -1315,8 +1317,8 @@ export default function ChatScreen() {
                 ) : null}
                 <TextInput
                   testID="offer-note-input"
-                  accessibilityLabel="Ghi chú đề nghị giá"
-                  placeholder="Ghi chú kèm đề nghị (tùy chọn)"
+                  accessibilityLabel={t('Ghi chú đề nghị giá')}
+                  placeholder={t('Ghi chú kèm đề nghị (tùy chọn)')}
                   placeholderTextColor={semantic.color.textSecondary}
                   value={offerNoteInput}
                   onChangeText={setOfferNoteInput}
@@ -1325,7 +1327,7 @@ export default function ChatScreen() {
                 <View style={styles.offerButtonsRow}>
                   <Action
                     compact
-                    title="Gửi đề nghị giá"
+                    title={t('Gửi đề nghị giá')}
                     testID="submit-offer-button"
                     busy={submittingOffer}
                     disabled={submittingOffer}
@@ -1334,7 +1336,7 @@ export default function ChatScreen() {
                   <Action
                     secondary
                     compact
-                    title="Đóng"
+                    title={t('Đóng')}
                     testID="cancel-offer-button"
                     disabled={submittingOffer}
                     onPress={() => setShowOfferForm(false)}
@@ -1348,12 +1350,12 @@ export default function ChatScreen() {
         <View style={[styles.composerBar, { paddingBottom: bottomPad }]}>
           <TextInput
             testID="chat-message-input"
-            accessibilityLabel="Tin nhắn"
+            accessibilityLabel={t('Tin nhắn')}
             multiline
             placeholder={
               canSendMessage
-                ? 'Nhập tin nhắn trao đổi đồ dùng, địa điểm hẹn gặp...'
-                : 'Tính năng nhắn tin hiện đang bị khóa'
+                ? t('Nhập tin nhắn trao đổi đồ dùng, địa điểm hẹn gặp...')
+                : t('Tính năng nhắn tin hiện đang bị khóa')
             }
             placeholderTextColor={semantic.color.textSecondary}
             editable={canSendMessage}
@@ -1364,7 +1366,7 @@ export default function ChatScreen() {
           <Pressable
             testID="chat-send-button"
             accessibilityRole="button"
-            accessibilityLabel="Gửi"
+            accessibilityLabel={t('Gửi')}
             accessibilityState={{ disabled: !canSendMessage }}
             disabled={!canSendMessage}
             onPress={() => void handleSendText()}
@@ -1375,7 +1377,7 @@ export default function ChatScreen() {
             ]}
           >
             <Icon name="send" size={16} color={component.button.primaryFg} />
-            <Text style={styles.sendBtnText}>Gửi</Text>
+            <Text style={styles.sendBtnText}>{t('Gửi')}</Text>
           </Pressable>
         </View>
       </KeyboardAvoidingView>

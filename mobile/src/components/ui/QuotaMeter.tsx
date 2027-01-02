@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #299 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#299
 import { useEffect, useRef } from 'react';
 import {
@@ -34,13 +35,14 @@ export function QuotaMeter({
   highTierThreshold = 120,
   standardLimit = 5,
   highTierLimit = 10,
-  label = 'Hạn mức tin đang mở',
+  label = translate('Hạn mức tin đang mở'),
   warningMessage,
   showUnlockCue = true,
   testID,
   warningTestID,
   style,
 }: QuotaMeterProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
 
   const safeLimit = Math.max(1, limit);
@@ -132,8 +134,8 @@ export function QuotaMeter({
   const resolvedWarning =
     warningMessage ??
     (isMaxed
-      ? 'Đã đạt hạn mức tin đang mở. Rút bớt tin cũ hoặc lưu bản nháp để đăng sau.'
-      : `Còn ${remaining} suất tin đang hiển thị.`);
+      ? t('Đã đạt hạn mức tin đang mở. Rút bớt tin cũ hoặc lưu bản nháp để đăng sau.')
+      : t('Còn {0} suất tin đang hiển thị.', remaining));
 
   return (
     <View testID={testID} style={[styles.container, style]}>
@@ -170,7 +172,7 @@ export function QuotaMeter({
 
       {showUnlockCue ? (
         <Text style={styles.unlockCue}>
-          {`< ${highTierThreshold} điểm: tối đa ${standardLimit} tin · ≥ ${highTierThreshold} điểm: tối đa ${highTierLimit} tin`}
+          {t('< {0} điểm: tối đa {1} tin · ≥ {2} điểm: tối đa {3} tin', highTierThreshold, standardLimit, highTierThreshold, highTierLimit)}
         </Text>
       ) : null}
 

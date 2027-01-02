@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #026 & #406 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#026 · https://lucianlabs.dev/uxui-prompt/#406
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
@@ -44,10 +45,11 @@ export function OtpCodeInput({
   errorShakeKey,
   onFocus,
   onBlur,
-  accessibilityLabel = 'Mã xác nhận',
+  accessibilityLabel = translate('Mã xác nhận'),
   testID = 'handover-otp-input',
   style,
 }: OtpCodeInputProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
   const { width: windowWidth } = useWindowDimensions();
   const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
@@ -282,7 +284,7 @@ export function OtpCodeInput({
             caretHidden
             selectTextOnFocus={false}
             accessibilityLabel={accessibilityLabel}
-            accessibilityHint="Nhập mã xác nhận hoặc dán từ bộ nhớ tạm"
+            accessibilityHint={t('Nhập mã xác nhận hoặc dán từ bộ nhớ tạm')}
             accessibilityState={{ disabled }}
             style={styles.hiddenInput}
           />
@@ -292,7 +294,7 @@ export function OtpCodeInput({
       {status === 'success' ? (
         <View style={styles.verifiedBadge} testID={`${testID}-verified`}>
           <Icon name="check-circle" size={14} color={semantic.color.success} />
-          <Text style={styles.verifiedText}>Mã hợp lệ</Text>
+          <Text style={styles.verifiedText}>{t('Mã hợp lệ')}</Text>
         </View>
       ) : null}
     </View>

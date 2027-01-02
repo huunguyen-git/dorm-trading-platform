@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 export type ReportTargetType = 'NGUOI_DUNG' | 'TIN_DANG';
 
 export type ReportStatus = 'CHO_XU_LY' | 'DANG_XU_LY' | 'DA_XU_LY';
@@ -88,10 +89,10 @@ export function generateClientRequestId(): string {
 export function formatReportStatusLabel(status: string): string {
   switch (status) {
     case 'DANG_XU_LY':
-      return 'Đang xử lý';
+      return translate('Đang xử lý');
     case 'DA_XU_LY':
-      return 'Đã xử lý';
+      return translate('Đã xử lý');
     default:
-      return 'Chờ xử lý';
+      return translate('Chờ xử lý');
   }
 }

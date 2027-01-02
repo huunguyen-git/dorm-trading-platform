@@ -1,3 +1,4 @@
+import { systemText, useTranslation } from '../i18n';
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -44,6 +45,7 @@ const LISTING_GONE_CODES = new Set([
 ]);
 
 export default function ReservationRequestScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'ReservationRequest'>>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -64,17 +66,17 @@ export default function ReservationRequestScreen() {
 
   const timePresets = useMemo(
     () => [
-      { label: 'Ngày mai 10:00', value: buildPresetMeetingTime(1, 10) },
-      { label: 'Ngày mai 18:00', value: buildPresetMeetingTime(1, 18) },
-      { label: '2 ngày nữa 17:00', value: buildPresetMeetingTime(2, 17) },
+      { label: t('Ngày mai 10:00'), value: buildPresetMeetingTime(1, 10) },
+      { label: t('Ngày mai 18:00'), value: buildPresetMeetingTime(1, 18) },
+      { label: t('2 ngày nữa 17:00'), value: buildPresetMeetingTime(2, 17) },
     ],
-    [],
+    [t],
   );
 
   const locationTouchedRef = useRef(Boolean(params?.listing?.locationName));
   const [meetingTimeText, setMeetingTimeText] = useState(() => timePresets[1].value);
   const [meetingLocation, setMeetingLocation] = useState(
-    () => preview?.locationName ?? QUICK_MEETING_LOCATIONS[0],
+    () => preview?.locationName ?? systemText(QUICK_MEETING_LOCATIONS[0]),
   );
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -159,28 +161,28 @@ export default function ReservationRequestScreen() {
       : 0;
   const invalidPaidPriceError =
     preview && !isListingFree && (appliedPriceVnd === null || appliedPriceVnd <= 0)
-      ? 'Tin có phí không thể đặt giá 0đ.'
+      ? t('Tin có phí không thể đặt giá 0đ.')
       : '';
 
   const unavailableReason = useMemo(() => {
     if (!detail) return '';
     if (detail.viewer.isOwner) {
-      return 'Bạn không thể gửi yêu cầu giữ chỗ cho tin đăng của chính mình.';
+      return t('Bạn không thể gửi yêu cầu giữ chỗ cho tin đăng của chính mình.');
     }
     if (detail.status === 'GIU_CHO') {
-      return 'Tin đăng này hiện đã được giữ chỗ cho giao dịch khác.';
+      return t('Tin đăng này hiện đã được giữ chỗ cho giao dịch khác.');
     }
     if (detail.status !== 'CONG_KHAI') {
-      return 'Tin đăng không còn công khai (đã rút, hết hạn hoặc bị ẩn).';
+      return t('Tin đăng không còn công khai (đã rút, hết hạn hoặc bị ẩn).');
     }
     if (detail.hasUnavailableItems) {
-      return 'Một hoặc nhiều đồ vật trong tin hiện không còn khả dụng.';
+      return t('Một hoặc nhiều đồ vật trong tin hiện không còn khả dụng.');
     }
     if (!detail.viewer.canReserve) {
-      return 'Tin đăng hiện không đủ điều kiện để gửi yêu cầu giữ chỗ.';
+      return t('Tin đăng hiện không đủ điều kiện để gửi yêu cầu giữ chỗ.');
     }
     return '';
-  }, [detail]);
+  }, [t, detail]);
 
   const isSubmitBlocked =
     !preview ||
@@ -201,7 +203,7 @@ export default function ReservationRequestScreen() {
   const handleSubmit = async () => {
     if (!preview || !listingId || mutating) return;
     if (!isListingFree && (appliedPriceVnd === null || appliedPriceVnd <= 0)) {
-      setError('Tin có phí không thể đặt giá 0đ.');
+      setError(t('Tin có phí không thể đặt giá 0đ.'));
       return;
     }
     if (unavailableReason) return;
@@ -213,11 +215,11 @@ export default function ReservationRequestScreen() {
     if (meetingTimeText.trim()) {
       isoTime = parseMeetingTimeInput(meetingTimeText);
       if (!isoTime) {
-        setTimeError('Định dạng thời gian không hợp lệ. Vui lòng dùng dạng YYYY-MM-DD HH:mm.');
+        setTimeError(t('Định dạng thời gian không hợp lệ. Vui lòng dùng dạng YYYY-MM-DD HH:mm.'));
         return;
       }
       if (new Date(isoTime).getTime() <= Date.now()) {
-        setTimeError('Thời gian hẹn dự kiến phải ở tương lai.');
+        setTimeError(t('Thời gian hẹn dự kiến phải ở tương lai.'));
         return;
       }
     }
@@ -237,7 +239,7 @@ export default function ReservationRequestScreen() {
       }
     } catch (err) {
       if (!isRestrictedError(err)) {
-        const parsed = extractApiError(err, 'Không thể gửi yêu cầu giữ chỗ. Vui lòng thử lại.');
+        const parsed = extractApiError(err, t('Không thể gửi yêu cầu giữ chỗ. Vui lòng thử lại.'));
         setError(parsed.message);
         setErrorCode(parsed.code ?? null);
       }
@@ -250,9 +252,9 @@ export default function ReservationRequestScreen() {
         <EmptyState
           testID="reservation-listing-not-found"
           icon="eye-off"
-          title="Tin đăng không còn khả dụng"
-          subtitle="Tin đăng này có thể đã bị người bán rút, xóa hoặc bị khóa do vi phạm quy định."
-          primaryActionLabel="Quay lại tìm kiếm"
+          title={t('Tin đăng không còn khả dụng')}
+          subtitle={t('Tin đăng này có thể đã bị người bán rút, xóa hoặc bị khóa do vi phạm quy định.')}
+          primaryActionLabel={t('Quay lại tìm kiếm')}
           primaryActionTestID="reservation-not-found-back"
           onPrimaryAction={() => navigation.navigate('Listings')}
         />
@@ -264,7 +266,7 @@ export default function ReservationRequestScreen() {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={semantic.color.accent} />
-        <Text style={styles.loadingText}>Đang kiểm tra khả dụng tin đăng…</Text>
+        <Text style={styles.loadingText}>{t('Đang kiểm tra khả dụng tin đăng…')}</Text>
       </View>
     );
   }
@@ -289,16 +291,16 @@ export default function ReservationRequestScreen() {
             <InlineBanner
               testID="reservation-not-locked-warning"
               tone="warning"
-              message="Đồ vật chỉ được giữ sau khi người bán chấp nhận yêu cầu."
+              message={t('Đồ vật chỉ được giữ sau khi người bán chấp nhận yêu cầu.')}
             />
 
             {detailError && !preview ? (
               <InlineBanner
                 testID="reservation-detail-error-banner"
                 tone="danger"
-                title="Không thể tải thông tin tin đăng"
+                title={t('Không thể tải thông tin tin đăng')}
                 message={detailError}
-                actionLabel="Thử lại"
+                actionLabel={t('Thử lại')}
                 actionTestID="reservation-detail-retry-button"
                 onActionPress={() => {
                   if (listingId) {
@@ -312,9 +314,9 @@ export default function ReservationRequestScreen() {
               <InlineBanner
                 testID="reservation-existing-pending-banner"
                 tone="warning"
-                title="Bạn đã có yêu cầu giữ chỗ đang chờ phản hồi"
-                message="Không thể gửi yêu cầu trùng cho cùng một tin đăng. Mở yêu cầu hiện tại để theo dõi hoặc chỉnh sửa."
-                actionLabel="Xem yêu cầu hiện tại"
+                title={t('Bạn đã có yêu cầu giữ chỗ đang chờ phản hồi')}
+                message={t('Không thể gửi yêu cầu trùng cho cùng một tin đăng. Mở yêu cầu hiện tại để theo dõi hoặc chỉnh sửa.')}
+                actionLabel={t('Xem yêu cầu hiện tại')}
                 actionTestID="reservation-open-existing-order"
                 onActionPress={() => {
                   if (typeof navigation.replace === 'function') {
@@ -330,9 +332,9 @@ export default function ReservationRequestScreen() {
               <InlineBanner
                 testID="reservation-unavailable-banner"
                 tone="danger"
-                title="Tin đăng tạm thời không thể giữ chỗ"
+                title={t('Tin đăng tạm thời không thể giữ chỗ')}
                 message={unavailableReason}
-                actionLabel="Quay lại tìm kiếm"
+                actionLabel={t('Quay lại tìm kiếm')}
                 actionTestID="reservation-back-to-listings"
                 onActionPress={() => navigation.navigate('Listings')}
               />
@@ -343,7 +345,7 @@ export default function ReservationRequestScreen() {
                 testID="reservation-error-banner"
                 tone="danger"
                 message={error}
-                actionLabel={shouldOfferSearchRedirect ? 'Quay lại tìm kiếm' : undefined}
+                actionLabel={shouldOfferSearchRedirect ? t('Quay lại tìm kiếm') : undefined}
                 actionTestID={
                   shouldOfferSearchRedirect ? 'reservation-error-back-listings' : undefined
                 }
@@ -381,18 +383,18 @@ export default function ReservationRequestScreen() {
 
                     <View style={styles.badgeRow}>
                       {isCombo ? (
-                        <StatusIndicator variant="soft" tone="accent" label="Combo nguyên bộ" />
+                        <StatusIndicator variant="soft" tone="accent" label={t('Combo nguyên bộ')} />
                       ) : null}
-                      {preview.locationName ? (
+                      {systemText(preview.locationName) ? (
                         <Text style={styles.metaCaption} numberOfLines={1}>
-                          {preview.locationName}
+                          {systemText(preview.locationName)}
                         </Text>
                       ) : null}
                     </View>
 
                     {preview.seller && sellerRep ? (
                       <Text style={styles.metaCaption} numberOfLines={1}>
-                        Người bán: {preview.seller.displayName} · {sellerRep.scoreText}
+                        {t('Người bán:')} {preview.seller.displayName} · {sellerRep.scoreText}
                       </Text>
                     ) : null}
                   </View>
@@ -402,7 +404,7 @@ export default function ReservationRequestScreen() {
 
                 <View style={styles.priceRow}>
                   <Text style={styles.priceLabel}>
-                    {isFromNegotiation ? 'Giá thỏa thuận' : 'Mức giá áp dụng'}
+                    {isFromNegotiation ? t('Giá thỏa thuận') : t('Mức giá áp dụng')}
                   </Text>
                   <View style={styles.priceValueCol}>
                     <Text
@@ -413,7 +415,7 @@ export default function ReservationRequestScreen() {
                         isListingFree && styles.priceFree,
                       ]}
                     >
-                      {isListingFree ? '0đ · Cho tặng' : formatExactVnd(appliedPriceVnd)}
+                      {isListingFree ? t('0đ · Cho tặng') : formatExactVnd(appliedPriceVnd)}
                     </Text>
                     {hasPriceDiff ? (
                       <Text
@@ -423,7 +425,7 @@ export default function ReservationRequestScreen() {
                           isFromNegotiation && styles.listedPriceStrike,
                         ]}
                       >
-                        {`Giá niêm yết: ${isListingFree ? '0đ · Cho tặng' : formatExactVnd(preview.priceVnd)}`}
+                        {t('Giá niêm yết: {0}', isListingFree ? t('0đ · Cho tặng') : formatExactVnd(preview.priceVnd))}
                       </Text>
                     ) : null}
                   </View>
@@ -433,12 +435,12 @@ export default function ReservationRequestScreen() {
                   <View style={styles.negotiatedBanner} testID="reservation-negotiated-badge">
                     <Icon name="check-circle" size={15} color={semantic.color.success} />
                     <Text style={styles.negotiatedBannerText}>
-                      Áp dụng giá đã chốt qua thương lượng
+                      {t('Áp dụng giá đã chốt qua thương lượng')}
                     </Text>
                     {negotiatedSavings > 0 ? (
                       <View style={styles.negotiatedSavingsPill}>
                         <Text style={styles.negotiatedSavingsText}>
-                          Tiết kiệm {formatExactVnd(negotiatedSavings)}
+                          {t('Tiết kiệm')} {formatExactVnd(negotiatedSavings)}
                         </Text>
                       </View>
                     ) : null}
@@ -446,7 +448,7 @@ export default function ReservationRequestScreen() {
                       <Pressable
                         testID="reservation-open-chat-link"
                         accessibilityRole="button"
-                        accessibilityLabel="Mở hội thoại"
+                        accessibilityLabel={t('Mở hội thoại')}
                         onPress={() =>
                           navigation.navigate('Chat', { conversationId })
                         }
@@ -455,7 +457,7 @@ export default function ReservationRequestScreen() {
                           pressed && styles.pressed,
                         ]}
                       >
-                        <Text style={styles.negotiatedChatLinkText}>Mở hội thoại</Text>
+                        <Text style={styles.negotiatedChatLinkText}>{t('Mở hội thoại')}</Text>
                       </Pressable>
                     ) : null}
                   </View>
@@ -474,7 +476,7 @@ export default function ReservationRequestScreen() {
                     <View style={styles.comboHeaderRow}>
                       <Icon name="layers" size={15} color={semantic.color.accent} />
                       <Text style={styles.comboNoteText}>
-                        Áp dụng cho toàn bộ gói đồ, không mua tách lẻ.
+                        {t('Áp dụng cho toàn bộ gói đồ, không mua tách lẻ.')}
                       </Text>
                     </View>
                     {detail && detail.items.length > 0 ? (
@@ -505,8 +507,8 @@ export default function ReservationRequestScreen() {
           {/* Schedule Suggestion & Note Form Section */}
           <View style={styles.section}>
             <SectionHeading
-              title="Lịch hẹn dự kiến (tùy chọn)"
-              subtitle="Gợi ý khung giờ & địa điểm gặp để người bán xem xét."
+              title={t('Lịch hẹn dự kiến (tùy chọn)')}
+              subtitle={t('Gợi ý khung giờ & địa điểm gặp để người bán xem xét.')}
             />
 
             <ScrollView
@@ -546,9 +548,9 @@ export default function ReservationRequestScreen() {
 
             <FormField
               testID="reservation-time-input"
-              label="Thời gian hẹn dự kiến"
+              label={t('Thời gian hẹn dự kiến')}
               placeholder="YYYY-MM-DD HH:mm"
-              helperText="Định dạng: YYYY-MM-DD HH:mm"
+              helperText={t('Định dạng: YYYY-MM-DD HH:mm')}
               value={meetingTimeText}
               onChangeText={(text) => {
                 setMeetingTimeText(text);
@@ -564,7 +566,8 @@ export default function ReservationRequestScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chipsScrollRow}
             >
-              {QUICK_MEETING_LOCATIONS.map((loc) => {
+              {QUICK_MEETING_LOCATIONS.map((key) => {
+                const loc = systemText(key);
                 const active = meetingLocation === loc;
                 return (
                   <Pressable
@@ -594,8 +597,8 @@ export default function ReservationRequestScreen() {
 
             <FormField
               testID="reservation-location-input"
-              label="Địa điểm hẹn dự kiến"
-              placeholder="Ví dụ: Sảnh tòa A1 KTX Khu A"
+              label={t('Địa điểm hẹn dự kiến')}
+              placeholder={t('Ví dụ: Sảnh tòa A1 KTX Khu A')}
               maxLength={255}
               value={meetingLocation}
               onChangeText={(text) => {
@@ -608,8 +611,8 @@ export default function ReservationRequestScreen() {
 
             <FormField
               testID="reservation-note-input"
-              label="Ghi chú cho người bán"
-              placeholder="Nhắn thêm khung giờ rảnh hoặc lưu ý nhận đồ tại KTX…"
+              label={t('Ghi chú cho người bán')}
+              placeholder={t('Nhắn thêm khung giờ rảnh hoặc lưu ý nhận đồ tại KTX…')}
               multiline
               maxLength={1000}
               value={note}
@@ -623,7 +626,7 @@ export default function ReservationRequestScreen() {
         <View style={[styles.stickyBar, { paddingBottom: stickyBottomPad }]}>
           <View style={styles.stickySummaryRow}>
             <Text style={styles.stickySummaryLabel}>
-              {isFromNegotiation ? 'Giá thỏa thuận' : 'Giá áp dụng'}
+              {isFromNegotiation ? t('Giá thỏa thuận') : t('Giá áp dụng')}
             </Text>
             <View style={styles.stickyPriceGroup}>
               {hasPriceDiff && preview && !isListingFree ? (
@@ -642,7 +645,7 @@ export default function ReservationRequestScreen() {
                 {!preview
                   ? '—'
                   : isListingFree
-                    ? '0đ · Cho tặng'
+                    ? t('0đ · Cho tặng')
                     : formatExactVnd(appliedPriceVnd)}
               </Text>
             </View>
@@ -652,18 +655,18 @@ export default function ReservationRequestScreen() {
             <Pressable
               testID="cancel-reservation-request"
               accessibilityRole="button"
-              accessibilityLabel="Hủy bỏ"
+              accessibilityLabel={t('Hủy bỏ')}
               disabled={mutating}
               onPress={() => navigation.goBack()}
               style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.secondaryBtnText}>Hủy bỏ</Text>
+              <Text style={styles.secondaryBtnText}>{t('Hủy bỏ')}</Text>
             </Pressable>
 
             <Pressable
               testID="submit-reservation-request"
               accessibilityRole="button"
-              accessibilityLabel="Xác nhận gửi yêu cầu giữ chỗ"
+              accessibilityLabel={t('Xác nhận gửi yêu cầu giữ chỗ')}
               accessibilityState={{ disabled: isSubmitBlocked, busy: mutating }}
               disabled={isSubmitBlocked}
               onPress={() => void handleSubmit()}
@@ -679,7 +682,7 @@ export default function ReservationRequestScreen() {
                 <Icon name="send" size={16} color={component.button.primaryFg} />
               )}
               <Text style={styles.primaryBtnText}>
-                {mutating ? 'Đang gửi…' : 'Gửi yêu cầu giữ chỗ'}
+                {mutating ? t('Đang gửi…') : t('Gửi yêu cầu giữ chỗ')}
               </Text>
             </Pressable>
           </View>

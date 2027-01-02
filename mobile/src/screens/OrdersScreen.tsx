@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -41,23 +42,24 @@ import {
 import { component, primitive, semantic } from '../theme';
 
 const ROLE_OPTIONS: { value: OrderRoleFilter; label: string; testID: string }[] = [
-  { value: 'ALL', label: 'Tất cả', testID: 'orders-role-all' },
-  { value: 'BUYER', label: 'Mua', testID: 'orders-role-buyer' },
-  { value: 'SELLER', label: 'Bán', testID: 'orders-role-seller' },
+  { value: 'ALL', get label() { return translate('Tất cả'); }, testID: 'orders-role-all' },
+  { value: 'BUYER', get label() { return translate('Mua'); }, testID: 'orders-role-buyer' },
+  { value: 'SELLER', get label() { return translate('Bán'); }, testID: 'orders-role-seller' },
 ];
 
 const STATUS_TABS: UnderlineTabItem<OrderStatus | 'ALL'>[] = [
-  { value: 'ALL', label: 'Tất cả', testID: 'orders-status-ALL' },
-  { value: 'YEU_CAU', label: 'Chờ duyệt', testID: 'orders-status-YEU_CAU' },
-  { value: 'GIU_CHO', label: 'Đang giữ chỗ', testID: 'orders-status-GIU_CHO' },
-  { value: 'DANG_GIAO', label: 'Đang giao', testID: 'orders-status-DANG_GIAO' },
-  { value: 'CHO_XAC_NHAN', label: 'Chờ xác nhận', testID: 'orders-status-CHO_XAC_NHAN' },
-  { value: 'CHO_XU_LY', label: 'Chờ xử lý', testID: 'orders-status-CHO_XU_LY' },
-  { value: 'HOAN_TAT', label: 'Hoàn tất', testID: 'orders-status-HOAN_TAT' },
-  { value: 'HUY', label: 'Đã hủy', testID: 'orders-status-HUY' },
+  { value: 'ALL', get label() { return translate('Tất cả'); }, testID: 'orders-status-ALL' },
+  { value: 'YEU_CAU', get label() { return translate('Chờ duyệt'); }, testID: 'orders-status-YEU_CAU' },
+  { value: 'GIU_CHO', get label() { return translate('Đang giữ chỗ'); }, testID: 'orders-status-GIU_CHO' },
+  { value: 'DANG_GIAO', get label() { return translate('Đang giao'); }, testID: 'orders-status-DANG_GIAO' },
+  { value: 'CHO_XAC_NHAN', get label() { return translate('Chờ xác nhận'); }, testID: 'orders-status-CHO_XAC_NHAN' },
+  { value: 'CHO_XU_LY', get label() { return translate('Chờ xử lý'); }, testID: 'orders-status-CHO_XU_LY' },
+  { value: 'HOAN_TAT', get label() { return translate('Hoàn tất'); }, testID: 'orders-status-HOAN_TAT' },
+  { value: 'HUY', get label() { return translate('Đã hủy'); }, testID: 'orders-status-HUY' },
 ];
 
 export default function OrdersScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteProp<RootStack, 'Orders'>>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -192,14 +194,14 @@ export default function OrdersScreen() {
         onPress={handleGoBack}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel="Quay lại"
+        accessibilityLabel={t('Quay lại')}
         style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
       >
         <Icon name="chevron-left" size={22} color={semantic.color.textPrimary} />
       </Pressable>
 
       <Text accessibilityRole="header" style={styles.screenTitle} numberOfLines={1}>
-        Giao dịch của tôi
+        {t('Giao dịch của tôi')}
       </Text>
 
       {showUnreadBadge && unreadCount > 0 ? (
@@ -221,9 +223,9 @@ export default function OrdersScreen() {
         <View style={styles.gatedBody}>
           <EmptyState
             icon="log-in"
-            title="Đăng nhập để theo dõi giao dịch"
-            subtitle="Vui lòng đăng nhập tài khoản sinh viên ĐHQG-HCM để quản lý yêu cầu giữ chỗ và lịch giao nhận."
-            primaryActionLabel="Đăng nhập"
+            title={t('Đăng nhập để theo dõi giao dịch')}
+            subtitle={t('Vui lòng đăng nhập tài khoản sinh viên ĐHQG-HCM để quản lý yêu cầu giữ chỗ và lịch giao nhận.')}
+            primaryActionLabel={t('Đăng nhập')}
             primaryActionTestID="orders-login-btn"
             onPrimaryAction={() => navigation.navigate('Login')}
           />
@@ -241,11 +243,11 @@ export default function OrdersScreen() {
           <RestrictedAccountNotice />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Quay lại tin công khai"
+            accessibilityLabel={t('Quay lại tin công khai')}
             onPress={() => navigation.navigate('Listings')}
             style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.secondaryBtnText}>Quay lại tin công khai</Text>
+            <Text style={styles.secondaryBtnText}>{t('Quay lại tin công khai')}</Text>
           </Pressable>
         </View>
       </View>
@@ -260,9 +262,9 @@ export default function OrdersScreen() {
         <View style={styles.gatedBody}>
           <EmptyState
             icon="shield"
-            title="Tài khoản chưa kích hoạt"
-            subtitle="Hoàn tất xác minh email và duyệt hồ sơ trước khi gửi yêu cầu giữ chỗ hoặc quản lý giao dịch."
-            primaryActionLabel="Quay lại tin công khai"
+            title={t('Tài khoản chưa kích hoạt')}
+            subtitle={t('Hoàn tất xác minh email và duyệt hồ sơ trước khi gửi yêu cầu giữ chỗ hoặc quản lý giao dịch.')}
+            primaryActionLabel={t('Quay lại tin công khai')}
             onPrimaryAction={() => navigation.navigate('Listings')}
           />
         </View>
@@ -304,7 +306,7 @@ export default function OrdersScreen() {
             )}
             {order.listing.isCombo ? (
               <View style={styles.comboCornerTag}>
-                <Text style={styles.comboCornerText}>{order.itemCount} món</Text>
+                <Text style={styles.comboCornerText}>{order.itemCount} {t('món')}</Text>
               </View>
             ) : null}
           </View>
@@ -314,7 +316,7 @@ export default function OrdersScreen() {
               <StatusIndicator variant={meta.tier} tone={meta.tone} label={meta.label} />
               <View style={[styles.rolePill, isSeller && styles.rolePillSeller]}>
                 <Text style={[styles.rolePillText, isSeller && styles.rolePillTextSeller]}>
-                  {isSeller ? 'Bán' : 'Mua'}
+                  {isSeller ? t('Bán') : t('Mua')}
                 </Text>
               </View>
             </View>
@@ -329,24 +331,24 @@ export default function OrdersScreen() {
                 style={[styles.priceText, isFreeListing && !hasPriceDiff && styles.priceFreeText]}
               >
                 {isFreeListing && !hasPriceDiff
-                  ? '0đ · Cho tặng'
+                  ? t('0đ · Cho tặng')
                   : hasPriceDiff
-                    ? `Giá thỏa thuận: ${formatExactVnd(order.agreedPriceVnd)}`
+                    ? t('Giá thỏa thuận: {0}', formatExactVnd(order.agreedPriceVnd))
                     : formatExactVnd(order.agreedPriceVnd)}
               </Text>
               <Text style={styles.dot}>·</Text>
               <Text style={styles.metaText}>
-                {order.listing.isCombo ? `Combo ${order.itemCount} món` : '1 món'}
+                {order.listing.isCombo ? t('Combo {0} món', order.itemCount) : t('1 món')}
               </Text>
             </View>
             {hasPriceDiff ? (
               <Text testID={`order-listed-price-${order.id}`} style={styles.listedPriceText}>
-                {`Giá niêm yết: ${isFreeListing ? '0đ · Cho tặng' : formatExactVnd(order.listing.listedPriceVnd)}`}
+                {t('Giá niêm yết: {0}', isFreeListing ? t('0đ · Cho tặng') : formatExactVnd(order.listing.listedPriceVnd))}
               </Text>
             ) : null}
 
             <Text style={styles.metaText} numberOfLines={1}>
-              {isSeller ? 'Người mua' : 'Người bán'}: {counterparty.displayName} · Uy tín{' '}
+              {isSeller ? t('Người mua') : t('Người bán')}: {counterparty.displayName} {t('· Uy tín')}{' '}
               {counterparty.reputationScore}
             </Text>
 
@@ -355,14 +357,14 @@ export default function OrdersScreen() {
                 <View style={styles.cueLine}>
                   <Icon name="star" size={13} color={semantic.color.ratingStar} />
                   <Text style={styles.scheduleConfirmedText} numberOfLines={1}>
-                    Đã đánh giá giao dịch
+                    {t('Đã đánh giá giao dịch')}
                   </Text>
                 </View>
               ) : order.reviewStatus === 'CHO_XET' ? (
                 <View style={styles.cueLine}>
                   <Icon name="clock" size={13} color={semantic.color.warning} />
                   <Text style={styles.schedulePendingText} numberOfLines={1}>
-                    Đánh giá đang chờ kiểm duyệt
+                    {t('Đánh giá đang chờ kiểm duyệt')}
                   </Text>
                 </View>
               ) : !isSeller &&
@@ -371,7 +373,7 @@ export default function OrdersScreen() {
                 <View style={styles.cueLine}>
                   <Icon name="star" size={13} color={semantic.color.accent} />
                   <Text style={styles.actionNeededText} numberOfLines={1}>
-                    Chạm để đánh giá người bán
+                    {t('Chạm để đánh giá người bán')}
                   </Text>
                 </View>
               ) : null
@@ -379,21 +381,21 @@ export default function OrdersScreen() {
               <View style={styles.cueLine}>
                 <Icon name="calendar" size={13} color={semantic.color.freeFg} />
                 <Text style={styles.scheduleConfirmedText} numberOfLines={1}>
-                  Đã hẹn: {formatOrderDateTime(order.meetingTime)} · {order.meetingLocation}
+                  {t('Đã hẹn:')} {formatOrderDateTime(order.meetingTime)} · {order.meetingLocation}
                 </Text>
               </View>
             ) : order.hasPendingScheduleProposal ? (
               <View style={styles.cueLine}>
                 <Icon name="clock" size={13} color={semantic.color.warning} />
                 <Text style={styles.schedulePendingText} numberOfLines={1}>
-                  Có đề xuất lịch hẹn đang chờ xác nhận
+                  {t('Có đề xuất lịch hẹn đang chờ xác nhận')}
                 </Text>
               </View>
             ) : isSeller && order.status === 'YEU_CAU' ? (
               <View style={styles.cueLine}>
                 <Icon name="inbox" size={13} color={semantic.color.accent} />
                 <Text style={styles.actionNeededText} numberOfLines={1}>
-                  Nhấn để xem và phản hồi yêu cầu giữ chỗ
+                  {t('Nhấn để xem và phản hồi yêu cầu giữ chỗ')}
                 </Text>
               </View>
             ) : null}
@@ -418,7 +420,7 @@ export default function OrdersScreen() {
           options={ROLE_OPTIONS}
           value={roleFilter}
           onChange={(nextRole) => void loadOrders({ role: nextRole, status: statusFilter, page: 0 })}
-          accessibilityLabel="Lọc theo vai trò giao dịch"
+          accessibilityLabel={t('Lọc theo vai trò giao dịch')}
         />
 
         {listingIdFilter ? (
@@ -432,7 +434,7 @@ export default function OrdersScreen() {
                 testID="orders-clear-listing-filter"
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Bỏ lọc theo tin đăng"
+                accessibilityLabel={t('Bỏ lọc theo tin đăng')}
                 onPress={() =>
                   void loadOrders({
                     role: roleFilter,
@@ -456,7 +458,7 @@ export default function OrdersScreen() {
         items={STATUS_TABS}
         value={statusFilter}
         onChange={(nextStatus) => void loadOrders({ role: roleFilter, status: nextStatus, page: 0 })}
-        accessibilityLabel="Lọc trạng thái giao dịch"
+        accessibilityLabel={t('Lọc trạng thái giao dịch')}
       />
 
       <FlatList
@@ -486,7 +488,7 @@ export default function OrdersScreen() {
                   testID="orders-error-banner"
                   tone="danger"
                   message={error}
-                  actionLabel="Thử lại"
+                  actionLabel={t('Thử lại')}
                   onActionPress={handleRefresh}
                 />
               </View>
@@ -497,8 +499,8 @@ export default function OrdersScreen() {
               <View style={styles.notifSection} testID="orders-notifications-section">
                 <SectionHeading
                   style={styles.notifHeading}
-                  title={`Thông báo mới (${unreadCount})`}
-                  actionLabel="Đánh dấu đã đọc"
+                  title={t('Thông báo mới ({0})', unreadCount)}
+                  actionLabel={t('Đánh dấu đã đọc')}
                   actionTestID="mark-all-notifications-read"
                   onActionPress={() => void markAllNotificationsRead()}
                 />
@@ -511,7 +513,7 @@ export default function OrdersScreen() {
                       title={notif.title}
                       message={notif.message}
                       meta={formatOrderDateTime(notif.createdAt)}
-                      dismissLabel="Đánh dấu đã đọc"
+                      dismissLabel={t('Đánh dấu đã đọc')}
                       dismissTestID={`notification-dismiss-${notif.id}`}
                       onDismiss={() => void markNotificationRead(notif.id)}
                       onPress={() => {
@@ -531,8 +533,8 @@ export default function OrdersScreen() {
                     >
                       <Text style={styles.showMoreNotifText}>
                         {showAllNotifications
-                          ? 'Thu gọn thông báo'
-                          : `Xem tất cả ${allUnreadNotifications.length} thông báo chưa đọc`}
+                          ? t('Thu gọn thông báo')
+                          : t('Xem tất cả {0} thông báo chưa đọc', allUnreadNotifications.length)}
                       </Text>
                       <Icon
                         name={showAllNotifications ? 'chevron-up' : 'chevron-down'}
@@ -551,7 +553,7 @@ export default function OrdersScreen() {
           loading ? (
             <View style={styles.center}>
               <ActivityIndicator size="large" color={semantic.color.accent} />
-              <Text style={styles.loadingText}>Đang tải danh sách giao dịch…</Text>
+              <Text style={styles.loadingText}>{t('Đang tải danh sách giao dịch…')}</Text>
             </View>
           ) : (
             <EmptyState
@@ -559,17 +561,17 @@ export default function OrdersScreen() {
               icon="shopping-bag"
               title={
                 listingIdFilter
-                  ? 'Tin đăng này chưa có giao dịch phù hợp'
+                  ? t('Tin đăng này chưa có giao dịch phù hợp')
                   : hasActiveFilters
-                    ? 'Không có giao dịch khớp bộ lọc'
-                    : 'Chưa có giao dịch nào'
+                    ? t('Không có giao dịch khớp bộ lọc')
+                    : t('Chưa có giao dịch nào')
               }
               subtitle={
                 hasActiveFilters
-                  ? 'Thử xóa bộ lọc để xem toàn bộ giao dịch mua và bán của bạn.'
-                  : 'Khi bạn gửi yêu cầu giữ chỗ hoặc nhận được yêu cầu từ người mua, giao dịch sẽ hiển thị tại đây.'
+                  ? t('Thử xóa bộ lọc để xem toàn bộ giao dịch mua và bán của bạn.')
+                  : t('Khi bạn gửi yêu cầu giữ chỗ hoặc nhận được yêu cầu từ người mua, giao dịch sẽ hiển thị tại đây.')
               }
-              primaryActionLabel={hasActiveFilters ? 'Xóa bộ lọc' : 'Khám phá tin đăng'}
+              primaryActionLabel={hasActiveFilters ? t('Xóa bộ lọc') : t('Khám phá tin đăng')}
               primaryActionTestID={
                 hasActiveFilters ? 'orders-empty-reset-filters' : 'orders-empty-explore'
               }
@@ -585,7 +587,7 @@ export default function OrdersScreen() {
                       })
                   : () => navigation.navigate('Listings')
               }
-              secondaryActionLabel={hasActiveFilters ? 'Khám phá tin đăng' : undefined}
+              secondaryActionLabel={hasActiveFilters ? t('Khám phá tin đăng') : undefined}
               onSecondaryAction={
                 hasActiveFilters ? () => navigation.navigate('Listings') : undefined
               }
@@ -599,7 +601,7 @@ export default function OrdersScreen() {
                 testID="orders-load-more"
                 disabled={loading}
                 accessibilityRole="button"
-                accessibilityLabel="Tải thêm giao dịch"
+                accessibilityLabel={t('Tải thêm giao dịch')}
                 onPress={handleLoadMore}
                 style={({ pressed }) => [
                   styles.secondaryBtn,
@@ -608,7 +610,7 @@ export default function OrdersScreen() {
                 ]}
               >
                 <Text style={styles.secondaryBtnText}>
-                  {loading ? 'Đang tải…' : 'Tải thêm giao dịch'}
+                  {loading ? t('Đang tải…') : t('Tải thêm giao dịch')}
                 </Text>
               </Pressable>
             </View>

@@ -120,6 +120,8 @@ input:disabled, select:disabled, textarea:disabled { background: var(--color-can
 .account-details div { border-top: 1px solid var(--color-line); padding: 16px 0; }
 .account-details dt { font-size: 12px; color: var(--color-muted); margin-bottom: 6px; }
 .account-details dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.account-language { border-top: 1px solid var(--color-line); padding-top: 16px; display: grid; gap: 8px; font-size: 14px; }
+.account-language select { min-height: 44px; padding: 8px 12px; font: inherit; color: var(--color-ink); background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
 hr { border: 0; border-top: 1px solid var(--color-line); margin: 24px 0; }
 .toolbar { display: flex; justify-content: flex-end; gap: 12px; margin-bottom: 16px; }
 .toolbar .button { min-height: 40px; padding: 8px 16px; }

@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 import { useDiscovery } from '../listings/discoveryStore';
@@ -10,17 +11,17 @@ export interface CampusZoneOption {
 }
 
 export const CAMPUS_ZONE_OPTIONS: CampusZoneOption[] = [
-  { code: null, label: 'Toàn ĐHQG-HCM' },
-  { code: 'KTX_KHU_A', label: 'KTX Khu A' },
-  { code: 'KTX_KHU_B', label: 'KTX Khu B' },
-  { code: 'UIT', label: 'ĐH Công nghệ Thông tin (UIT)' },
-  { code: 'BACH_KHOA_CS2', label: 'ĐH Bách Khoa (CS2)' },
-  { code: 'KHTN', label: 'ĐH Khoa học Tự nhiên' },
-  { code: 'NVH_SV', label: 'Nhà Văn hóa Sinh viên' },
+  { code: null, get label() { return translate('Toàn ĐHQG-HCM'); } },
+  { code: 'KTX_KHU_A', get label() { return translate('KTX Khu A'); } },
+  { code: 'KTX_KHU_B', get label() { return translate('KTX Khu B'); } },
+  { code: 'UIT', get label() { return translate('ĐH Công nghệ Thông tin (UIT)'); } },
+  { code: 'BACH_KHOA_CS2', get label() { return translate('ĐH Bách Khoa (CS2)'); } },
+  { code: 'KHTN', get label() { return translate('ĐH Khoa học Tự nhiên'); } },
+  { code: 'NVH_SV', get label() { return translate('Nhà Văn hóa Sinh viên'); } },
 ];
 
 export function getZoneLabel(code: string | null | undefined): string {
-  if (!code) return 'Toàn ĐHQG-HCM';
+  if (!code) return translate('Toàn ĐHQG-HCM');
   const match = CAMPUS_ZONE_OPTIONS.find((item) => item.code === code);
   return match ? match.label : code;
 }

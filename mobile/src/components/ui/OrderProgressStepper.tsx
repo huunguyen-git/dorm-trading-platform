@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #444 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#444
 import { Fragment, useEffect, useRef } from 'react';
 import {
@@ -33,10 +34,10 @@ export interface OrderProgressStepperProps {
 }
 
 export const DEFAULT_ORDER_STEPS: OrderProgressStep[] = [
-  { key: 'request', label: 'Yêu cầu' },
-  { key: 'reserved', label: 'Giữ chỗ' },
-  { key: 'delivering', label: 'Đang giao' },
-  { key: 'completed', label: 'Hoàn tất' },
+  { key: 'request', get label() { return translate('Yêu cầu'); } },
+  { key: 'reserved', get label() { return translate('Giữ chỗ'); } },
+  { key: 'delivering', get label() { return translate('Đang giao'); } },
+  { key: 'completed', get label() { return translate('Hoàn tất'); } },
 ];
 
 // Lucian #444 motion constants preserved from source specification
@@ -56,6 +57,7 @@ export function OrderProgressStepper({
   testID,
   style,
 }: OrderProgressStepperProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
   const clampedStep = Math.max(0, Math.min(steps.length, currentStep));
   const isAllDone = !cancelled && clampedStep >= steps.length;
@@ -190,13 +192,13 @@ export function OrderProgressStepper({
   }, [cancelled, isAllDone, pulseAnim, reduceMotion]);
 
   const activeLabel = isAllDone
-    ? steps[steps.length - 1]?.label ?? 'Hoàn tất'
+    ? steps[steps.length - 1]?.label ?? t('Hoàn tất')
     : steps[Math.min(clampedStep, steps.length - 1)]?.label ?? '';
   const summaryA11yLabel = cancelled
-    ? `Tiến độ giao dịch: đã hủy tại bước ${activeLabel}`
+    ? t('Tiến độ giao dịch: đã hủy tại bước {0}', activeLabel)
     : isAllDone
-      ? `Tiến độ giao dịch: đã hoàn tất ${steps.length}/${steps.length} bước`
-      : `Tiến độ giao dịch: bước ${clampedStep + 1}/${steps.length} — ${activeLabel}`;
+      ? t('Tiến độ giao dịch: đã hoàn tất {0}/{1} bước', steps.length, steps.length)
+      : t('Tiến độ giao dịch: bước {0}/{1} — {2}', clampedStep + 1, steps.length, activeLabel);
 
   const haloScale = pulseAnim.interpolate({
     inputRange: [0, 1],

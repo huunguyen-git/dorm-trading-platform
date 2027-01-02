@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { api, apiMultipart, appendMultipartFile, attachment, upload } from '../api/client';
 
 export type Profile = {
@@ -46,9 +47,9 @@ export const profileApi = {
 
 /** Nhãn trạng thái hồ sơ dùng chung cho màn hình hồ sơ. */
 export function statusLabel(profile: Profile) {
-  if (profile.profileStatus === 'BI_TU_CHOI') return { text: 'Hồ sơ bị từ chối', tone: 'danger' as const, note: profile.rejectReason ?? '' };
-  if (profile.profileStatus === 'CHO_DUYET') return { text: profile.profileApproved ? 'Cập nhật chờ duyệt' : 'Hồ sơ chờ duyệt', tone: 'warn' as const, note: 'Kiểm duyệt viên sẽ xem ảnh thẻ và thông tin mới.' };
+  if (profile.profileStatus === 'BI_TU_CHOI') return { text: translate('Hồ sơ bị từ chối'), tone: 'danger' as const, note: profile.rejectReason ?? '' };
+  if (profile.profileStatus === 'CHO_DUYET') return { text: profile.profileApproved ? translate('Cập nhật chờ duyệt') : translate('Hồ sơ chờ duyệt'), tone: 'warn' as const, note: translate('Kiểm duyệt viên sẽ xem ảnh thẻ và thông tin mới.') };
   // UC-02: hồ sơ đã duyệt vẫn có thể có bản cập nhật bị từ chối, cần hiện lý do.
-  if (profile.rejectReason) return { text: 'Hồ sơ đã duyệt', tone: 'danger' as const, note: profile.rejectReason };
-  return { text: 'Hồ sơ đã duyệt', tone: 'ok' as const, note: '' };
+  if (profile.rejectReason) return { text: translate('Hồ sơ đã duyệt'), tone: 'danger' as const, note: profile.rejectReason };
+  return { text: translate('Hồ sơ đã duyệt'), tone: 'ok' as const, note: '' };
 }

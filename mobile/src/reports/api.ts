@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { api, apiMultipart, ApiError, RestrictedAccountError } from '../api/client';
 import { appendMultipartFile } from '../api/multipart';
 import {
@@ -82,14 +83,14 @@ export async function uploadReportEvidenceImages(
     return [];
   }
   if (assets.length > MAX_REPORT_IMAGES) {
-    throw new Error(`Chỉ được tải lên tối đa ${MAX_REPORT_IMAGES} ảnh bằng chứng mỗi lần.`);
+    throw new Error(translate('Chỉ được tải lên tối đa {0} ảnh bằng chứng mỗi lần.', MAX_REPORT_IMAGES));
   }
 
   const validated: Array<{ asset: PickableImageAsset; mimeType: AllowedImageMimeType }> = [];
   for (const asset of assets) {
     const check = validateImageAsset(asset);
     if (!check.valid || !check.mimeType) {
-      throw new Error(check.error ?? 'Tệp bằng chứng không hợp lệ.');
+      throw new Error(check.error ?? translate('Tệp bằng chứng không hợp lệ.'));
     }
     validated.push({ asset, mimeType: check.mimeType });
   }

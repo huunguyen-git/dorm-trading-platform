@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { Fragment, useContext, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import {
   ActivityIndicator,
@@ -161,6 +162,7 @@ export function AuthScreen({
   showBrand?: boolean;
   children: ReactNode;
 }) {
+  const t = useTranslation();
   const insets = useContext(SafeAreaInsetsContext);
   const bottomPad = Math.max(insets?.bottom ?? 0, primitive.space[8]);
 
@@ -179,7 +181,7 @@ export function AuthScreen({
           {showBrand ? (
             <View style={ui.brandPill}>
               <UniPassLogo size={16} variant="icon" />
-              <Text style={ui.brand}>UNIPASS · ĐHQG-HCM</Text>
+              <Text style={ui.brand}>{t('UNIPASS · ĐHQG-HCM')}</Text>
             </View>
           ) : null}
           <Text accessibilityRole="header" style={styles.screenTitle}>
@@ -213,6 +215,7 @@ export function Field({
   inputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
   required?: boolean;
 }) {
+  const t = useTranslation();
   const [focused, setFocused] = useState(false);
   const isDisabled = props.editable === false;
   const hasRowAccessories = !props.multiline && (Boolean(leadingIcon) || clearable);
@@ -268,7 +271,7 @@ export function Field({
         {showClear ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Xóa nội dung"
+            accessibilityLabel={t('Xóa nội dung')}
             hitSlop={6}
             onPress={() => props.onChangeText?.('')}
             style={({ pressed }) => [styles.eyeButton, pressed && styles.pressed]}
@@ -296,6 +299,7 @@ export function PasswordField({
   leadingIcon?: AppIconName;
   inputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
 }) {
+  const t = useTranslation();
   const [show, setShow] = useState(false);
   const [focused, setFocused] = useState(false);
   const isDisabled = props.editable === false;
@@ -341,7 +345,7 @@ export function PasswordField({
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${show ? 'Ẩn' : 'Hiện'} ${label.toLowerCase()}`}
+          accessibilityLabel={`${show ? t('Ẩn') : t('Hiện')} ${label.toLowerCase()}`}
           accessibilityState={{ expanded: show }}
           onPress={() => setShow((prev) => !prev)}
           hitSlop={8}
@@ -461,9 +465,10 @@ export function Notice({
 }
 
 export function Steps({ current, labels }: { current: number; labels: string[] }) {
+  const t = useTranslation();
   return (
     <View
-      accessibilityLabel={`Bước ${current + 1}: ${labels[current]}`}
+      accessibilityLabel={t('Bước {0}: {1}', current + 1, labels[current])}
       style={styles.stepsRow}
     >
       {labels.map((label, index) => {

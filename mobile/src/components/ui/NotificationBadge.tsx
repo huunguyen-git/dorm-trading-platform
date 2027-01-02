@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { primitive, semantic } from '../../theme';
 
@@ -16,6 +17,7 @@ export function NotificationBadge({
   style,
   testID,
 }: NotificationBadgeProps) {
+  const t = useTranslation();
   if (dot) {
     return (
       <View
@@ -37,7 +39,7 @@ export function NotificationBadge({
   return (
     <View
       testID={testID}
-      accessibilityLabel={`${label} thông báo chưa đọc`}
+      accessibilityLabel={t('{0} thông báo chưa đọc', label)}
       style={[
         styles.pill,
         isSm ? styles.pillSm : styles.pillMd,

@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { Fragment, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -64,16 +65,16 @@ import { triggerErrorHaptic, triggerLightHaptic, triggerSuccessHaptic } from '..
 import { component, primitive, semantic } from '../theme';
 
 function getItemStatusMeta(status: InventoryItemStatus): { label: string; tone: StatusTone } {
-  if (status === 'DANG_GIU') return { label: 'Đang giữ', tone: 'warning' };
-  if (status === 'DA_CHUYEN_GIAO') return { label: 'Đã chuyển giao', tone: 'success' };
-  return { label: 'Khả dụng', tone: 'neutral' };
+  if (status === 'DANG_GIU') return { label: translate('Đang giữ'), tone: 'warning' };
+  if (status === 'DA_CHUYEN_GIAO') return { label: translate('Đã chuyển giao'), tone: 'success' };
+  return { label: translate('Khả dụng'), tone: 'neutral' };
 }
 
 function getViewerRolePill(role: string): { label: string; tone: StatusTone } {
-  if (role === 'SELLER') return { label: 'Đơn bán', tone: 'accent' };
-  if (role === 'BUYER') return { label: 'Đơn mua', tone: 'neutral' };
-  if (role === 'SENIOR_ADMIN') return { label: 'Quản trị', tone: 'warning' };
-  return { label: 'Kiểm duyệt', tone: 'warning' };
+  if (role === 'SELLER') return { label: translate('Đơn bán'), tone: 'accent' };
+  if (role === 'BUYER') return { label: translate('Đơn mua'), tone: 'neutral' };
+  if (role === 'SENIOR_ADMIN') return { label: translate('Quản trị'), tone: 'warning' };
+  return { label: translate('Kiểm duyệt'), tone: 'warning' };
 }
 
 function PartyIdentityRow({
@@ -118,6 +119,7 @@ function PartyIdentityRow({
 }
 
 export default function TransactionDetailScreen() {
+  const t = useTranslation();
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<RouteProp<RootStack, 'TransactionDetail'>>();
   const insets = useContext(SafeAreaInsetsContext);
@@ -291,23 +293,23 @@ export default function TransactionDetailScreen() {
         if (withToast) {
           triggerLightHaptic();
           if (fresh.status === 'HOAN_TAT') {
-            showToast('Giao dịch đã hoàn tất!', 'success');
+            showToast(t('Giao dịch đã hoàn tất!'), 'success');
           } else {
-            showToast('Đã cập nhật trạng thái mới nhất.', 'info');
+            showToast(t('Đã cập nhật trạng thái mới nhất.'), 'info');
           }
         }
       } catch {
         // Error already surfaced via store/detailError
       }
     },
-    [transactionId, loadDetail, showToast],
+    [t, transactionId, loadDetail, showToast],
   );
 
   const handleDeliverPress = () => {
     setActionError('');
     setVersionConflictMsg('');
     if (pickedPhotos.length === 0) {
-      setPhotoValidationError('Vui lòng thêm ít nhất 1 ảnh bàn giao.');
+      setPhotoValidationError(t('Vui lòng thêm ít nhất 1 ảnh bàn giao.'));
       return;
     }
     setPhotoValidationError('');
@@ -330,11 +332,11 @@ export default function TransactionDetailScreen() {
       setHandoverNote('');
       triggerSuccessHaptic();
       scrollToTop();
-      showToast('Đã báo giao hàng! Đưa mã xác nhận cho người mua để hoàn tất.', 'success');
+      showToast(t('Đã báo giao hàng! Đưa mã xác nhận cho người mua để hoàn tất.'), 'success');
     } catch (err) {
       setDeliverConfirmOpen(false);
       triggerErrorHaptic();
-      const parsed = extractTransactionError(err, 'Không thể gửi ảnh bàn giao.');
+      const parsed = extractTransactionError(err, t('Không thể gửi ảnh bàn giao.'));
       if (parsed.isRestricted) return;
       if (parsed.isVersionConflict) {
         setVersionConflictMsg(parsed.message);
@@ -372,7 +374,7 @@ export default function TransactionDetailScreen() {
     if (cleaned.length !== 6) {
       setOtpVisualStatus('error');
       setOtpShakeKey((k) => k + 1);
-      setOtpErrorMsg('Vui lòng nhập đủ mã xác nhận.');
+      setOtpErrorMsg(t('Vui lòng nhập đủ mã xác nhận.'));
       triggerErrorHaptic();
       return;
     }
@@ -388,10 +390,10 @@ export default function TransactionDetailScreen() {
       setOtpInput('');
       triggerSuccessHaptic();
       scrollToTop();
-      showToast('Giao dịch đã hoàn tất!', 'success');
+      showToast(t('Giao dịch đã hoàn tất!'), 'success');
     } catch (err) {
       triggerErrorHaptic();
-      const parsed = extractTransactionError(err, 'Không thể xác nhận nhận hàng.');
+      const parsed = extractTransactionError(err, t('Không thể xác nhận nhận hàng.'));
       if (parsed.isRestricted) {
         setOtpVisualStatus('idle');
         return;
@@ -445,10 +447,10 @@ export default function TransactionDetailScreen() {
       setOtpVisualStatus('idle');
       setOtpClientExpired(false);
       triggerSuccessHaptic();
-      showToast('Đã gửi lại mã xác nhận mới.', 'success');
+      showToast(t('Đã gửi lại mã xác nhận mới.'), 'success');
     } catch (err) {
       triggerErrorHaptic();
-      const parsed = extractTransactionError(err, 'Không thể gửi lại mã.');
+      const parsed = extractTransactionError(err, t('Không thể gửi lại mã.'));
       if (parsed.isRestricted) return;
       if (parsed.isVersionConflict) {
         setVersionConflictMsg(parsed.message);
@@ -478,10 +480,10 @@ export default function TransactionDetailScreen() {
       setCancelSheetOpen(false);
       triggerLightHaptic();
       scrollToTop();
-      showToast('Đã gửi yêu cầu hủy. Đồ vật vẫn được giữ trong lúc chờ.', 'warning');
+      showToast(t('Đã gửi yêu cầu hủy. Đồ vật vẫn được giữ trong lúc chờ.'), 'warning');
     } catch (err) {
       triggerErrorHaptic();
-      const parsed = extractTransactionError(err, 'Không thể gửi yêu cầu hủy.');
+      const parsed = extractTransactionError(err, t('Không thể gửi yêu cầu hủy.'));
       if (parsed.isRestricted) {
         setCancelSheetOpen(false);
         return;
@@ -516,13 +518,13 @@ export default function TransactionDetailScreen() {
       scrollToTop();
       showToast(
         decision === 'AGREE'
-          ? 'Đã hủy giao dịch và mở lại đồ vật.'
-          : 'Đã từ chối hủy. Chuyển kiểm duyệt xem xét.',
+          ? t('Đã hủy giao dịch và mở lại đồ vật.')
+          : t('Đã từ chối hủy. Chuyển kiểm duyệt xem xét.'),
         decision === 'AGREE' ? 'info' : 'warning',
       );
     } catch (err) {
       triggerErrorHaptic();
-      const parsed = extractTransactionError(err, 'Không thể gửi phản hồi.');
+      const parsed = extractTransactionError(err, t('Không thể gửi phản hồi.'));
       if (parsed.isRestricted) return;
       if (parsed.isVersionConflict) {
         setVersionConflictMsg(parsed.message);
@@ -562,9 +564,9 @@ export default function TransactionDetailScreen() {
       <View style={styles.centerPage} testID="transaction-not-found">
         <EmptyState
           icon="eye-off"
-          title="Không tìm thấy giao dịch"
-          subtitle="Giao dịch này không tồn tại hoặc bạn không thuộc hai bên tham gia giao dịch."
-          primaryActionLabel="Về danh sách giao dịch"
+          title={t('Không tìm thấy giao dịch')}
+          subtitle={t('Giao dịch này không tồn tại hoặc bạn không thuộc hai bên tham gia giao dịch.')}
+          primaryActionLabel={t('Về danh sách giao dịch')}
           onPrimaryAction={() => navigation.navigate('Transactions')}
         />
       </View>
@@ -581,9 +583,9 @@ export default function TransactionDetailScreen() {
         <View style={styles.errorWrap}>
           <InlineBanner
             tone="danger"
-            title="Không thể tải giao dịch"
+            title={t('Không thể tải giao dịch')}
             message={detailError}
-            actionLabel="Thử lại"
+            actionLabel={t('Thử lại')}
             actionTestID="transaction-retry-btn"
             onActionPress={() => void handleRefresh(false)}
           />
@@ -674,9 +676,9 @@ export default function TransactionDetailScreen() {
               <InlineBanner
                 testID="transaction-version-conflict-banner"
                 tone="warning"
-                title="Trạng thái giao dịch đã thay đổi"
+                title={t('Trạng thái giao dịch đã thay đổi')}
                 message={versionConflictMsg}
-                actionLabel="Tải lại giao dịch"
+                actionLabel={t('Tải lại giao dịch')}
                 actionTestID="transaction-conflict-reload-btn"
                 onActionPress={() => void handleRefresh(false)}
               />
@@ -696,9 +698,9 @@ export default function TransactionDetailScreen() {
                 <View style={styles.receiptSealSuccess}>
                   <Icon name="check-circle" size={26} color={semantic.color.success} />
                 </View>
-                <Text style={styles.receiptTitle}>Giao dịch hoàn tất</Text>
+                <Text style={styles.receiptTitle}>{t('Giao dịch hoàn tất')}</Text>
                 <Text style={styles.receiptSubtitle}>
-                  {completedStr ? `Xác nhận lúc ${completedStr}` : 'Đã xác nhận bàn giao thành công'}
+                  {completedStr ? t('Xác nhận lúc {0}', completedStr) : t('Đã xác nhận bàn giao thành công')}
                 </Text>
 
                 <View style={styles.receiptPriceWrap}>
@@ -707,14 +709,14 @@ export default function TransactionDetailScreen() {
 
                 <View style={styles.receiptLedger}>
                   <View style={styles.ledgerRow}>
-                    <Text style={styles.ledgerLabel}>Mã giao dịch</Text>
+                    <Text style={styles.ledgerLabel}>{t('Mã giao dịch')}</Text>
                     <Text style={styles.ledgerValue}>#{shortDealCode}</Text>
                   </View>
                   <HairlineDivider />
                   {sellerParty ? (
                     <>
                       <View style={styles.ledgerRow}>
-                        <Text style={styles.ledgerLabel}>Người bán</Text>
+                        <Text style={styles.ledgerLabel}>{t('Người bán')}</Text>
                         <Text style={styles.ledgerValue}>{sellerParty.displayName}</Text>
                       </View>
                       <HairlineDivider />
@@ -723,15 +725,15 @@ export default function TransactionDetailScreen() {
                   {buyerParty ? (
                     <>
                       <View style={styles.ledgerRow}>
-                        <Text style={styles.ledgerLabel}>Người mua</Text>
+                        <Text style={styles.ledgerLabel}>{t('Người mua')}</Text>
                         <Text style={styles.ledgerValue}>{buyerParty.displayName}</Text>
                       </View>
                       <HairlineDivider />
                     </>
                   ) : null}
                   <View style={styles.ledgerRow}>
-                    <Text style={styles.ledgerLabel}>Đồ vật bàn giao</Text>
-                    <Text style={styles.ledgerValue}>{detail.items.length || 1} món · Đã chuyển giao</Text>
+                    <Text style={styles.ledgerLabel}>{t('Đồ vật bàn giao')}</Text>
+                    <Text style={styles.ledgerValue}>{detail.items.length || 1} {t('món · Đã chuyển giao')}</Text>
                   </View>
                 </View>
 
@@ -741,21 +743,21 @@ export default function TransactionDetailScreen() {
                       testID="completed-review-cta"
                       onPress={handleReviewCta}
                       accessibilityRole="button"
-                      accessibilityLabel="Đánh giá người bán"
+                      accessibilityLabel={t('Đánh giá người bán')}
                       style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed]}
                     >
                       <Icon name="star" size={16} color={component.button.primaryFg} />
-                      <Text style={styles.primaryBtnText}>Đánh giá người bán</Text>
+                      <Text style={styles.primaryBtnText}>{t('Đánh giá người bán')}</Text>
                     </Pressable>
                   ) : (
                     <Pressable
                       testID="completed-seller-listings-cta"
                       onPress={() => navigation.navigate('MyListings')}
                       accessibilityRole="button"
-                      accessibilityLabel="Về Tin của tôi"
+                      accessibilityLabel={t('Về Tin của tôi')}
                       style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed]}
                     >
-                      <Text style={styles.primaryBtnText}>Về Tin của tôi</Text>
+                      <Text style={styles.primaryBtnText}>{t('Về Tin của tôi')}</Text>
                     </Pressable>
                   )}
                 </View>
@@ -773,34 +775,34 @@ export default function TransactionDetailScreen() {
                 <View style={styles.receiptSealDanger}>
                   <Icon name="x" size={24} color={semantic.color.danger} />
                 </View>
-                <Text style={styles.receiptTitle}>Giao dịch đã hủy</Text>
+                <Text style={styles.receiptTitle}>{t('Giao dịch đã hủy')}</Text>
                 {cancelledStr ? (
-                  <Text style={styles.receiptSubtitle}>Chốt hủy lúc {cancelledStr}</Text>
+                  <Text style={styles.receiptSubtitle}>{t('Chốt hủy lúc')} {cancelledStr}</Text>
                 ) : null}
 
                 {detail.cancellationRequest ? (
                   <View style={styles.cancelReceiptDetail}>
                     <View style={styles.ledgerRow}>
-                      <Text style={styles.ledgerLabel}>Lý do hủy</Text>
+                      <Text style={styles.ledgerLabel}>{t('Lý do hủy')}</Text>
                       <Text style={styles.cancelReceiptReason}>
                         {detail.cancellationRequest.reasonLabel}
                       </Text>
                     </View>
                     {detail.cancellationRequest.reasonNote ? (
                       <Text style={styles.captionText}>
-                        Ghi chú yêu cầu: “{detail.cancellationRequest.reasonNote}”
+                        {t('Ghi chú yêu cầu: “')}{detail.cancellationRequest.reasonNote}”
                       </Text>
                     ) : null}
                     {detail.cancellationRequest.responseNote ? (
                       <Text style={styles.captionText}>
-                        Phản hồi đồng thuận: “{detail.cancellationRequest.responseNote}”
+                        {t('Phản hồi đồng thuận: “')}{detail.cancellationRequest.responseNote}”
                       </Text>
                     ) : null}
                   </View>
                 ) : null}
 
                 <Text style={styles.receiptMetaNote}>
-                  Đồ vật đã được mở lại nếu không thuộc giao dịch khác.
+                  {t('Đồ vật đã được mở lại nếu không thuộc giao dịch khác.')}
                 </Text>
 
                 <View style={styles.receiptCtaRow}>
@@ -808,10 +810,10 @@ export default function TransactionDetailScreen() {
                     testID="cancelled-back-transactions-cta"
                     onPress={() => navigation.navigate('Transactions')}
                     accessibilityRole="button"
-                    accessibilityLabel="Về danh sách giao dịch"
+                    accessibilityLabel={t('Về danh sách giao dịch')}
                     style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.secondaryBtnText}>Về danh sách giao dịch</Text>
+                    <Text style={styles.secondaryBtnText}>{t('Về danh sách giao dịch')}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -826,7 +828,7 @@ export default function TransactionDetailScreen() {
             <View style={styles.section} testID="seller-waiting-telemetry">
               <View style={styles.sellerHeaderRow}>
                 <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
-                  Chờ người mua xác nhận
+                  {t('Chờ người mua xác nhận')}
                 </Text>
                 <Pressable
                   testID="seller-refresh-status-btn"
@@ -834,7 +836,7 @@ export default function TransactionDetailScreen() {
                   onPress={() => void handleRefresh(true)}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="Làm mới trạng thái"
+                  accessibilityLabel={t('Làm mới trạng thái')}
                   style={({ pressed }) => [
                     styles.compactRefreshBtn,
                     (detailLoading || submitting) && styles.disabled,
@@ -843,7 +845,7 @@ export default function TransactionDetailScreen() {
                 >
                   <Icon name="refresh-cw" size={13} color={semantic.color.accent} />
                   <Text style={styles.compactRefreshText} numberOfLines={1}>
-                    {detailLoading ? 'Đang tải…' : 'Làm mới'}
+                    {detailLoading ? t('Đang tải…') : t('Làm mới')}
                   </Text>
                 </Pressable>
               </View>
@@ -856,13 +858,13 @@ export default function TransactionDetailScreen() {
                   showProgressBar
                   inactiveLabel={
                     isOtpExhausted
-                      ? 'Đã khóa (5/5 lượt)'
+                      ? t('Đã khóa (5/5 lượt)')
                       : otp.status === 'EXPIRED'
-                        ? '00:00 · Hết hạn'
+                        ? t('00:00 · Hết hạn')
                         : otp.status === 'USED'
-                          ? 'Đã xác nhận'
+                          ? t('Đã xác nhận')
                           : otp.status === 'INVALIDATED'
-                            ? 'Đã đổi mã'
+                            ? t('Đã đổi mã')
                             : undefined
                   }
                   inactiveTone={
@@ -889,7 +891,7 @@ export default function TransactionDetailScreen() {
                           textBreakStrategy="simple"
                           style={styles.attemptsText}
                         >
-                          Sai {otp.attemptsUsed}/{otp.maxAttempts} lượt
+                          Sai {otp.attemptsUsed}/{otp.maxAttempts} {t('lượt')}
                         </Text>
                       </View>
                     ) : undefined
@@ -906,11 +908,11 @@ export default function TransactionDetailScreen() {
                         <Icon name="key" size={14} color={semantic.color.accent} />
                       </View>
                       <Text style={styles.sellerOtpEyebrow} numberOfLines={1}>
-                        MÃ XÁC NHẬN GIAO HÀNG
+                        {t('MÃ XÁC NHẬN GIAO HÀNG')}
                       </Text>
                       {otp.reissueCount > 0 ? (
                         <View style={styles.reissueCountPill} testID="otp-reissue-count-badge">
-                          <Text style={styles.reissueCountText}>Lần {otp.reissueCount}</Text>
+                          <Text style={styles.reissueCountText}>{t('Lần')} {otp.reissueCount}</Text>
                         </View>
                       ) : null}
                     </View>
@@ -919,7 +921,7 @@ export default function TransactionDetailScreen() {
                       onPress={() => setHideInAppCode((prev) => !prev)}
                       hitSlop={8}
                       accessibilityRole="button"
-                      accessibilityLabel={hideInAppCode ? 'Hiện mã xác nhận' : 'Ẩn mã xác nhận'}
+                      accessibilityLabel={hideInAppCode ? t('Hiện mã xác nhận') : t('Ẩn mã xác nhận')}
                       style={({ pressed }) => [styles.codeStripEyeBtn, pressed && styles.pressed]}
                     >
                       <Icon
@@ -939,32 +941,32 @@ export default function TransactionDetailScreen() {
                     {hideInAppCode ? '••• · •••' : formatOtpDisplay(otp.inAppCode)}
                   </Text>
                   <Text style={styles.sellerOtpHelper}>
-                    Đọc hoặc đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.
+                    {t('Đọc hoặc đưa mã này cho người mua nhập sau khi đã kiểm tra đủ đồ.')}
                   </Text>
                 </View>
               ) : isLockedAccount ? (
                 <InlineBanner
                   testID="seller-otp-restricted-banner"
                   tone="danger"
-                  message="Tài khoản đang bị hạn chế nên không thể hiển thị hoặc cấp lại mã xác nhận."
+                  message={t('Tài khoản đang bị hạn chế nên không thể hiển thị hoặc cấp lại mã xác nhận.')}
                 />
               ) : (isWaitingConfirm || isEscalated) && isOtpExhausted ? (
                 <InlineBanner
                   testID="seller-otp-exhausted-banner"
                   tone="danger"
-                  message="Người mua đã nhập sai hết 5/5 lượt. Bấm Gửi lại mã mới để tiếp tục xác nhận."
+                  message={t('Người mua đã nhập sai hết 5/5 lượt. Bấm Gửi lại mã mới để tiếp tục xác nhận.')}
                 />
               ) : (isWaitingConfirm || isEscalated) && isOtpExpired ? (
                 <InlineBanner
                   testID="seller-otp-expired-banner"
                   tone="warning"
-                  message="Mã xác nhận đã hết hạn. Bấm Gửi lại mã mới để cấp mã khác cho người mua."
+                  message={t('Mã xác nhận đã hết hạn. Bấm Gửi lại mã mới để cấp mã khác cho người mua.')}
                 />
               ) : (
                 <InlineBanner
                   testID="seller-otp-unavailable-banner"
                   tone="warning"
-                  message="Mã xác nhận hiện chưa hiển thị hoặc đã đổi. Bấm Làm mới hoặc Gửi lại mã mới."
+                  message={t('Mã xác nhận hiện chưa hiển thị hoặc đã đổi. Bấm Làm mới hoặc Gửi lại mã mới.')}
                 />
               )}
 
@@ -974,8 +976,8 @@ export default function TransactionDetailScreen() {
                   <Icon name="clock" size={13} color={semantic.color.warning} />
                   <Text style={styles.escalationRowText} testID="seller-24h-countdown-text">
                     {escalateRemainingSec !== null && escalateRemainingSec > 0
-                      ? `Tự động chuyển hỗ trợ sau ${formatEscalationCountdown(escalateRemainingSec)} nếu chưa xác nhận.`
-                      : 'Đã quá 24 giờ — chuyển đội kiểm duyệt xem xét.'}
+                      ? t('Tự động chuyển hỗ trợ sau {0} nếu chưa xác nhận.', formatEscalationCountdown(escalateRemainingSec))
+                      : t('Đã quá 24 giờ — chuyển đội kiểm duyệt xem xét.')}
                   </Text>
                 </View>
               ) : null}
@@ -990,7 +992,7 @@ export default function TransactionDetailScreen() {
                   disabled={submitting}
                   onPress={() => void handleReissueOtp()}
                   accessibilityRole="button"
-                  accessibilityLabel="Gửi lại mã mới"
+                  accessibilityLabel={t('Gửi lại mã mới')}
                   style={({ pressed }) => [
                     isOtpExpired || isOtpExhausted || !otp || otp.status === 'INVALIDATED'
                       ? styles.primaryBtn
@@ -1020,7 +1022,7 @@ export default function TransactionDetailScreen() {
                     }
                     numberOfLines={1}
                   >
-                    {submitting ? 'Đang gửi…' : 'Gửi lại mã mới'}
+                    {submitting ? t('Đang gửi…') : t('Gửi lại mã mới')}
                   </Text>
                 </Pressable>
               ) : null}
@@ -1047,13 +1049,13 @@ export default function TransactionDetailScreen() {
                   showProgressBar
                   inactiveLabel={
                     isOtpExhausted
-                      ? 'Đã khóa'
+                      ? t('Đã khóa')
                       : otp.status === 'EXPIRED'
-                        ? '00:00 · Hết hạn'
+                        ? t('00:00 · Hết hạn')
                         : otp.status === 'USED'
-                          ? 'Đã xác nhận'
+                          ? t('Đã xác nhận')
                           : otp.status === 'INVALIDATED'
-                            ? 'Đã đổi mã'
+                            ? t('Đã đổi mã')
                             : undefined
                   }
                   inactiveTone={
@@ -1062,18 +1064,18 @@ export default function TransactionDetailScreen() {
                   onExpired={() => setOtpClientExpired(true)}
                   headerLeft={
                     <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
-                      Xác nhận nhận hàng
+                      {t('Xác nhận nhận hàng')}
                     </Text>
                   }
                 />
               ) : (
                 <Text style={styles.verifyHeaderTitle} accessibilityRole="header">
-                  Xác nhận nhận hàng
+                  {t('Xác nhận nhận hàng')}
                 </Text>
               )}
 
               <Text style={styles.otpHintText}>
-                Hỏi người bán mã xác nhận sau khi kiểm tra đồ vật, rồi nhập vào bên dưới.
+                {t('Hỏi người bán mã xác nhận sau khi kiểm tra đồ vật, rồi nhập vào bên dưới.')}
               </Text>
 
               {/* Clean 6-Box Input */}
@@ -1150,8 +1152,8 @@ export default function TransactionDetailScreen() {
                       ]}
                     >
                       {otp.attemptsUsed === 0 && !isOtpExhausted
-                        ? `${otp.maxAttempts} lượt thử`
-                        : `Còn ${otp.remainingAttempts}/${otp.maxAttempts} lượt`}
+                        ? t('{0} lượt thử', otp.maxAttempts)
+                        : t('Còn {0}/{1} lượt', otp.remainingAttempts, otp.maxAttempts)}
                     </Text>
                   </View>
                 </View>
@@ -1166,13 +1168,13 @@ export default function TransactionDetailScreen() {
                 <InlineBanner
                   testID="otp-exhausted-banner"
                   tone="danger"
-                  message="Đã nhập sai 5/5 lượt. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên."
+                  message={t('Đã nhập sai 5/5 lượt. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên.')}
                 />
               ) : isOtpExpired ? (
                 <InlineBanner
                   testID="otp-expired-banner"
                   tone="warning"
-                  message="Mã đã hết hạn. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên."
+                  message={t('Mã đã hết hạn. Hãy gửi lại mã mới — giữ chỗ vẫn được giữ nguyên.')}
                 />
               ) : null}
 
@@ -1184,7 +1186,7 @@ export default function TransactionDetailScreen() {
                     disabled={submitting}
                     onPress={() => void handleReissueOtp()}
                     accessibilityRole="button"
-                    accessibilityLabel="Gửi lại mã"
+                    accessibilityLabel={t('Gửi lại mã')}
                     accessibilityState={{ disabled: submitting, busy: submitting }}
                     style={({ pressed }) => [
                       styles.primaryBtn,
@@ -1194,7 +1196,7 @@ export default function TransactionDetailScreen() {
                   >
                     <Icon name="refresh-cw" size={16} color={component.button.primaryFg} />
                     <Text style={styles.primaryBtnText}>
-                      {submitting ? 'Đang gửi lại…' : 'Gửi lại mã'}
+                      {submitting ? t('Đang gửi lại…') : t('Gửi lại mã')}
                     </Text>
                   </Pressable>
                 ) : null
@@ -1205,7 +1207,7 @@ export default function TransactionDetailScreen() {
                     disabled={!canBuyerSubmitOtp}
                     onPress={() => void handleOtpSubmit()}
                     accessibilityRole="button"
-                    accessibilityLabel="Xác nhận đã nhận hàng"
+                    accessibilityLabel={t('Xác nhận đã nhận hàng')}
                     accessibilityState={{ disabled: !canBuyerSubmitOtp, busy: submitting }}
                     style={({ pressed }) => [
                       styles.primaryBtn,
@@ -1219,7 +1221,7 @@ export default function TransactionDetailScreen() {
                       <Icon name="check-circle" size={17} color={component.button.primaryFg} />
                     )}
                     <Text style={styles.primaryBtnText}>
-                      {submitting ? 'Đang xác nhận…' : 'Xác nhận đã nhận hàng'}
+                      {submitting ? t('Đang xác nhận…') : t('Xác nhận đã nhận hàng')}
                     </Text>
                   </Pressable>
 
@@ -1230,7 +1232,7 @@ export default function TransactionDetailScreen() {
                       onPress={() => void handleReissueOtp()}
                       hitSlop={8}
                       accessibilityRole="button"
-                      accessibilityLabel="Gửi lại mã"
+                      accessibilityLabel={t('Gửi lại mã')}
                       style={({ pressed }) => [
                         styles.ghostBtn,
                         submitting && styles.disabled,
@@ -1238,7 +1240,7 @@ export default function TransactionDetailScreen() {
                       ]}
                     >
                       <Icon name="refresh-cw" size={14} color={semantic.color.accent} />
-                      <Text style={styles.ghostBtnText}>Gửi lại mã</Text>
+                      <Text style={styles.ghostBtnText}>{t('Gửi lại mã')}</Text>
                     </Pressable>
                   ) : null}
                 </>
@@ -1279,7 +1281,7 @@ export default function TransactionDetailScreen() {
               }
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Xem tin đăng ${detail.listing.title}`}
+            accessibilityLabel={t('Xem tin đăng {0}', detail.listing.title)}
             style={({ pressed }) => [styles.listingRow, pressed && styles.pressed]}
           >
             {detail.listing.thumbnailUrl ? (
@@ -1310,7 +1312,7 @@ export default function TransactionDetailScreen() {
                   <StatusIndicator
                     variant="soft"
                     tone="accent"
-                    label={`Combo · ${detail.items.length || 2} món`}
+                    label={t('Combo · {0} món', detail.items.length || 2)}
                   />
                 ) : null}
               </View>
@@ -1325,7 +1327,7 @@ export default function TransactionDetailScreen() {
                 <View style={styles.appointmentPill}>
                   <Icon name="map-pin" size={13} color={semantic.color.accent} />
                   <View style={styles.appointmentPillTextWrap}>
-                    <Text style={styles.appointmentPillLabel}>Điểm hẹn</Text>
+                    <Text style={styles.appointmentPillLabel}>{t('Điểm hẹn')}</Text>
                     <Text style={styles.appointmentPillValue} numberOfLines={1}>
                       {detail.appointmentLocation}
                     </Text>
@@ -1336,7 +1338,7 @@ export default function TransactionDetailScreen() {
                 <View style={styles.appointmentPill}>
                   <Icon name="clock" size={13} color={semantic.color.accent} />
                   <View style={styles.appointmentPillTextWrap}>
-                    <Text style={styles.appointmentPillLabel}>Lịch hẹn</Text>
+                    <Text style={styles.appointmentPillLabel}>{t('Lịch hẹn')}</Text>
                     <Text style={[styles.appointmentPillValue, styles.tabular]} numberOfLines={1}>
                       {appointmentStr}
                     </Text>
@@ -1353,7 +1355,7 @@ export default function TransactionDetailScreen() {
             <View style={styles.dualPartyStack} testID="tx-moderator-parties">
               {sellerParty ? (
                 <PartyIdentityRow
-                  roleLabel="Người bán"
+                  roleLabel={t('Người bán')}
                   party={sellerParty}
                   rowTestID="tx-seller-party"
                   nameTestID="tx-counterparty-name"
@@ -1362,7 +1364,7 @@ export default function TransactionDetailScreen() {
               {sellerParty && buyerParty ? <HairlineDivider /> : null}
               {buyerParty ? (
                 <PartyIdentityRow
-                  roleLabel="Người mua"
+                  roleLabel={t('Người mua')}
                   party={buyerParty}
                   rowTestID="tx-buyer-party"
                 />
@@ -1370,7 +1372,7 @@ export default function TransactionDetailScreen() {
             </View>
           ) : (
             <PartyIdentityRow
-              roleLabel={isSeller ? 'Người mua' : 'Người bán'}
+              roleLabel={isSeller ? t('Người mua') : t('Người bán')}
               party={detail.counterparty}
               nameTestID="tx-counterparty-name"
             />
@@ -1385,11 +1387,11 @@ export default function TransactionDetailScreen() {
             <View style={styles.section} testID="transaction-escalated-section">
               <InlineBanner
                 tone="warning"
-                title="Đang chờ kiểm duyệt xem xét"
+                title={t('Đang chờ kiểm duyệt xem xét')}
                 message={
                   detail.escalationReason
-                    ? `${ESCALATION_REASON_LABELS[detail.escalationReason]}. Đồ vật vẫn được giữ trong lúc chờ kết quả.`
-                    : 'Đồ vật vẫn được giữ trong lúc chờ kết quả kiểm duyệt.'
+                    ? t('{0}. Đồ vật vẫn được giữ trong lúc chờ kết quả.', ESCALATION_REASON_LABELS[detail.escalationReason])
+                    : t('Đồ vật vẫn được giữ trong lúc chờ kết quả kiểm duyệt.')
                 }
               />
             </View>
@@ -1423,13 +1425,13 @@ export default function TransactionDetailScreen() {
             <View style={styles.section}>
               <InlineBanner
                 tone="neutral"
-                title="Chưa đến bước bàn giao"
+                title={t('Chưa đến bước bàn giao')}
                 message={
                   detail.status === 'GIU_CHO'
-                    ? 'Đang chờ người bán bắt đầu giao hàng.'
-                    : 'Đang chờ người bán phản hồi giữ chỗ.'
+                    ? t('Đang chờ người bán bắt đầu giao hàng.')
+                    : t('Đang chờ người bán phản hồi giữ chỗ.')
                 }
-                actionLabel="Mở giữ chỗ & lịch hẹn"
+                actionLabel={t('Mở giữ chỗ & lịch hẹn')}
                 actionTestID="tx-open-order-detail-btn"
                 onActionPress={() => navigation.navigate('OrderDetail', { id: detail.id })}
               />
@@ -1442,12 +1444,12 @@ export default function TransactionDetailScreen() {
         {isDelivering && isSeller ? (
           <>
             <View style={styles.section} testID="seller-handover-workbench">
-              <SectionHeading title="Báo đã giao" />
+              <SectionHeading title={t('Báo đã giao')} />
 
               {isLockedAccount ? (
                 <InlineBanner
                   tone="danger"
-                  message="Tài khoản đang bị hạn chế nên không thể báo đã giao."
+                  message={t('Tài khoản đang bị hạn chế nên không thể báo đã giao.')}
                 />
               ) : (
                 <>
@@ -1465,14 +1467,14 @@ export default function TransactionDetailScreen() {
 
                   <FormField
                     testID="handover-note-input"
-                    label="Ghi chú (không bắt buộc)"
-                    placeholder="VD: Đã giao tại sảnh KTX Khu A"
+                    label={t('Ghi chú (không bắt buộc)')}
+                    placeholder={t('VD: Đã giao tại sảnh KTX Khu A')}
                     multiline
                     maxLength={500}
                     value={handoverNote}
                     onChangeText={setHandoverNote}
                     editable={!submitting && detail.actions.canReportDelivered}
-                    helperText={`${handoverNote.trim().length}/500 ký tự`}
+                    helperText={t('{0}/500 ký tự', handoverNote.trim().length)}
                   />
 
                   <Pressable
@@ -1480,7 +1482,7 @@ export default function TransactionDetailScreen() {
                     disabled={submitting || !detail.actions.canReportDelivered}
                     onPress={handleDeliverPress}
                     accessibilityRole="button"
-                    accessibilityLabel="Báo đã giao"
+                    accessibilityLabel={t('Báo đã giao')}
                     accessibilityState={{
                       disabled: submitting || !detail.actions.canReportDelivered,
                       busy: submitting,
@@ -1497,7 +1499,7 @@ export default function TransactionDetailScreen() {
                       <Icon name="send" size={16} color={component.button.primaryFg} />
                     )}
                     <Text style={styles.primaryBtnText}>
-                      {submitting ? 'Đang gửi…' : 'Báo đã giao'}
+                      {submitting ? t('Đang gửi…') : t('Báo đã giao')}
                     </Text>
                   </Pressable>
                 </>
@@ -1514,8 +1516,8 @@ export default function TransactionDetailScreen() {
               <InlineBanner
                 tone="neutral"
                 icon="clock"
-                title="Người bán đang giao hàng"
-                message="Khi gặp mặt nhận đồ, người bán sẽ báo đã giao và đưa mã xác nhận cho bạn nhập tại đây."
+                title={t('Người bán đang giao hàng')}
+                message={t('Khi gặp mặt nhận đồ, người bán sẽ báo đã giao và đưa mã xác nhận cho bạn nhập tại đây.')}
               />
             </View>
             <View style={styles.sectionGap} />
@@ -1545,8 +1547,8 @@ export default function TransactionDetailScreen() {
                 <View style={styles.itemsHeaderRow}>
                   <Text style={styles.subLabel}>
                     {canInspectChecklist
-                      ? `Kiểm tra đồ bàn giao (${detail.items.length})`
-                      : `Đồ vật trong giao dịch (${detail.items.length})`}
+                      ? t('Kiểm tra đồ bàn giao ({0})', detail.items.length)
+                      : t('Đồ vật trong giao dịch ({0})', detail.items.length)}
                   </Text>
                   {canInspectChecklist ? (
                     <View style={styles.checklistHeaderRight}>
@@ -1563,7 +1565,7 @@ export default function TransactionDetailScreen() {
                             allItemsChecked && styles.checkProgressTextDone,
                           ]}
                         >
-                          Đã kiểm tra {checkedCount}/{detail.items.length} món
+                          {t('Đã kiểm tra')} {checkedCount}/{detail.items.length} {t('món')}
                         </Text>
                       </View>
                       {detail.items.length > 1 && !allItemsChecked ? (
@@ -1572,10 +1574,10 @@ export default function TransactionDetailScreen() {
                           onPress={() => checkAllItems(detail.items.map((entry) => entry.id))}
                           hitSlop={6}
                           accessibilityRole="button"
-                          accessibilityLabel="Đánh dấu đã kiểm tra đủ tất cả đồ vật"
+                          accessibilityLabel={t('Đánh dấu đã kiểm tra đủ tất cả đồ vật')}
                           style={({ pressed }) => [styles.checkAllBtn, pressed && styles.pressed]}
                         >
-                          <Text style={styles.checkAllText}>Đánh dấu đủ</Text>
+                          <Text style={styles.checkAllText}>{t('Đánh dấu đủ')}</Text>
                         </Pressable>
                       ) : null}
                     </View>
@@ -1594,7 +1596,7 @@ export default function TransactionDetailScreen() {
                           testID={`tx-item-${item.id}`}
                           onPress={() => toggleCheckedItem(item.id)}
                           accessibilityRole="checkbox"
-                          accessibilityLabel={`Kiểm tra ${item.name}`}
+                          accessibilityLabel={t('Kiểm tra {0}', item.name)}
                           accessibilityState={{ checked: isChecked }}
                           style={({ pressed }) => [
                             styles.checkItemRow,
@@ -1669,7 +1671,7 @@ export default function TransactionDetailScreen() {
                 setCancelSheetOpen(true);
               }}
               accessibilityRole="button"
-              accessibilityLabel="Gặp vấn đề? Yêu cầu hủy"
+              accessibilityLabel={t('Gặp vấn đề? Yêu cầu hủy')}
               style={({ pressed }) => [
                 styles.cancelCompactRow,
                 submitting && styles.disabled,
@@ -1679,8 +1681,8 @@ export default function TransactionDetailScreen() {
               <View style={styles.cancelCompactLeft}>
                 <Icon name="alert-triangle" size={15} color={semantic.color.danger} />
                 <Text style={styles.cancelCompactPrompt}>
-                  Gặp vấn đề?{' '}
-                  <Text style={styles.cancelCompactLink}>Yêu cầu hủy</Text>
+                  {t('Gặp vấn đề?')}{' '}
+                  <Text style={styles.cancelCompactLink}>{t('Yêu cầu hủy')}</Text>
                 </Text>
               </View>
               <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
@@ -1713,8 +1715,8 @@ export default function TransactionDetailScreen() {
         onClose={() => {
           if (!submitting) setDeliverConfirmOpen(false);
         }}
-        title="Xác nhận báo đã giao"
-        subtitle={`Đính kèm ${pickedPhotos.length} ảnh bàn giao`}
+        title={t('Xác nhận báo đã giao')}
+        subtitle={t('Đính kèm {0} ảnh bàn giao', pickedPhotos.length)}
         testID="report-delivered-confirm-sheet"
         footerSlot={
           <View style={styles.sheetFooterRow}>
@@ -1723,7 +1725,7 @@ export default function TransactionDetailScreen() {
               disabled={submitting}
               onPress={() => setDeliverConfirmOpen(false)}
               accessibilityRole="button"
-              accessibilityLabel="Kiểm tra lại"
+              accessibilityLabel={t('Kiểm tra lại')}
               style={({ pressed }) => [
                 styles.secondaryBtn,
                 styles.sheetFlex1,
@@ -1732,7 +1734,7 @@ export default function TransactionDetailScreen() {
               ]}
             >
               <Text style={styles.secondaryBtnText} numberOfLines={1}>
-                Kiểm tra lại
+                {t('Kiểm tra lại')}
               </Text>
             </Pressable>
             <Pressable
@@ -1740,7 +1742,7 @@ export default function TransactionDetailScreen() {
               disabled={submitting}
               onPress={() => void confirmReportDelivered()}
               accessibilityRole="button"
-              accessibilityLabel="Xác nhận đã giao"
+              accessibilityLabel={t('Xác nhận đã giao')}
               accessibilityState={{ disabled: submitting, busy: submitting }}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -1750,7 +1752,7 @@ export default function TransactionDetailScreen() {
               ]}
             >
               <Text style={styles.primaryBtnText} numberOfLines={1}>
-                {submitting ? 'Đang gửi…' : 'Xác nhận đã giao'}
+                {submitting ? t('Đang gửi…') : t('Xác nhận đã giao')}
               </Text>
             </Pressable>
           </View>
@@ -1759,11 +1761,11 @@ export default function TransactionDetailScreen() {
         <View style={styles.sheetBody}>
           <InlineBanner
             tone="warning"
-            message="Mã xác nhận sẽ hiện ngay trên màn hình của bạn để đưa cho người mua nhập sau khi kiểm tra đồ. Muốn hủy sau bước này cần hai bên đồng ý."
+            message={t('Mã xác nhận sẽ hiện ngay trên màn hình của bạn để đưa cho người mua nhập sau khi kiểm tra đồ. Muốn hủy sau bước này cần hai bên đồng ý.')}
           />
           {handoverNote.trim() ? (
             <View style={styles.confirmNotePreview}>
-              <Text style={styles.subLabel}>Ghi chú đính kèm</Text>
+              <Text style={styles.subLabel}>{t('Ghi chú đính kèm')}</Text>
               <Text style={styles.bodyText}>“{handoverNote.trim()}”</Text>
             </View>
           ) : null}

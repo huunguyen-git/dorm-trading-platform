@@ -1,3 +1,4 @@
+import { locale, translate, useTranslation } from '../i18n';
 import { StyleSheet, Text, View } from 'react-native';
 import { resolveUserRestriction, useSession, type AccountRestriction } from '../auth/session';
 import { primitive, semantic } from '../theme';
@@ -5,9 +6,9 @@ import { Action } from './AuthUI';
 import { HairlineDivider, Icon, type AppIconName } from './ui';
 
 function getRestrictionTitle(lockType: string | null): string {
-  if (lockType === 'KHOA_TAM_THOI') return 'Tài khoản đang bị khóa tạm thời';
-  if (lockType === 'KHOA_VINH_VIEN') return 'Tài khoản bị khóa vĩnh viễn';
-  return 'Tài khoản đang bị hạn chế';
+  if (lockType === 'KHOA_TAM_THOI') return translate('Tài khoản đang bị khóa tạm thời');
+  if (lockType === 'KHOA_VINH_VIEN') return translate('Tài khoản bị khóa vĩnh viễn');
+  return translate('Tài khoản đang bị hạn chế');
 }
 
 export function formatLockedUntil(lockedUntil: string): string {
@@ -16,7 +17,7 @@ export function formatLockedUntil(lockedUntil: string): string {
     return lockedUntil;
   }
   try {
-    return new Intl.DateTimeFormat('vi-VN', {
+    return new Intl.DateTimeFormat(locale(), {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -26,7 +27,7 @@ export function formatLockedUntil(lockedUntil: string): string {
       timeZone: 'Asia/Ho_Chi_Minh',
     }).format(parsed);
   } catch {
-    return parsed.toLocaleString('vi-VN');
+    return parsed.toLocaleString(locale());
   }
 }
 
@@ -35,6 +36,7 @@ export function RestrictedAccountNotice({
 }: {
   restriction?: AccountRestriction | null;
 } = {}) {
+  const t = useTranslation();
   const sessionRestriction = useSession((state) => state.restriction);
   const sessionUser = useSession((state) => state.user);
   const dismissed = useSession((state) => state.restrictionDismissed);
@@ -76,15 +78,15 @@ export function RestrictedAccountNotice({
 
       <View style={styles.detailList}>
         {restriction.reason ? (
-          <Text style={styles.detail}>Lý do: {restriction.reason}</Text>
+          <Text style={styles.detail}>{t('Lý do:')} {restriction.reason}</Text>
         ) : null}
         {restriction.lockedUntil ? (
           <Text style={styles.detail}>
-            Mở khóa sau: {formatLockedUntil(restriction.lockedUntil)}
+            {t('Mở khóa sau:')} {formatLockedUntil(restriction.lockedUntil)}
           </Text>
         ) : null}
         {typeof restriction.reputationScore === 'number' ? (
-          <Text style={styles.detail}>Điểm uy tín: {restriction.reputationScore}</Text>
+          <Text style={styles.detail}>{t('Điểm uy tín:')} {restriction.reputationScore}</Text>
         ) : null}
       </View>
 
@@ -96,7 +98,7 @@ export function RestrictedAccountNotice({
               <Icon name="shield" size={15} color={semantic.color.textSecondary} />
             </View>
             <Text style={styles.appealText}>
-              Bạn có quyền gửi khiếu nại kèm bằng chứng tới Kiểm duyệt viên để được xem xét lại.
+              {t('Bạn có quyền gửi khiếu nại kèm bằng chứng tới Kiểm duyệt viên để được xem xét lại.')}
             </Text>
           </View>
         </>
@@ -104,7 +106,7 @@ export function RestrictedAccountNotice({
 
       <View style={styles.footerRow}>
         <Action
-          title="Đã hiểu"
+          title={t('Đã hiểu')}
           variant="secondary"
           compact
           testID="dismiss-restriction"

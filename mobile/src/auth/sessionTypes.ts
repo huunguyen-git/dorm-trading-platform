@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 export type AccountRestriction = {
   accountStatus: string;
   lockType: string | null;
@@ -41,10 +42,10 @@ export function resolveUserRestriction(user: User | null | undefined): AccountRe
     const lockType = typeof raw.lockType === 'string' && raw.lockType.trim() ? raw.lockType : null;
     const defaultMessage =
       lockType === 'KHOA_VINH_VIEN'
-        ? 'Tài khoản của bạn đang bị khóa vĩnh viễn. Các chức năng giao dịch đã bị vô hiệu hóa.'
+        ? translate('Tài khoản của bạn đang bị khóa vĩnh viễn. Các chức năng giao dịch đã bị vô hiệu hóa.')
         : lockType === 'KHOA_TAM_THOI'
-          ? 'Tài khoản của bạn đang bị khóa tạm thời. Các chức năng giao dịch tạm thời bị giới hạn.'
-          : 'Tài khoản của bạn đang bị hạn chế quyền thao tác.';
+          ? translate('Tài khoản của bạn đang bị khóa tạm thời. Các chức năng giao dịch tạm thời bị giới hạn.')
+          : translate('Tài khoản của bạn đang bị hạn chế quyền thao tác.');
     return {
       accountStatus:
         typeof raw.accountStatus === 'string' && raw.accountStatus.trim()
@@ -70,7 +71,7 @@ export function resolveUserRestriction(user: User | null | undefined): AccountRe
       lockedUntil: null,
       appealable: false,
       reputationScore: null,
-      message: 'Tài khoản của bạn đang bị khóa. Các chức năng thao tác hiện bị giới hạn theo quy định.',
+      message: translate('Tài khoản của bạn đang bị khóa. Các chức năng thao tác hiện bị giới hạn theo quy định.'),
     };
   }
   return null;

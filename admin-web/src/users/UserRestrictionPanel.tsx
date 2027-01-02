@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { User } from '../auth/session';
@@ -33,6 +34,7 @@ export default function UserRestrictionPanel({
   onRestrictionChanged,
   onConflictReload,
 }: UserRestrictionPanelProps) {
+  const t = useTranslation();
   const [flowState, setFlowState] = useState<RestrictionFlowState>('idle');
   const [lockType, setLockType] = useState<LockRequestType>('TEMPORARY');
   const [durationDays, setDurationDays] = useState('14');
@@ -67,18 +69,18 @@ export default function UserRestrictionPanel({
     (targetRoles.includes('MODERATOR') || targetRoles.includes('SENIOR_ADMIN'));
 
   const guardMessage = isSelf
-    ? 'Không thể tự khóa/mở khóa/xóa tài khoản của chính mình. Thành viên tự xóa tài khoản trên ứng dụng di động.'
+    ? t('Không thể tự khóa/mở khóa/xóa tài khoản của chính mình. Thành viên tự xóa tài khoản trên ứng dụng di động.')
     : isModeratorTargetingPeerOrAdmin
-      ? 'Kiểm duyệt viên không được khóa/mở khóa/xóa Kiểm duyệt viên khác hoặc Quản trị viên cấp cao.'
+      ? t('Kiểm duyệt viên không được khóa/mở khóa/xóa Kiểm duyệt viên khác hoặc Quản trị viên cấp cao.')
       : isDeactivated
-        ? 'Tài khoản đã bị xóa/vô hiệu hóa, không thể khóa, mở khóa hoặc xóa thêm.'
+        ? t('Tài khoản đã bị xóa/vô hiệu hóa, không thể khóa, mở khóa hoặc xóa thêm.')
         : '';
 
   const controlsDisabled = Boolean(guardMessage) || busy;
   const isLocked = detail.accountStatus === 'BI_KHOA';
   const statusBadge = getAccountStatusBadge(detail.accountStatus, detail.restrictionType);
   const restoredStatusLabel =
-    detail.emailVerified && detail.profileApproved ? 'Hoạt động' : 'Chờ kích hoạt';
+    detail.emailVerified && detail.profileApproved ? t('Hoạt động') : t('Chờ kích hoạt');
 
   async function triggerConflictReload() {
     try {
@@ -138,11 +140,11 @@ export default function UserRestrictionPanel({
 
     const trimmedReason = deleteReason.trim();
     if (!trimmedReason) {
-      setErrorMessage('Vui lòng nhập lý do xóa tài khoản.');
+      setErrorMessage(t('Vui lòng nhập lý do xóa tài khoản.'));
       return;
     }
     if (trimmedReason.length > 1000) {
-      setErrorMessage('Lý do xóa tài khoản không được vượt quá 1000 ký tự.');
+      setErrorMessage(t('Lý do xóa tài khoản không được vượt quá 1000 ký tự.'));
       return;
     }
 
@@ -162,15 +164,15 @@ export default function UserRestrictionPanel({
       });
       setFlowState('idle');
       setDeleteReason('');
-      setSuccessMessage('Đã xóa (vô hiệu hóa vĩnh viễn) tài khoản người dùng.');
+      setSuccessMessage(t('Đã xóa (vô hiệu hóa vĩnh viễn) tài khoản người dùng.'));
       await onRestrictionChanged(updated);
     } catch (cause) {
       setFlowState('idle');
       if (cause instanceof ApiError && cause.status === 409) {
         await triggerConflictReload();
-        setErrorMessage(`${cause.message} Đã tự động tải lại thông tin tài khoản mới nhất.`);
+        setErrorMessage(t('{0} Đã tự động tải lại thông tin tài khoản mới nhất.', cause.message));
       } else {
-        setErrorMessage((cause as Error).message || 'Không thể xóa tài khoản.');
+        setErrorMessage((cause as Error).message || t('Không thể xóa tài khoản.'));
       }
     } finally {
       setBusy(false);
@@ -187,7 +189,7 @@ export default function UserRestrictionPanel({
     if (lockType === 'TEMPORARY') {
       const num = Number(durationDays);
       if (durationDays.trim() === '' || !Number.isInteger(num) || num < 1 || num > 365) {
-        setErrorMessage('Số ngày khóa tạm thời phải là số nguyên từ 1 đến 365 ngày.');
+        setErrorMessage(t('Số ngày khóa tạm thời phải là số nguyên từ 1 đến 365 ngày.'));
         return;
       }
       setEstimatedLockedUntil(new Date(Date.now() + num * 24 * 60 * 60 * 1000).toISOString());
@@ -196,11 +198,11 @@ export default function UserRestrictionPanel({
     }
 
     if (!trimmedReason) {
-      setErrorMessage('Vui lòng nhập lý do khóa tài khoản.');
+      setErrorMessage(t('Vui lòng nhập lý do khóa tài khoản.'));
       return;
     }
     if (trimmedReason.length > 1000) {
-      setErrorMessage('Lý do khóa tài khoản không được vượt quá 1000 ký tự.');
+      setErrorMessage(t('Lý do khóa tài khoản không được vượt quá 1000 ký tự.'));
       return;
     }
 
@@ -228,17 +230,17 @@ export default function UserRestrictionPanel({
       setEstimatedLockedUntil(null);
       setSuccessMessage(
         lockType === 'PERMANENT'
-          ? 'Đã khóa vĩnh viễn tài khoản (bảo lưu quyền khiếu nại).'
-          : `Đã khóa tạm thời tài khoản trong ${parsedDuration} ngày.`,
+          ? t('Đã khóa vĩnh viễn tài khoản (bảo lưu quyền khiếu nại).')
+          : t('Đã khóa tạm thời tài khoản trong {0} ngày.', parsedDuration),
       );
       await onRestrictionChanged(updated);
     } catch (cause) {
       setFlowState('idle');
       if (cause instanceof ApiError && cause.status === 409) {
         await triggerConflictReload();
-        setErrorMessage(`${cause.message} Đã tự động tải lại thông tin tài khoản mới nhất.`);
+        setErrorMessage(t('{0} Đã tự động tải lại thông tin tài khoản mới nhất.', cause.message));
       } else {
-        setErrorMessage((cause as Error).message || 'Không thể khóa tài khoản.');
+        setErrorMessage((cause as Error).message || t('Không thể khóa tài khoản.'));
       }
     } finally {
       setBusy(false);
@@ -253,11 +255,11 @@ export default function UserRestrictionPanel({
 
     const trimmedReason = unlockReason.trim();
     if (!trimmedReason) {
-      setErrorMessage('Vui lòng nhập lý do mở khóa tài khoản.');
+      setErrorMessage(t('Vui lòng nhập lý do mở khóa tài khoản.'));
       return;
     }
     if (trimmedReason.length > 1000) {
-      setErrorMessage('Lý do mở khóa tài khoản không được vượt quá 1000 ký tự.');
+      setErrorMessage(t('Lý do mở khóa tài khoản không được vượt quá 1000 ký tự.'));
       return;
     }
 
@@ -278,15 +280,15 @@ export default function UserRestrictionPanel({
       });
       setFlowState('idle');
       setUnlockReason('');
-      setSuccessMessage('Đã mở khóa tài khoản thành công.');
+      setSuccessMessage(t('Đã mở khóa tài khoản thành công.'));
       await onRestrictionChanged(updated);
     } catch (cause) {
       setFlowState('idle');
       if (cause instanceof ApiError && cause.status === 409) {
         await triggerConflictReload();
-        setErrorMessage(`${cause.message} Trạng thái đã thay đổi; đã tự động tải lại thông tin tài khoản.`);
+        setErrorMessage(t('{0} Trạng thái đã thay đổi; đã tự động tải lại thông tin tài khoản.', cause.message));
       } else {
-        setErrorMessage((cause as Error).message || 'Không thể mở khóa tài khoản.');
+        setErrorMessage((cause as Error).message || t('Không thể mở khóa tài khoản.'));
       }
     } finally {
       setBusy(false);
@@ -294,13 +296,13 @@ export default function UserRestrictionPanel({
   }
 
   return (
-    <section className="restriction-section" aria-label="Kiểm soát hạn chế tài khoản">
+    <section className="restriction-section" aria-label={t('Kiểm soát hạn chế tài khoản')}>
       <div className="restriction-banner-header">
         <div>
           <p className="eyebrow" style={{ marginBottom: 6 }}>
-            QUẢN LÝ TRẠNG THÁI HẠN CHẾ
+            {t('QUẢN LÝ TRẠNG THÁI HẠN CHẾ')}
           </p>
-          <h3 style={{ margin: 0 }}>Khóa & mở khóa tài khoản</h3>
+          <h3 style={{ margin: 0 }}>{t('Khóa & mở khóa tài khoản')}</h3>
         </div>
 
         {flowState === 'idle' && (
@@ -311,7 +313,7 @@ export default function UserRestrictionPanel({
               disabled={controlsDisabled}
               onClick={openLockFlow}
             >
-              Khóa tài khoản
+              {t('Khóa tài khoản')}
             </button>
             {isLocked && (
               <button
@@ -320,7 +322,7 @@ export default function UserRestrictionPanel({
                 disabled={controlsDisabled}
                 onClick={openUnlockFlow}
               >
-                Mở khóa tài khoản
+                {t('Mở khóa tài khoản')}
               </button>
             )}
             <button
@@ -329,47 +331,47 @@ export default function UserRestrictionPanel({
               disabled={controlsDisabled}
               onClick={openDeleteFlow}
             >
-              Xóa tài khoản
+              {t('Xóa tài khoản')}
             </button>
           </div>
         )}
       </div>
 
       {isLocked && (
-        <div className="restriction-banner" aria-label="Trạng thái hạn chế hiện tại">
+        <div className="restriction-banner" aria-label={t('Trạng thái hạn chế hiện tại')}>
           <div className="restriction-banner-header">
-            <h3>Quyết định khóa đang có hiệu lực</h3>
+            <h3>{t('Quyết định khóa đang có hiệu lực')}</h3>
             <div className="badge-group">
               <span className={statusBadge.className}>{statusBadge.label}</span>
               {detail.appealable && (
-                <span className="status-badge status-badge-appeal">Có quyền khiếu nại</span>
+                <span className="status-badge status-badge-appeal">{t('Có quyền khiếu nại')}</span>
               )}
             </div>
           </div>
           <dl className="meta-list">
             <div>
-              <dt>Hình thức hạn chế</dt>
+              <dt>{t('Hình thức hạn chế')}</dt>
               <dd>
                 {detail.restrictionType === 'KHOA_VINH_VIEN'
-                  ? 'Khóa vĩnh viễn (KHOA_VINH_VIEN)'
+                  ? t('Khóa vĩnh viễn (KHOA_VINH_VIEN)')
                   : detail.restrictionType === 'KHOA_TAM_THOI'
-                    ? 'Khóa tạm thời (KHOA_TAM_THOI)'
-                    : 'Đang bị khóa'}
+                    ? t('Khóa tạm thời (KHOA_TAM_THOI)')
+                    : t('Đang bị khóa')}
               </dd>
             </div>
             <div>
-              <dt>Hiệu lực khóa đến</dt>
+              <dt>{t('Hiệu lực khóa đến')}</dt>
               <dd>
-                {detail.lockedUntil ? formatDateTime(detail.lockedUntil) : 'Không có mốc tự mở khóa (khóa vĩnh viễn)'}
+                {detail.lockedUntil ? formatDateTime(detail.lockedUntil) : t('Không có mốc tự mở khóa (khóa vĩnh viễn)')}
               </dd>
             </div>
             <div>
-              <dt>Điểm uy tín hiện tại</dt>
+              <dt>{t('Điểm uy tín hiện tại')}</dt>
               <dd>{detail.reputationScore}</dd>
             </div>
             <div>
-              <dt>Lý do hạn chế</dt>
-              <dd>{detail.restrictionReason || 'Chưa ghi nhận lý do'}</dd>
+              <dt>{t('Lý do hạn chế')}</dt>
+              <dd>{detail.restrictionReason || t('Chưa ghi nhận lý do')}</dd>
             </div>
           </dl>
         </div>
@@ -392,16 +394,16 @@ export default function UserRestrictionPanel({
       )}
 
       {(flowState === 'lock-input' || flowState === 'lock-confirm') && (
-        <section className="account-card" aria-label="Biểu mẫu khóa tài khoản">
-          <p className="eyebrow">ÁP DỤNG HẠN CHẾ</p>
-          <h3>Khóa tài khoản</h3>
+        <section className="account-card" aria-label={t('Biểu mẫu khóa tài khoản')}>
+          <p className="eyebrow">{t('ÁP DỤNG HẠN CHẾ')}</p>
+          <h3>{t('Khóa tài khoản')}</h3>
           <p className="form-help" style={{ marginBottom: 16 }}>
-            Chọn hình thức khóa và nhập lý do cụ thể trước khi xác nhận áp dụng chế tài.
+            {t('Chọn hình thức khóa và nhập lý do cụ thể trước khi xác nhận áp dụng chế tài.')}
           </p>
 
           {flowState === 'lock-input' ? (
             <form className="admin-form" onSubmit={handleLockContinue} noValidate>
-              <div className="radio-group" role="radiogroup" aria-label="Hình thức khóa tài khoản">
+              <div className="radio-group" role="radiogroup" aria-label={t('Hình thức khóa tài khoản')}>
                 <label className={`radio-option ${lockType === 'TEMPORARY' ? 'radio-option-active' : ''}`}>
                   <input
                     type="radio"
@@ -411,7 +413,7 @@ export default function UserRestrictionPanel({
                     disabled={controlsDisabled}
                     onChange={() => setLockType('TEMPORARY')}
                   />
-                  Khóa tạm thời
+                  {t('Khóa tạm thời')}
                 </label>
                 <label className={`radio-option ${lockType === 'PERMANENT' ? 'radio-option-active' : ''}`}>
                   <input
@@ -422,13 +424,13 @@ export default function UserRestrictionPanel({
                     disabled={controlsDisabled}
                     onChange={() => setLockType('PERMANENT')}
                   />
-                  Khóa vĩnh viễn
+                  {t('Khóa vĩnh viễn')}
                 </label>
               </div>
 
               {lockType === 'TEMPORARY' ? (
                 <label htmlFor="lock-duration-days">
-                  Số ngày khóa tạm thời (1–365 ngày) *
+                  {t('Số ngày khóa tạm thời (1–365 ngày) *')}
                   <input
                     id="lock-duration-days"
                     type="number"
@@ -441,16 +443,15 @@ export default function UserRestrictionPanel({
                 </label>
               ) : (
                 <p className="notice">
-                  Theo quy định, khóa vĩnh viễn không có mốc tự mở khóa và bảo lưu quyền gửi khiếu nại kèm bằng
-                  chứng của thành viên.
+                  {t('Theo quy định, khóa vĩnh viễn không có mốc tự mở khóa và bảo lưu quyền gửi khiếu nại kèm bằng chứng của thành viên.')}
                 </p>
               )}
 
               <label htmlFor="lock-reason">
-                Lý do khóa tài khoản *
+                {t('Lý do khóa tài khoản *')}
                 <textarea
                   id="lock-reason"
-                  placeholder="Nêu rõ hành vi vi phạm và căn cứ xử lý..."
+                  placeholder={t('Nêu rõ hành vi vi phạm và căn cứ xử lý...')}
                   value={lockReason}
                   disabled={controlsDisabled}
                   onChange={(e) => setLockReason(e.target.value)}
@@ -465,33 +466,33 @@ export default function UserRestrictionPanel({
 
               <div className="form-actions-inline">
                 <button type="submit" className="button button-danger" disabled={controlsDisabled}>
-                  Tiếp tục
+                  {t('Tiếp tục')}
                 </button>
                 <button type="button" className="button" disabled={controlsDisabled} onClick={cancelFlow}>
-                  Hủy
+                  {t('Hủy')}
                 </button>
               </div>
             </form>
           ) : (
-            <div className="admin-form" aria-label="Xác nhận quyết định khóa">
+            <div className="admin-form" aria-label={t('Xác nhận quyết định khóa')}>
               <div className="confirm-summary">
-                <h4>Tóm tắt quyết định khóa tài khoản</h4>
+                <h4>{t('Tóm tắt quyết định khóa tài khoản')}</h4>
                 <dl className="meta-list">
                   <div>
-                    <dt>Trạng thái đích</dt>
+                    <dt>{t('Trạng thái đích')}</dt>
                     <dd>
                       {lockType === 'PERMANENT'
-                        ? 'Bị khóa — Khóa vĩnh viễn'
-                        : `Bị khóa — Khóa tạm thời (${durationDays} ngày)`}
+                        ? t('Bị khóa — Khóa vĩnh viễn')
+                        : t('Bị khóa — Khóa tạm thời ({0} ngày)', durationDays)}
                     </dd>
                   </div>
                   <div>
-                    <dt>Mốc thời gian kết thúc khóa dự kiến</dt>
+                    <dt>{t('Mốc thời gian kết thúc khóa dự kiến')}</dt>
                     <dd>
                       {lockType === 'PERMANENT' ? (
                         <span>
-                          Không có mốc tự mở khóa ·{' '}
-                          <span className="status-badge status-badge-appeal">Có quyền khiếu nại</span>
+                          {t('Không có mốc tự mở khóa ·')}{' '}
+                          <span className="status-badge status-badge-appeal">{t('Có quyền khiếu nại')}</span>
                         </span>
                       ) : (
                         formatDateTime(estimatedLockedUntil)
@@ -499,7 +500,7 @@ export default function UserRestrictionPanel({
                     </dd>
                   </div>
                   <div>
-                    <dt>Lý do khóa</dt>
+                    <dt>{t('Lý do khóa')}</dt>
                     <dd>{lockReason.trim()}</dd>
                   </div>
                 </dl>
@@ -518,10 +519,10 @@ export default function UserRestrictionPanel({
                   disabled={controlsDisabled}
                   onClick={() => void handleLockConfirm()}
                 >
-                  {busy ? 'Đang khóa tài khoản…' : 'Xác nhận khóa'}
+                  {busy ? t('Đang khóa tài khoản…') : t('Xác nhận khóa')}
                 </button>
                 <button type="button" className="button" disabled={busy} onClick={cancelFlow}>
-                  Hủy
+                  {t('Hủy')}
                 </button>
               </div>
             </div>
@@ -530,21 +531,20 @@ export default function UserRestrictionPanel({
       )}
 
       {(flowState === 'unlock-input' || flowState === 'unlock-confirm') && (
-        <section className="account-card" aria-label="Biểu mẫu mở khóa tài khoản">
-          <p className="eyebrow">KHÔI PHỤC TRUY CẬP</p>
-          <h3>Mở khóa tài khoản</h3>
+        <section className="account-card" aria-label={t('Biểu mẫu mở khóa tài khoản')}>
+          <p className="eyebrow">{t('KHÔI PHỤC TRUY CẬP')}</p>
+          <h3>{t('Mở khóa tài khoản')}</h3>
           <p className="form-help" style={{ marginBottom: 16 }}>
-            Kết thúc hiệu lực quyết định khóa hiện hành; điểm uy tín hiện tại ({detail.reputationScore}) được giữ
-            nguyên theo quy định.
+            {t('Kết thúc hiệu lực quyết định khóa hiện hành; điểm uy tín hiện tại (')}{detail.reputationScore}{t(') được giữ nguyên theo quy định.')}
           </p>
 
           {flowState === 'unlock-input' ? (
             <form className="admin-form" onSubmit={handleUnlockContinue} noValidate>
               <label htmlFor="unlock-reason">
-                Lý do mở khóa tài khoản *
+                {t('Lý do mở khóa tài khoản *')}
                 <textarea
                   id="unlock-reason"
-                  placeholder="Ghi rõ kết quả xác minh khiếu nại hoặc căn cứ mở khóa..."
+                  placeholder={t('Ghi rõ kết quả xác minh khiếu nại hoặc căn cứ mở khóa...')}
                   value={unlockReason}
                   disabled={controlsDisabled}
                   onChange={(e) => setUnlockReason(e.target.value)}
@@ -559,28 +559,28 @@ export default function UserRestrictionPanel({
 
               <div className="form-actions-inline">
                 <button type="submit" className="button button-primary" disabled={controlsDisabled}>
-                  Tiếp tục
+                  {t('Tiếp tục')}
                 </button>
                 <button type="button" className="button" disabled={controlsDisabled} onClick={cancelFlow}>
-                  Hủy
+                  {t('Hủy')}
                 </button>
               </div>
             </form>
           ) : (
-            <div className="admin-form" aria-label="Xác nhận quyết định mở khóa">
+            <div className="admin-form" aria-label={t('Xác nhận quyết định mở khóa')}>
               <div className="confirm-summary">
-                <h4>Xác nhận quyết định mở khóa tài khoản</h4>
+                <h4>{t('Xác nhận quyết định mở khóa tài khoản')}</h4>
                 <dl className="meta-list">
                   <div>
-                    <dt>Trạng thái quyền sẽ khôi phục</dt>
+                    <dt>{t('Trạng thái quyền sẽ khôi phục')}</dt>
                     <dd>{restoredStatusLabel}</dd>
                   </div>
                   <div>
-                    <dt>Điểm uy tín sau mở khóa</dt>
-                    <dd>{detail.reputationScore} (giữ nguyên)</dd>
+                    <dt>{t('Điểm uy tín sau mở khóa')}</dt>
+                    <dd>{detail.reputationScore} {t('(giữ nguyên)')}</dd>
                   </div>
                   <div>
-                    <dt>Lý do mở khóa</dt>
+                    <dt>{t('Lý do mở khóa')}</dt>
                     <dd>{unlockReason.trim()}</dd>
                   </div>
                 </dl>
@@ -599,10 +599,10 @@ export default function UserRestrictionPanel({
                   disabled={controlsDisabled}
                   onClick={() => void handleUnlockConfirm()}
                 >
-                  {busy ? 'Đang mở khóa…' : 'Xác nhận mở khóa'}
+                  {busy ? t('Đang mở khóa…') : t('Xác nhận mở khóa')}
                 </button>
                 <button type="button" className="button" disabled={busy} onClick={cancelFlow}>
-                  Hủy
+                  {t('Hủy')}
                 </button>
               </div>
             </div>
@@ -611,21 +611,20 @@ export default function UserRestrictionPanel({
       )}
 
       {(flowState === 'delete-input' || flowState === 'delete-confirm') && (
-        <section className="account-card" aria-label="Biểu mẫu xóa tài khoản">
-          <p className="eyebrow">XÓA TÀI KHOẢN</p>
-          <h3>Xóa tài khoản người dùng</h3>
+        <section className="account-card" aria-label={t('Biểu mẫu xóa tài khoản')}>
+          <p className="eyebrow">{t('XÓA TÀI KHOẢN')}</p>
+          <h3>{t('Xóa tài khoản người dùng')}</h3>
           <p className="form-help" style={{ marginBottom: 16 }}>
-            Xóa là vô hiệu hóa vĩnh viễn: tài khoản không thể đăng nhập, mọi phiên bị kết thúc và các tin đang hiển
-            thị bị ẩn. Lịch sử giao dịch và địa chỉ email được bảo lưu.
+            {t('Xóa là vô hiệu hóa vĩnh viễn: tài khoản không thể đăng nhập, mọi phiên bị kết thúc và các tin đang hiển thị bị ẩn. Lịch sử giao dịch và địa chỉ email được bảo lưu.')}
           </p>
 
           {flowState === 'delete-input' ? (
             <form className="admin-form" onSubmit={handleDeleteContinue} noValidate>
               <label htmlFor="delete-reason">
-                Lý do xóa tài khoản *
+                {t('Lý do xóa tài khoản *')}
                 <textarea
                   id="delete-reason"
-                  placeholder="Ghi rõ căn cứ vô hiệu hóa tài khoản khỏi hệ thống..."
+                  placeholder={t('Ghi rõ căn cứ vô hiệu hóa tài khoản khỏi hệ thống...')}
                   maxLength={1000}
                   value={deleteReason}
                   disabled={controlsDisabled}
@@ -641,28 +640,28 @@ export default function UserRestrictionPanel({
 
               <div className="form-actions-inline">
                 <button type="submit" className="button button-danger" disabled={controlsDisabled}>
-                  Tiếp tục
+                  {t('Tiếp tục')}
                 </button>
                 <button type="button" className="button" disabled={controlsDisabled} onClick={cancelFlow}>
-                  Hủy
+                  {t('Hủy')}
                 </button>
               </div>
             </form>
           ) : (
-            <div className="admin-form" aria-label="Xác nhận quyết định xóa tài khoản">
+            <div className="admin-form" aria-label={t('Xác nhận quyết định xóa tài khoản')}>
               <div className="confirm-summary">
-                <h4>Xác nhận quyết định xóa tài khoản</h4>
+                <h4>{t('Xác nhận quyết định xóa tài khoản')}</h4>
                 <dl className="meta-list">
                   <div>
-                    <dt>Trạng thái đích</dt>
-                    <dd>Vô hiệu hóa (VO_HIEU_HOA) — không thể khôi phục bằng mở khóa</dd>
+                    <dt>{t('Trạng thái đích')}</dt>
+                    <dd>{t('Vô hiệu hóa (VO_HIEU_HOA) — không thể khôi phục bằng mở khóa')}</dd>
                   </div>
                   <div>
-                    <dt>Hệ quả</dt>
-                    <dd>Ẩn toàn bộ tin đang hiển thị, kết thúc mọi phiên đăng nhập của người dùng, giữ lịch sử giao dịch.</dd>
+                    <dt>{t('Hệ quả')}</dt>
+                    <dd>{t('Ẩn toàn bộ tin đang hiển thị, kết thúc mọi phiên đăng nhập của người dùng, giữ lịch sử giao dịch.')}</dd>
                   </div>
                   <div>
-                    <dt>Lý do xóa</dt>
+                    <dt>{t('Lý do xóa')}</dt>
                     <dd>{deleteReason.trim()}</dd>
                   </div>
                 </dl>
@@ -681,10 +680,10 @@ export default function UserRestrictionPanel({
                   disabled={controlsDisabled}
                   onClick={() => void handleDeleteConfirm()}
                 >
-                  {busy ? 'Đang xóa tài khoản…' : 'Xác nhận xóa vĩnh viễn'}
+                  {busy ? t('Đang xóa tài khoản…') : t('Xác nhận xóa vĩnh viễn')}
                 </button>
                 <button type="button" className="button" disabled={busy} onClick={cancelFlow}>
-                  Hủy
+                  {t('Hủy')}
                 </button>
               </div>
             </div>

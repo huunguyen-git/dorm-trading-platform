@@ -1,3 +1,4 @@
+import { locale, translate } from '../i18n';
 import { resolveMediaUrl } from '../api/client';
 import type { InventoryItemStatus } from '../inventory/types';
 import type { ListingStatus } from '../listings/types';
@@ -220,44 +221,44 @@ export interface TransactionStatusMeta {
 
 export const TRANSACTION_STATUS_META: Record<TransactionStatus, TransactionStatusMeta> = {
   YEU_CAU: {
-    label: 'Chờ phản hồi giữ chỗ',
-    shortLabel: 'Chờ giữ chỗ',
+    get label() { return translate('Chờ phản hồi giữ chỗ'); },
+    get shortLabel() { return translate('Chờ giữ chỗ'); },
     tone: 'neutral',
     variant: 'dot',
   },
   GIU_CHO: {
-    label: 'Đang giữ chỗ',
-    shortLabel: 'Đang giữ chỗ',
+    get label() { return translate('Đang giữ chỗ'); },
+    get shortLabel() { return translate('Đang giữ chỗ'); },
     tone: 'warning',
     variant: 'soft',
   },
   DANG_GIAO: {
-    label: 'Đang giao hàng',
-    shortLabel: 'Đang giao',
+    get label() { return translate('Đang giao hàng'); },
+    get shortLabel() { return translate('Đang giao'); },
     tone: 'accent',
     variant: 'soft',
   },
   CHO_XAC_NHAN: {
-    label: 'Chờ xác nhận',
-    shortLabel: 'Chờ xác nhận',
+    get label() { return translate('Chờ xác nhận'); },
+    get shortLabel() { return translate('Chờ xác nhận'); },
     tone: 'warning',
     variant: 'urgent',
   },
   CHO_XU_LY: {
-    label: 'Chờ kiểm duyệt',
-    shortLabel: 'Chờ kiểm duyệt',
+    get label() { return translate('Chờ kiểm duyệt'); },
+    get shortLabel() { return translate('Chờ kiểm duyệt'); },
     tone: 'warning',
     variant: 'urgent',
   },
   HOAN_TAT: {
-    label: 'Đã hoàn tất',
-    shortLabel: 'Hoàn tất',
+    get label() { return translate('Đã hoàn tất'); },
+    get shortLabel() { return translate('Hoàn tất'); },
     tone: 'success',
     variant: 'soft',
   },
   HUY: {
-    label: 'Đã hủy',
-    shortLabel: 'Đã hủy',
+    get label() { return translate('Đã hủy'); },
+    get shortLabel() { return translate('Đã hủy'); },
     tone: 'danger',
     variant: 'dot',
   },
@@ -270,82 +271,82 @@ export interface CancelReasonOption {
 }
 
 export const CANCEL_REASON_OPTIONS: CancelReasonOption[] = [
-  { code: 'ITEM_NOT_AS_DESCRIBED', label: 'Sản phẩm không đúng mô tả', requiresNote: false },
-  { code: 'DEFECT_AT_HANDOVER', label: 'Phát hiện lỗi khi nhận hàng', requiresNote: false },
-  { code: 'COMBO_MISSING_ITEM', label: 'Thiếu món trong bộ combo', requiresNote: false },
-  { code: 'MUTUAL_AGREEMENT', label: 'Hai bên thống nhất hủy', requiresNote: false },
-  { code: 'OTHER', label: 'Lý do khác', requiresNote: true },
+  { code: 'ITEM_NOT_AS_DESCRIBED', get label() { return translate('Sản phẩm không đúng mô tả'); }, requiresNote: false },
+  { code: 'DEFECT_AT_HANDOVER', get label() { return translate('Phát hiện lỗi khi nhận hàng'); }, requiresNote: false },
+  { code: 'COMBO_MISSING_ITEM', get label() { return translate('Thiếu món trong bộ combo'); }, requiresNote: false },
+  { code: 'MUTUAL_AGREEMENT', get label() { return translate('Hai bên thống nhất hủy'); }, requiresNote: false },
+  { code: 'OTHER', get label() { return translate('Lý do khác'); }, requiresNote: true },
 ];
 
 export const CANCEL_REASON_LABELS: Record<CancelReasonCode, string> = {
-  ITEM_NOT_AS_DESCRIBED: 'Sản phẩm không đúng mô tả',
-  DEFECT_AT_HANDOVER: 'Phát hiện lỗi khi nhận hàng',
-  COMBO_MISSING_ITEM: 'Thiếu món trong bộ combo',
-  MUTUAL_AGREEMENT: 'Hai bên thống nhất hủy',
-  OTHER: 'Lý do khác',
+  get ITEM_NOT_AS_DESCRIBED() { return translate('Sản phẩm không đúng mô tả'); },
+  get DEFECT_AT_HANDOVER() { return translate('Phát hiện lỗi khi nhận hàng'); },
+  get COMBO_MISSING_ITEM() { return translate('Thiếu món trong bộ combo'); },
+  get MUTUAL_AGREEMENT() { return translate('Hai bên thống nhất hủy'); },
+  get OTHER() { return translate('Lý do khác'); },
 };
 
 export const CANCEL_STATUS_LABELS: Record<CancelRequestStatus, string> = {
-  CHO_XAC_NHAN: 'Chờ phản hồi',
-  DONG_Y: 'Đã đồng ý hủy',
-  TU_CHOI: 'Đã từ chối',
-  DA_DONG_DO_HOAN_TAT: 'Đã hoàn tất',
+  get CHO_XAC_NHAN() { return translate('Chờ phản hồi'); },
+  get DONG_Y() { return translate('Đã đồng ý hủy'); },
+  get TU_CHOI() { return translate('Đã từ chối'); },
+  get DA_DONG_DO_HOAN_TAT() { return translate('Đã hoàn tất'); },
 };
 
 export const ESCALATION_REASON_LABELS: Record<EscalationReason, string> = {
-  OVERDUE_24H: 'Quá 24 giờ chưa xác nhận nhận hàng',
-  CANCEL_DISPUTE: 'Chưa thống nhất yêu cầu hủy',
+  get OVERDUE_24H() { return translate('Quá 24 giờ chưa xác nhận nhận hàng'); },
+  get CANCEL_DISPUTE() { return translate('Chưa thống nhất yêu cầu hủy'); },
 };
 
 export const TIMELINE_ACTOR_LABELS: Record<TimelineActorRole, string> = {
-  SELLER: 'Người bán',
-  BUYER: 'Người mua',
-  SYSTEM: 'Hệ thống',
-  MODERATOR: 'Kiểm duyệt',
+  get SELLER() { return translate('Người bán'); },
+  get BUYER() { return translate('Người mua'); },
+  get SYSTEM() { return translate('Hệ thống'); },
+  get MODERATOR() { return translate('Kiểm duyệt'); },
 };
 
 const TIMELINE_ACTION_LABELS: Record<string, string> = {
-  ORDER_CREATED: 'Tạo giao dịch',
-  RESERVATION_ACCEPTED: 'Chấp nhận giữ chỗ',
-  DELIVERY_STARTED: 'Bắt đầu giao hàng',
-  REPORT_DELIVERED: 'Đã báo giao',
-  DELIVERY_REPORTED: 'Đã báo giao',
-  HANDOVER_REPORTED: 'Đã báo giao',
-  DELIVERED_REPORTED: 'Đã báo giao',
-  OTP_ISSUED: 'Đã gửi mã xác nhận',
-  OTP_REISSUED: 'Đã gửi lại mã',
-  OTP_VERIFIED: 'Đã xác nhận nhận hàng',
-  COMPLETED_BY_OTP: 'Đã hoàn tất giao dịch',
-  OTP_ATTEMPTS_EXCEEDED: 'Nhập sai mã 5 lần',
-  OTP_LOCKED_MAX_ATTEMPTS: 'Nhập sai mã 5 lần',
-  TRANSACTION_COMPLETED: 'Đã hoàn tất giao dịch',
-  CANCEL_REQUESTED: 'Yêu cầu hủy giao dịch',
-  CANCEL_AGREED: 'Đồng ý hủy giao dịch',
-  CANCEL_REJECTED: 'Từ chối yêu cầu hủy',
-  TRANSACTION_CANCELLED: 'Đã hủy giao dịch',
-  AUTO_ESCALATED_OVERDUE_24H: 'Chuyển kiểm duyệt sau 24 giờ',
-  ESCALATED_OVERDUE_24H: 'Chuyển kiểm duyệt sau 24 giờ',
-  ESCALATED_CANCEL_DISPUTE: 'Chuyển kiểm duyệt xem xét',
-  MODERATOR_DECISION: 'Kết quả kiểm duyệt',
+  get ORDER_CREATED() { return translate('Tạo giao dịch'); },
+  get RESERVATION_ACCEPTED() { return translate('Chấp nhận giữ chỗ'); },
+  get DELIVERY_STARTED() { return translate('Bắt đầu giao hàng'); },
+  get REPORT_DELIVERED() { return translate('Đã báo giao'); },
+  get DELIVERY_REPORTED() { return translate('Đã báo giao'); },
+  get HANDOVER_REPORTED() { return translate('Đã báo giao'); },
+  get DELIVERED_REPORTED() { return translate('Đã báo giao'); },
+  get OTP_ISSUED() { return translate('Đã gửi mã xác nhận'); },
+  get OTP_REISSUED() { return translate('Đã gửi lại mã'); },
+  get OTP_VERIFIED() { return translate('Đã xác nhận nhận hàng'); },
+  get COMPLETED_BY_OTP() { return translate('Đã hoàn tất giao dịch'); },
+  get OTP_ATTEMPTS_EXCEEDED() { return translate('Nhập sai mã 5 lần'); },
+  get OTP_LOCKED_MAX_ATTEMPTS() { return translate('Nhập sai mã 5 lần'); },
+  get TRANSACTION_COMPLETED() { return translate('Đã hoàn tất giao dịch'); },
+  get CANCEL_REQUESTED() { return translate('Yêu cầu hủy giao dịch'); },
+  get CANCEL_AGREED() { return translate('Đồng ý hủy giao dịch'); },
+  get CANCEL_REJECTED() { return translate('Từ chối yêu cầu hủy'); },
+  get TRANSACTION_CANCELLED() { return translate('Đã hủy giao dịch'); },
+  get AUTO_ESCALATED_OVERDUE_24H() { return translate('Chuyển kiểm duyệt sau 24 giờ'); },
+  get ESCALATED_OVERDUE_24H() { return translate('Chuyển kiểm duyệt sau 24 giờ'); },
+  get ESCALATED_CANCEL_DISPUTE() { return translate('Chuyển kiểm duyệt xem xét'); },
+  get MODERATOR_DECISION() { return translate('Kết quả kiểm duyệt'); },
 };
 
 export function mapTransactionStatusLabel(status: string | null | undefined): string {
-  if (!status || typeof status !== 'string') return 'Không xác định';
+  if (!status || typeof status !== 'string') return translate('Không xác định');
   const key = status.trim().toUpperCase() as TransactionStatus;
   if (key in TRANSACTION_STATUS_META) {
     return TRANSACTION_STATUS_META[key].label;
   }
-  return 'Không xác định';
+  return translate('Không xác định');
 }
 
 export function mapTimelineActionLabel(action: string | null | undefined): string {
-  if (!action || typeof action !== 'string') return 'Cập nhật trạng thái';
+  if (!action || typeof action !== 'string') return translate('Cập nhật trạng thái');
   const key = action.trim().toUpperCase();
   if (key in TIMELINE_ACTION_LABELS) {
     return TIMELINE_ACTION_LABELS[key];
   }
   if (/^[A-Z0-9_]+$/.test(action.trim())) {
-    return 'Cập nhật giao dịch';
+    return translate('Cập nhật giao dịch');
   }
   return action.trim();
 }
@@ -354,9 +355,9 @@ export function mapCancelReasonLabel(code: string | null | undefined, fallback?:
   if (fallback && fallback.trim() && !/^[A-Z0-9_]+$/.test(fallback.trim())) {
     return fallback.trim();
   }
-  if (!code) return 'Lý do khác';
+  if (!code) return translate('Lý do khác');
   const key = code.trim().toUpperCase() as CancelReasonCode;
-  return CANCEL_REASON_LABELS[key] ?? 'Lý do khác';
+  return CANCEL_REASON_LABELS[key] ?? translate('Lý do khác');
 }
 
 export function formatTransactionDateTime(iso: string | null | undefined): string {
@@ -364,7 +365,7 @@ export function formatTransactionDateTime(iso: string | null | undefined): strin
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return '';
   try {
-    return new Intl.DateTimeFormat('vi-VN', {
+    return new Intl.DateTimeFormat(locale(), {
       hour: '2-digit',
       minute: '2-digit',
       day: '2-digit',
@@ -425,12 +426,12 @@ export function formatFileSize(bytes: number | null | undefined): string {
 }
 
 export function formatMimeShort(contentType: string | null | undefined): string {
-  if (!contentType) return 'Ảnh';
+  if (!contentType) return translate('Ảnh');
   const normalized = contentType.trim().toLowerCase();
   if (normalized.includes('jpeg') || normalized.includes('jpg')) return 'JPEG';
   if (normalized.includes('png')) return 'PNG';
   if (normalized.includes('webp')) return 'WebP';
-  return 'Ảnh';
+  return translate('Ảnh');
 }
 
 export function formatEscalationCountdown(totalSeconds: number): string {
@@ -456,14 +457,14 @@ export function formatRelativeTime(
   if (Number.isNaN(ts)) return '';
   const diffSec = Math.floor((nowMs - ts) / 1000);
   if (diffSec < 0) return formatTransactionDateTime(iso);
-  if (diffSec < 60) return 'Vừa xong';
+  if (diffSec < 60) return translate('Vừa xong');
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} phút trước`;
+  if (diffMin < 60) return translate('{0} phút trước', diffMin);
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr} giờ trước`;
+  if (diffHr < 24) return translate('{0} giờ trước', diffHr);
   const diffDay = Math.floor(diffHr / 24);
-  if (diffDay === 1) return 'Hôm qua';
-  if (diffDay < 7) return `${diffDay} ngày trước`;
+  if (diffDay === 1) return translate('Hôm qua');
+  if (diffDay < 7) return translate('{0} ngày trước', diffDay);
   return formatTransactionDateTime(iso);
 }
 
@@ -596,7 +597,7 @@ function normalizeCounterparty(raw: unknown): TransactionCounterparty {
   const rec = asRecord(raw);
   return {
     id: asString(rec.id),
-    displayName: asString(rec.displayName ?? rec.display_name ?? rec.name, 'Thành viên').trim() || 'Thành viên',
+    displayName: asString(rec.displayName ?? rec.display_name ?? rec.name, translate('Thành viên')).trim() || translate('Thành viên'),
     reputationScore: Math.max(0, asNumber(rec.reputationScore ?? rec.reputation_score, 100)),
     avatarUrl: asNullableString(rec.avatarUrl ?? rec.avatar_url),
   };
@@ -610,7 +611,7 @@ function normalizeNullableCounterparty(raw: unknown): TransactionCounterparty | 
   if (!id && !name) return null;
   return {
     id: id ?? '',
-    displayName: name ?? 'Thành viên',
+    displayName: name ?? translate('Thành viên'),
     reputationScore: Math.max(0, asNumber(rec.reputationScore ?? rec.reputation_score, 100)),
     avatarUrl: asNullableString(rec.avatarUrl ?? rec.avatar_url),
   };
@@ -639,7 +640,7 @@ export function normalizeTransactionSummary(raw: unknown): TransactionSummary {
   return {
     id: asString(rec.id ?? rec.maGiaoDich ?? rec.ma_giao_dich),
     listingId: asString(rec.listingId ?? rec.listing_id ?? rec.maTin ?? rec.ma_tin),
-    listingTitle: asString(rec.listingTitle ?? rec.listing_title ?? rec.tieuDe, 'Giao dịch đồ dùng'),
+    listingTitle: asString(rec.listingTitle ?? rec.listing_title ?? rec.tieuDe, translate('Giao dịch đồ dùng')),
     listingThumbnailUrl: rawThumb ? resolveMediaUrl(rawThumb) : null,
     isCombo: asBoolean(rec.isCombo ?? rec.is_combo, false),
     isFree: asBoolean(rec.isFree ?? rec.is_free, agreedPriceVnd === 0),
@@ -832,7 +833,7 @@ export function normalizeTransactionDetail(raw: unknown): TransactionDetail {
   const rawListingStatus = asString(rawListing.status, 'GIU_CHO').toUpperCase() as ListingStatus;
   const listing: TransactionListingRef = {
     id: asString(rawListing.id ?? rec.listingId),
-    title: asString(rawListing.title ?? rec.listingTitle, 'Tin đăng'),
+    title: asString(rawListing.title ?? rec.listingTitle, translate('Tin đăng')),
     thumbnailUrl: rawListingThumb ? resolveMediaUrl(rawListingThumb) : null,
     isCombo: asBoolean(rawListing.isCombo ?? rawListing.is_combo, false),
     isFree: asBoolean(rawListing.isFree ?? rawListing.is_free, isFree),
@@ -846,7 +847,7 @@ export function normalizeTransactionDetail(raw: unknown): TransactionDetail {
     const rawItemThumb = asNullableString(item.thumbnailUrl ?? item.thumbnail_url);
     return {
       id: asString(item.id, `item-${idx}`),
-      name: asString(item.name, 'Đồ vật'),
+      name: asString(item.name, translate('Đồ vật')),
       condition: asString(item.condition),
       status: VALID_ITEM_STATUSES.has(rawItemStatus) ? rawItemStatus : 'DANG_GIU',
       thumbnailUrl: rawItemThumb ? resolveMediaUrl(rawItemThumb) : null,

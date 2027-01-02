@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../../i18n';
 // Lucian UX/UI Prompt #072 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#072
 import { useRef, useState } from 'react';
 import {
@@ -81,11 +82,12 @@ export function CollapsibleAlert({
   icon,
   onPress,
   onDismiss,
-  dismissLabel = 'Đóng thông báo',
+  dismissLabel = translate('Đóng thông báo'),
   dismissTestID,
   testID,
   style,
 }: CollapsibleAlertProps) {
+  const t = useTranslation();
   const reduceMotion = useReduceMotion();
   const [expanded, setExpanded] = useState(false);
   const [dismissing, setDismissing] = useState(false);
@@ -175,12 +177,12 @@ export function CollapsibleAlert({
               onPress={handleToggleDetails}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel={expanded ? 'Ẩn chi tiết' : 'Xem chi tiết'}
+              accessibilityLabel={expanded ? t('Ẩn chi tiết') : t('Xem chi tiết')}
               accessibilityState={{ expanded }}
               style={styles.detailsToggle}
             >
               <Text style={[styles.detailsToggleText, { color: palette.accent }]}>
-                {expanded ? 'Ẩn chi tiết' : 'Chi tiết'}
+                {expanded ? t('Ẩn chi tiết') : t('Chi tiết')}
               </Text>
               <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
                 <Icon name="chevron-down" size={13} color={palette.accent} />

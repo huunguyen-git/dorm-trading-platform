@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '../../auth/session';
@@ -41,6 +42,7 @@ export function ReviewFormSheet({
   onSubmitEdit,
   onRefreshState,
 }: ReviewFormSheetProps) {
+  const t = useTranslation();
   const existingReview = orderReviewState.review;
   const wasVisibleRef = useRef(false);
   const mountedRef = useRef(true);
@@ -175,8 +177,8 @@ export function ReviewFormSheet({
       const parsed = extractReviewApiError(
         err,
         mode === 'create'
-          ? 'Không thể gửi đánh giá lúc này. Dữ liệu đã nhập vẫn được giữ lại để bạn thử lại.'
-          : 'Không thể lưu thay đổi đánh giá. Dữ liệu đã nhập vẫn được giữ lại để bạn thử lại.',
+          ? t('Không thể gửi đánh giá lúc này. Dữ liệu đã nhập vẫn được giữ lại để bạn thử lại.')
+          : t('Không thể lưu thay đổi đánh giá. Dữ liệu đã nhập vẫn được giữ lại để bạn thử lại.'),
       );
       setSubmitError(parsed.message);
       setSubmitErrorCode(parsed.code);
@@ -196,7 +198,7 @@ export function ReviewFormSheet({
         onClose();
       } else {
         setSubmitError(
-          'Không thể tải lại trạng thái mới nhất do lỗi kết nối. Vui lòng thử lại.',
+          t('Không thể tải lại trạng thái mới nhất do lỗi kết nối. Vui lòng thử lại.'),
         );
       }
     } catch (err) {
@@ -210,7 +212,7 @@ export function ReviewFormSheet({
       }
       const parsed = extractReviewApiError(
         err,
-        'Không thể tải lại trạng thái mới nhất. Vui lòng thử lại.',
+        t('Không thể tải lại trạng thái mới nhất. Vui lòng thử lại.'),
       );
       setSubmitError(parsed.message);
     } finally {
@@ -240,11 +242,11 @@ export function ReviewFormSheet({
       onClose={() => {
         if (!isBusy) onClose();
       }}
-      title={mode === 'create' ? 'Đánh giá người bán' : 'Chỉnh sửa đánh giá'}
+      title={mode === 'create' ? t('Đánh giá người bán') : t('Chỉnh sửa đánh giá')}
       subtitle={
         mode === 'create'
-          ? 'Chia sẻ trải nghiệm thực tế sau khi giao dịch hoàn tất.'
-          : 'Cập nhật đánh giá của bạn cho giao dịch này.'
+          ? t('Chia sẻ trải nghiệm thực tế sau khi giao dịch hoàn tất.')
+          : t('Cập nhật đánh giá của bạn cho giao dịch này.')
       }
       maxHeightRatio={0.92}
       testID={mode === 'create' ? 'create-review-sheet' : 'edit-review-sheet'}
@@ -254,7 +256,7 @@ export function ReviewFormSheet({
             testID="review-form-cancel-button"
             disabled={isBusy}
             accessibilityRole="button"
-            accessibilityLabel="Hủy"
+            accessibilityLabel={t('Hủy')}
             onPress={onClose}
             style={({ pressed }) => [
               styles.secondaryBtn,
@@ -262,14 +264,14 @@ export function ReviewFormSheet({
               pressed && !isBusy && styles.pressed,
             ]}
           >
-            <Text style={styles.secondaryBtnText}>Hủy</Text>
+            <Text style={styles.secondaryBtnText}>{t('Hủy')}</Text>
           </Pressable>
 
           <Pressable
             testID="review-form-submit-button"
             disabled={isBusy}
             accessibilityRole="button"
-            accessibilityLabel={mode === 'create' ? 'Gửi đánh giá' : 'Lưu thay đổi'}
+            accessibilityLabel={mode === 'create' ? t('Gửi đánh giá') : t('Lưu thay đổi')}
             accessibilityState={{ disabled: isBusy, busy: submitting }}
             onPress={() => void handleSubmit()}
             style={({ pressed }) => [
@@ -287,11 +289,11 @@ export function ReviewFormSheet({
             <Text style={styles.primaryBtnText}>
               {submitting
                 ? mode === 'create'
-                  ? 'Đang gửi…'
-                  : 'Đang lưu…'
+                  ? t('Đang gửi…')
+                  : t('Đang lưu…')
                 : mode === 'create'
-                  ? 'Gửi đánh giá'
-                  : 'Lưu thay đổi'}
+                  ? t('Gửi đánh giá')
+                  : t('Lưu thay đổi')}
             </Text>
           </Pressable>
         </View>
@@ -306,14 +308,14 @@ export function ReviewFormSheet({
           <View style={styles.summaryMetaRow}>
             <Icon name="user" size={13} color={semantic.color.textSecondary} />
             <Text style={styles.summaryMetaText}>
-              Người bán: {orderReviewState.seller.displayName}
+              {t('Người bán:')} {orderReviewState.seller.displayName}
             </Text>
           </View>
           {orderReviewState.completedAt ? (
             <View style={styles.summaryMetaRow}>
               <Icon name="check-circle" size={13} color={semantic.color.success} />
               <Text style={styles.summaryMetaText}>
-                Hoàn tất: {formatOrderDateTime(orderReviewState.completedAt)}
+                {t('Hoàn tất:')} {formatOrderDateTime(orderReviewState.completedAt)}
               </Text>
             </View>
           ) : null}
@@ -351,7 +353,7 @@ export function ReviewFormSheet({
             tone="danger"
             message={submitError}
             actionLabel={
-              isConflictOrAlreadyExists ? 'Tải lại trạng thái mới nhất' : undefined
+              isConflictOrAlreadyExists ? t('Tải lại trạng thái mới nhất') : undefined
             }
             actionTestID={isConflictOrAlreadyExists ? 'review-form-refresh-conflict' : undefined}
             onActionPress={
@@ -363,7 +365,7 @@ export function ReviewFormSheet({
         {/* Interactive 1-5 Star Picker */}
         <View style={styles.fieldGroup}>
           <View style={styles.ratingLabelRow}>
-            <Text style={styles.fieldLabel}>Mức độ hài lòng *</Text>
+            <Text style={styles.fieldLabel}>{t('Mức độ hài lòng *')}</Text>
             <Text style={styles.ratingReadableText} testID="review-selected-rating-label">
               {rating} sao · {ratingMeta.label}
             </Text>
@@ -392,8 +394,8 @@ export function ReviewFormSheet({
         {/* Quick Review Tags (Shopee / TikTok Shop style) */}
         <View style={styles.quickTagsWrap} testID="review-quick-tags">
           {(rating >= 4
-            ? ['Đúng mô tả', 'Giao đúng hẹn', 'Thân thiện', 'Đồ còn rất mới']
-            : ['Chưa đúng mô tả', 'Giao trễ hẹn', 'Thiếu phụ kiện']
+            ? [t('Đúng mô tả'), t('Giao đúng hẹn'), t('Thân thiện'), t('Đồ còn rất mới')]
+            : [t('Chưa đúng mô tả'), t('Giao trễ hẹn'), t('Thiếu phụ kiện')]
           ).map((tag) => {
             const active = comment.includes(tag);
             return (
@@ -427,16 +429,16 @@ export function ReviewFormSheet({
             testID="review-comment-input"
             label={
               requiresDetails
-                ? 'Nhận xét chi tiết (bắt buộc nếu không có bằng chứng)'
-                : 'Nhận xét (tùy chọn)'
+                ? t('Nhận xét chi tiết (bắt buộc nếu không có bằng chứng)')
+                : t('Nhận xét (tùy chọn)')
             }
             required={requiresDetails && evidence.length === 0}
             placeholder={
               requiresDetails
-                ? 'Mô tả cụ thể vấn đề gặp phải trong giao dịch…'
-                : 'Chia sẻ thêm về chất lượng đồ vật và thái độ giao dịch…'
+                ? t('Mô tả cụ thể vấn đề gặp phải trong giao dịch…')
+                : t('Chia sẻ thêm về chất lượng đồ vật và thái độ giao dịch…')
             }
-            helperText={`${comment.trim().length}/${MAX_REVIEW_COMMENT_LENGTH} ký tự`}
+            helperText={t('{0}/{1} ký tự', comment.trim().length, MAX_REVIEW_COMMENT_LENGTH)}
             multiline
             maxLength={MAX_REVIEW_COMMENT_LENGTH}
             value={comment}

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { primitive, semantic } from '../../theme';
@@ -27,6 +28,7 @@ export function StarRatingRow({
   showNumeric = false,
   testIDPrefix = 'star-rating',
 }: StarRatingRowProps) {
+  const t = useTranslation();
   const iconSize = ICON_SIZES[size];
   const roundedValue = Math.max(0, Math.min(5, Math.round(value)));
 
@@ -34,7 +36,7 @@ export function StarRatingRow({
     return (
       <View
         style={styles.readOnlyRow}
-        accessibilityLabel={`${value} trên 5 sao`}
+        accessibilityLabel={t('{0} trên 5 sao', value)}
         testID={testIDPrefix}
       >
         {[1, 2, 3, 4, 5].map((star) => {
@@ -75,7 +77,7 @@ export function StarRatingRow({
             testID={`${testIDPrefix}-${star}`}
             disabled={disabled}
             accessibilityRole="radio"
-            accessibilityLabel={`Chọn ${star} sao`}
+            accessibilityLabel={t('Chọn {0} sao', star)}
             accessibilityState={{ selected, disabled }}
             onPress={() => onChange(star)}
             style={({ pressed }) => [

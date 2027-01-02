@@ -1,3 +1,4 @@
+import { translate } from '../i18n';
 import { toByteArray } from 'base64-js';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
@@ -120,8 +121,8 @@ export async function ensureAndroidChannels(): Promise<void> {
     const publicVisibility = Notifications.AndroidNotificationVisibility?.PUBLIC;
     await Promise.all([
       Notifications.setNotificationChannelAsync('orders', {
-        name: 'Giữ chỗ & Giao dịch',
-        description: 'Cập nhật yêu cầu giữ chỗ, lịch hẹn, mã xác nhận giao hàng và trạng thái đơn.',
+        name: translate('Giữ chỗ & Giao dịch'),
+        description: translate('Cập nhật yêu cầu giữ chỗ, lịch hẹn, mã xác nhận giao hàng và trạng thái đơn.'),
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 220, 120, 220],
         enableVibrate: true,
@@ -131,8 +132,8 @@ export async function ensureAndroidChannels(): Promise<void> {
         ...(publicVisibility !== undefined ? { lockscreenVisibility: publicVisibility } : {}),
       }),
       Notifications.setNotificationChannelAsync('messages', {
-        name: 'Tin nhắn mới',
-        description: 'Thông báo khi người mua hoặc người bán nhắn tin, trả giá cho bạn.',
+        name: translate('Tin nhắn mới'),
+        description: translate('Thông báo khi người mua hoặc người bán nhắn tin, trả giá cho bạn.'),
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 180],
         enableVibrate: true,
@@ -142,8 +143,8 @@ export async function ensureAndroidChannels(): Promise<void> {
         ...(publicVisibility !== undefined ? { lockscreenVisibility: publicVisibility } : {}),
       }),
       Notifications.setNotificationChannelAsync('general', {
-        name: 'Thông báo chung',
-        description: 'Cập nhật tin đăng, đánh giá và thông tin tài khoản UniPass.',
+        name: translate('Thông báo chung'),
+        description: translate('Cập nhật tin đăng, đánh giá và thông tin tài khoản UniPass.'),
         importance: Notifications.AndroidImportance.DEFAULT,
         enableVibrate: true,
         showBadge: true,
@@ -269,7 +270,7 @@ export async function presentLocalPushNotification(
       content: {
         title: 'UniPass',
         // Keep OS tray text Zero-PII/generic; detailed text stays inside authenticated app UI.
-        body: isOrderChannel ? 'Bạn có cập nhật đơn hàng mới.' : 'Bạn có thông báo mới.',
+        body: isOrderChannel ? translate('Bạn có cập nhật đơn hàng mới.') : translate('Bạn có thông báo mới.'),
         sound: true,
         ...(priority ? { priority } : {}),
         data: {
@@ -307,7 +308,7 @@ export async function presentLocalMessageNotification(
     await Notifications.scheduleNotificationAsync({
       content: {
         title: 'UniPass',
-        body: 'Bạn có tin nhắn mới trong hộp thư.',
+        body: translate('Bạn có tin nhắn mới trong hộp thư.'),
         sound: true,
         ...(priority ? { priority } : {}),
         data: {

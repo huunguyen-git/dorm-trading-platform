@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -49,6 +50,7 @@ function ListingThumb({
   token: string | null;
   badge?: ReactNode;
 }) {
+  const t = useTranslation();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -57,7 +59,7 @@ function ListingThumb({
       <Pressable
         testID={`listing-image-retry-${index}`}
         accessibilityRole="button"
-        accessibilityLabel={`Không tải được ảnh ${index + 1}, chạm để thử lại`}
+        accessibilityLabel={t('Không tải được ảnh {0}, chạm để thử lại', index + 1)}
         onPress={() => {
           setFailed(false);
           setAttempt((n) => n + 1);
@@ -66,9 +68,9 @@ function ListingThumb({
       >
         <Icon name="alert-triangle" size={16} color={semantic.color.textSecondary} />
         <Text style={styles.photoErrorText} numberOfLines={2}>
-          Không tải được ảnh
+          {t('Không tải được ảnh')}
         </Text>
-        <Text style={styles.photoRetryText}>Thử lại</Text>
+        <Text style={styles.photoRetryText}>{t('Thử lại')}</Text>
       </Pressable>
     );
   }
@@ -82,7 +84,7 @@ function ListingThumb({
         style={styles.photoImage}
         resizeMode="cover"
         onError={() => setFailed(true)}
-        accessibilityLabel={`Ảnh tin đăng ${index + 1}`}
+        accessibilityLabel={t('Ảnh tin đăng {0}', index + 1)}
       />
       {badge}
     </>
@@ -100,6 +102,7 @@ export default function ListingImageManager({
   usingInventoryDefaults = false,
   onRestoreInventoryImages,
 }: ListingImageManagerProps) {
+  const t = useTranslation();
   const token = useSession((s) => s.token);
   const [uploading, setUploading] = useState(false);
   const [localError, setLocalError] = useState('');
@@ -158,7 +161,7 @@ export default function ListingImageManager({
     setLocalError('');
     const currentRemaining = Math.max(0, maxImages - latestImagesRef.current.length);
     if (currentRemaining <= 0) {
-      setLocalError(`Bạn chỉ có thể đính kèm tối đa ${maxImages} ảnh thực tế cho mỗi tin đăng.`);
+      setLocalError(t('Bạn chỉ có thể đính kèm tối đa {0} ảnh thực tế cho mỗi tin đăng.', maxImages));
       return;
     }
 
@@ -170,12 +173,12 @@ export default function ListingImageManager({
       setUploadFlag(true);
       const uploaded = await uploadListingImages(picked);
       if (uploaded.length === 0) {
-        setLocalError('Không nhận được đường dẫn ảnh sau khi tải lên. Vui lòng thử lại.');
+        setLocalError(t('Không nhận được đường dẫn ảnh sau khi tải lên. Vui lòng thử lại.'));
         return;
       }
       appendUniqueUrls(uploaded.map((item) => item.url));
     } catch (err) {
-      handleUploadFailure(err, 'Không thể chọn hoặc tải ảnh từ thư viện lên máy chủ.');
+      handleUploadFailure(err, t('Không thể chọn hoặc tải ảnh từ thư viện lên máy chủ.'));
     } finally {
       pickerInFlightRef.current = false;
       setUploadFlag(false);
@@ -187,7 +190,7 @@ export default function ListingImageManager({
     setLocalError('');
     const currentRemaining = Math.max(0, maxImages - latestImagesRef.current.length);
     if (currentRemaining <= 0) {
-      setLocalError(`Bạn chỉ có thể đính kèm tối đa ${maxImages} ảnh thực tế cho mỗi tin đăng.`);
+      setLocalError(t('Bạn chỉ có thể đính kèm tối đa {0} ảnh thực tế cho mỗi tin đăng.', maxImages));
       return;
     }
 
@@ -199,12 +202,12 @@ export default function ListingImageManager({
       setUploadFlag(true);
       const uploaded = await uploadListingImages([photo]);
       if (uploaded.length === 0) {
-        setLocalError('Không nhận được đường dẫn ảnh sau khi chụp. Vui lòng thử lại.');
+        setLocalError(t('Không nhận được đường dẫn ảnh sau khi chụp. Vui lòng thử lại.'));
         return;
       }
       appendUniqueUrls(uploaded.map((item) => item.url));
     } catch (err) {
-      handleUploadFailure(err, 'Không thể chụp hoặc tải ảnh lên máy chủ.');
+      handleUploadFailure(err, t('Không thể chụp hoặc tải ảnh lên máy chủ.'));
     } finally {
       pickerInFlightRef.current = false;
       setUploadFlag(false);
@@ -214,18 +217,18 @@ export default function ListingImageManager({
   const handleAddLink = () => {
     setLocalError('');
     if (remainingSlots <= 0) {
-      setLocalError(`Bạn chỉ có thể đính kèm tối đa ${maxImages} ảnh thực tế cho mỗi tin đăng.`);
+      setLocalError(t('Bạn chỉ có thể đính kèm tối đa {0} ảnh thực tế cho mỗi tin đăng.', maxImages));
       return;
     }
     const validation = validateImageUrl(linkDraft);
     if (!validation.valid) {
-      setLocalError(validation.error ?? 'Đường dẫn ảnh không hợp lệ.');
+      setLocalError(validation.error ?? t('Đường dẫn ảnh không hợp lệ.'));
       return;
     }
     const cleaned = linkDraft.trim();
     const cleanedCanonical = toPersistableMediaUrl(cleaned);
     if (images.some((existing) => toPersistableMediaUrl(existing) === cleanedCanonical)) {
-      setLocalError('Ảnh này đã có trong danh sách.');
+      setLocalError(t('Ảnh này đã có trong danh sách.'));
       return;
     }
     onChange([...images, cleaned]);
@@ -250,8 +253,8 @@ export default function ListingImageManager({
   const sourceSheetOptions: ActionSheetOption[] = [
     {
       key: 'gallery',
-      label: 'Chọn từ thư viện',
-      description: `Chọn tối đa ${remainingSlots} ảnh từ máy`,
+      label: t('Chọn từ thư viện'),
+      description: t('Chọn tối đa {0} ảnh từ máy', remainingSlots),
       icon: 'image',
       disabled: !canAddMore,
       testID: 'pick-gallery-btn',
@@ -259,8 +262,8 @@ export default function ListingImageManager({
     },
     {
       key: 'camera',
-      label: 'Chụp ảnh mới',
-      description: 'Chụp trực tiếp tình trạng đồ vật',
+      label: t('Chụp ảnh mới'),
+      description: t('Chụp trực tiếp tình trạng đồ vật'),
       icon: 'camera',
       disabled: !canAddMore,
       testID: 'take-photo-btn',
@@ -268,8 +271,8 @@ export default function ListingImageManager({
     },
     {
       key: 'link',
-      label: 'Dán liên kết ảnh',
-      description: 'Nhập đường dẫn ảnh có sẵn',
+      label: t('Dán liên kết ảnh'),
+      description: t('Nhập đường dẫn ảnh có sẵn'),
       icon: 'link',
       disabled,
       testID: 'toggle-url-input-btn',
@@ -287,7 +290,7 @@ export default function ListingImageManager({
       <View style={styles.headerRow}>
         <View style={styles.titleWrap}>
           <Text style={styles.sectionTitle} accessibilityRole="header">
-            Ảnh thực tế
+            {t('Ảnh thực tế')}
           </Text>
           <Text style={styles.requiredMark}>*</Text>
         </View>
@@ -295,27 +298,27 @@ export default function ListingImageManager({
           style={[styles.counterText, images.length > 0 && styles.counterTextActive]}
           testID="listing-image-count"
         >
-          {images.length}/{maxImages} ảnh thực tế
+          {images.length}/{maxImages} {t('ảnh thực tế')}
         </Text>
       </View>
 
       <Text style={styles.caption}>
         {usingInventoryDefaults
-          ? `Đang dùng sẵn ${images.length} ảnh từ đồ vật bạn đã chọn — không cần chụp lại. Bạn vẫn có thể chụp thêm hoặc đổi ảnh bìa.`
-          : `Cần 1–${maxImages} ảnh thực tế khi công khai (JPEG, PNG, WebP, tối đa 5MB/ảnh). Ảnh đầu tiên là ảnh bìa.`}
+          ? t('Đang dùng sẵn {0} ảnh từ đồ vật bạn đã chọn — không cần chụp lại. Bạn vẫn có thể chụp thêm hoặc đổi ảnh bìa.', images.length)
+          : t('Cần 1–{0} ảnh thực tế khi công khai (JPEG, PNG, WebP, tối đa 5MB/ảnh). Ảnh đầu tiên là ảnh bìa.', maxImages)}
       </Text>
 
       {usingInventoryDefaults ? (
         <View style={styles.inventoryDefaultBanner} testID="using-inventory-images-pill">
           <Icon name="check-circle" size={14} color={semantic.color.freeFg} />
-          <Text style={styles.inventoryDefaultText}>Đã lấy tự động ảnh từ đồ vật</Text>
+          <Text style={styles.inventoryDefaultText}>{t('Đã lấy tự động ảnh từ đồ vật')}</Text>
         </View>
       ) : null}
 
       {uploading ? (
         <View style={styles.uploadingRow} testID="listing-image-uploading">
           <ActivityIndicator color={semantic.color.accent} size="small" />
-          <Text style={styles.uploadingText}>Đang tải ảnh lên máy chủ...</Text>
+          <Text style={styles.uploadingText}>{t('Đang tải ảnh lên máy chủ...')}</Text>
         </View>
       ) : null}
 
@@ -327,7 +330,7 @@ export default function ListingImageManager({
         <Pressable
           testID="add-photo-tile"
           accessibilityRole="button"
-          accessibilityLabel="Thêm ảnh thực tế"
+          accessibilityLabel={t('Thêm ảnh thực tế')}
           accessibilityState={{ disabled: !canAddMore }}
           disabled={!canAddMore}
           onPress={() => {
@@ -345,7 +348,7 @@ export default function ListingImageManager({
             size={20}
             color={canAddMore ? semantic.color.accent : semantic.color.textSecondary}
           />
-          <Text style={styles.addTileLabel}>Thêm ảnh</Text>
+          <Text style={styles.addTileLabel}>{t('Thêm ảnh')}</Text>
           <Text style={styles.addTileCount}>
             {images.length}/{maxImages}
           </Text>
@@ -369,7 +372,7 @@ export default function ListingImageManager({
                   badge={
                     index === 0 ? (
                       <View style={styles.coverPill} testID="listing-image-cover-badge">
-                        <Text style={styles.coverPillText}>Ảnh bìa</Text>
+                        <Text style={styles.coverPillText}>{t('Ảnh bìa')}</Text>
                       </View>
                     ) : null
                   }
@@ -379,7 +382,7 @@ export default function ListingImageManager({
                   testID={`remove-image-${index}`}
                   hitSlop={6}
                   accessibilityRole="button"
-                  accessibilityLabel={`Xóa ảnh ${index + 1}`}
+                  accessibilityLabel={t('Xóa ảnh {0}', index + 1)}
                   accessibilityState={{ disabled: busyOrDisabled }}
                   disabled={busyOrDisabled}
                   onPress={() => handleRemove(index)}
@@ -399,7 +402,7 @@ export default function ListingImageManager({
                     testID={`listing-image-move-left-${index}`}
                     hitSlop={4}
                     accessibilityRole="button"
-                    accessibilityLabel={`Di chuyển ảnh ${index + 1} sang trái`}
+                    accessibilityLabel={t('Di chuyển ảnh {0} sang trái', index + 1)}
                     accessibilityState={{ disabled: !canMoveLeft }}
                     disabled={!canMoveLeft}
                     onPress={() => handleMove(index, -1)}
@@ -415,7 +418,7 @@ export default function ListingImageManager({
                     testID={`listing-image-move-right-${index}`}
                     hitSlop={4}
                     accessibilityRole="button"
-                    accessibilityLabel={`Di chuyển ảnh ${index + 1} sang phải`}
+                    accessibilityLabel={t('Di chuyển ảnh {0} sang phải', index + 1)}
                     accessibilityState={{ disabled: !canMoveRight }}
                     disabled={!canMoveRight}
                     onPress={() => handleMove(index, 1)}
@@ -436,7 +439,7 @@ export default function ListingImageManager({
 
       {images.length === 0 ? (
         <Text style={styles.emptyHint} testID="listing-image-empty">
-          Chưa có ảnh nào. Hãy chọn từ thư viện, chụp ảnh mới hoặc dán liên kết ảnh.
+          {t('Chưa có ảnh nào. Hãy chọn từ thư viện, chụp ảnh mới hoặc dán liên kết ảnh.')}
         </Text>
       ) : null}
 
@@ -444,7 +447,7 @@ export default function ListingImageManager({
         <Pressable
           testID="listing-pick-library-btn"
           accessibilityRole="button"
-          accessibilityLabel="Thư viện"
+          accessibilityLabel={t('Thư viện')}
           accessibilityState={{ disabled: !canAddMore, busy: uploading }}
           disabled={!canAddMore}
           onPress={() => void handlePickFromLibrary()}
@@ -455,13 +458,13 @@ export default function ListingImageManager({
           ]}
         >
           <Icon name="image" size={15} color={semantic.color.textPrimary} />
-          <Text style={styles.quickActionText}>Thư viện</Text>
+          <Text style={styles.quickActionText}>{t('Thư viện')}</Text>
         </Pressable>
 
         <Pressable
           testID="listing-take-photo-btn"
           accessibilityRole="button"
-          accessibilityLabel="Chụp ảnh"
+          accessibilityLabel={t('Chụp ảnh')}
           accessibilityState={{ disabled: !canAddMore }}
           disabled={!canAddMore}
           onPress={() => void handleTakePhoto()}
@@ -472,13 +475,13 @@ export default function ListingImageManager({
           ]}
         >
           <Icon name="camera" size={15} color={semantic.color.textPrimary} />
-          <Text style={styles.quickActionText}>Chụp ảnh</Text>
+          <Text style={styles.quickActionText}>{t('Chụp ảnh')}</Text>
         </Pressable>
 
         <Pressable
           testID="listing-toggle-url-input"
           accessibilityRole="button"
-          accessibilityLabel="Liên kết"
+          accessibilityLabel={t('Liên kết')}
           accessibilityState={{ expanded: showLinkInput, disabled }}
           disabled={disabled}
           onPress={() => {
@@ -500,7 +503,7 @@ export default function ListingImageManager({
           <Text
             style={[styles.quickActionText, showLinkInput && styles.quickActionTextActive]}
           >
-            Liên kết
+            {t('Liên kết')}
           </Text>
         </Pressable>
 
@@ -508,7 +511,7 @@ export default function ListingImageManager({
           <Pressable
             testID="restore-inventory-images-btn"
             accessibilityRole="button"
-            accessibilityLabel="Dùng ảnh đồ vật"
+            accessibilityLabel={t('Dùng ảnh đồ vật')}
             disabled={disabled}
             onPress={onRestoreInventoryImages}
             style={({ pressed }) => [
@@ -520,7 +523,7 @@ export default function ListingImageManager({
           >
             <Icon name="package" size={15} color={semantic.color.accent} />
             <Text style={[styles.quickActionText, styles.quickActionTextActive]}>
-              Dùng ảnh đồ vật
+              {t('Dùng ảnh đồ vật')}
             </Text>
           </Pressable>
         ) : null}
@@ -530,8 +533,8 @@ export default function ListingImageManager({
         <View style={styles.linkInputRow}>
           <TextInput
             testID="listing-image-url-input"
-            accessibilityLabel="Đường dẫn ảnh"
-            placeholder="Dán liên kết ảnh (https://...)"
+            accessibilityLabel={t('Đường dẫn ảnh')}
+            placeholder={t('Dán liên kết ảnh (https://...)')}
             placeholderTextColor={semantic.color.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}
@@ -546,7 +549,7 @@ export default function ListingImageManager({
           <Pressable
             testID="listing-add-url-btn"
             accessibilityRole="button"
-            accessibilityLabel="Thêm ảnh"
+            accessibilityLabel={t('Thêm ảnh')}
             accessibilityState={{ disabled: !canAddMore || !linkDraft.trim() }}
             disabled={!canAddMore || !linkDraft.trim()}
             onPress={handleAddLink}
@@ -556,7 +559,7 @@ export default function ListingImageManager({
               pressed && canAddMore && Boolean(linkDraft.trim()) && styles.pressedState,
             ]}
           >
-            <Text style={styles.addLinkBtnText}>Thêm</Text>
+            <Text style={styles.addLinkBtnText}>{t('Thêm')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -566,10 +569,10 @@ export default function ListingImageManager({
       <ActionSheet
         visible={sourceSheetVisible}
         onClose={() => setSourceSheetVisible(false)}
-        title="Thêm ảnh thực tế"
-        subtitle={`Còn ${remainingSlots}/${maxImages} ảnh có thể thêm`}
+        title={t('Thêm ảnh thực tế')}
+        subtitle={t('Còn {0}/{1} ảnh có thể thêm', remainingSlots, maxImages)}
         options={sourceSheetOptions}
-        cancelLabel="Hủy"
+        cancelLabel={t('Hủy')}
         testID="photo-source-sheet"
       />
     </View>

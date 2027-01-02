@@ -1,3 +1,4 @@
+import { translate, useTranslation } from '../i18n';
 import { Fragment, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -73,12 +74,12 @@ const toDraft = (p: Profile): Draft => ({
 });
 
 const STUDY_OPTIONS: { value: 'DANG_HOC' | 'DA_TOT_NGHIEP'; label: string }[] = [
-  { value: 'DANG_HOC', label: 'Đang học' },
-  { value: 'DA_TOT_NGHIEP', label: 'Đã tốt nghiệp' },
+  { value: 'DANG_HOC', get label() { return translate('Đang học'); } },
+  { value: 'DA_TOT_NGHIEP', get label() { return translate('Đã tốt nghiệp'); } },
 ];
 
 const studyLabel = (value: string | null) =>
-  value === 'DA_TOT_NGHIEP' ? 'Đã tốt nghiệp' : 'Đang học';
+  value === 'DA_TOT_NGHIEP' ? translate('Đã tốt nghiệp') : translate('Đang học');
 
 const MAX_CARD_BYTES = 5 * 1024 * 1024;
 
@@ -89,12 +90,13 @@ function sanitizeProfileError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const trimmed = raw.trim();
   if (!trimmed || trimmed.startsWith('API ')) {
-    return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    return translate('Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   return trimmed;
 }
 
 export default function ProfileScreen() {
+  const t = useTranslation();
   const nav = useNavigation<Nav>();
   const insets = useContext(SafeAreaInsetsContext);
   const token = useSession((s) => s.token);
@@ -239,7 +241,7 @@ export default function ProfileScreen() {
       if (curUser) {
         useSession.setState({ user: { ...curUser, avatarUrl: nextAvatarUrl } });
       }
-      setMessage('Đã cập nhật ảnh đại diện.');
+      setMessage(t('Đã cập nhật ảnh đại diện.'));
     } catch (e) {
       setError(sanitizeProfileError(e));
     } finally {
@@ -259,7 +261,7 @@ export default function ProfileScreen() {
       if (curUser) {
         useSession.setState({ user: { ...curUser, avatarUrl: null } });
       }
-      setMessage('Đã gỡ ảnh đại diện.');
+      setMessage(t('Đã gỡ ảnh đại diện.'));
     } catch (e) {
       setError(sanitizeProfileError(e));
     } finally {
@@ -276,12 +278,12 @@ export default function ProfileScreen() {
     if (result.canceled) return;
     const asset = result.assets[0];
     if (asset.fileSize && asset.fileSize > MAX_CARD_BYTES) {
-      setError('Ảnh thẻ tối đa 5MB.');
+      setError(t('Ảnh thẻ tối đa 5MB.'));
       return;
     }
     const type = asset.mimeType ?? 'image/jpeg';
     if (type !== 'image/jpeg' && type !== 'image/png') {
-      setError('Ảnh thẻ chỉ nhận JPEG hoặc PNG.');
+      setError(t('Ảnh thẻ chỉ nhận JPEG hoặc PNG.'));
       return;
     }
     setPick({ uri: asset.uri, name: asset.fileName ?? 'the-sinh-vien.jpg', type });
@@ -294,10 +296,10 @@ export default function ProfileScreen() {
     setMessage('');
     try {
       if (!draft.name.trim() || !draft.studentId.trim()) {
-        throw new Error('Nhập họ tên và MSSV.');
+        throw new Error(t('Nhập họ tên và MSSV.'));
       }
       if (draft.phone.trim() && !/^\+?[0-9][0-9 -]{7,19}$/.test(draft.phone.trim())) {
-        throw new Error('Số điện thoại không hợp lệ.');
+        throw new Error(t('Số điện thoại không hợp lệ.'));
       }
       const body = Object.fromEntries(
         Object.entries(draft).map(([key, value]) => [key, value.trim()]),
@@ -321,8 +323,8 @@ export default function ProfileScreen() {
       setEditing(false);
       setMessage(
         fresh.profileStatus === 'CHO_DUYET'
-          ? 'Đã lưu. Thông tin định danh đang chờ kiểm duyệt.'
-          : 'Đã lưu hồ sơ.',
+          ? t('Đã lưu. Thông tin định danh đang chờ kiểm duyệt.')
+          : t('Đã lưu hồ sơ.'),
       );
     } catch (e) {
       if (typeof RestrictedAccountError === 'function' && e instanceof RestrictedAccountError) {
@@ -371,7 +373,7 @@ export default function ProfileScreen() {
     }
   }
 
-  const displayName = profile?.name || sessionUser?.name || 'Thành viên';
+  const displayName = profile?.name || sessionUser?.name || t('Thành viên');
   const displayEmail = sessionUser?.email ?? profile?.email ?? '';
   const displayStudentId = profile?.studentId || sessionUser?.studentId || '';
   const activeAvatarUri = profile?.avatarUrl ?? sessionUser?.avatarUrl ?? null;
@@ -399,7 +401,7 @@ export default function ProfileScreen() {
     {
       key: 'library',
       testID: 'avatar-option-library',
-      label: 'Chọn ảnh từ thư viện',
+      label: t('Chọn ảnh từ thư viện'),
       icon: 'image',
       disabled: isLocked || avatarBusy,
       onPress: () => scheduleAfterSheetClose(() => void handleAvatarPick('library')),
@@ -407,7 +409,7 @@ export default function ProfileScreen() {
     {
       key: 'camera',
       testID: 'avatar-option-camera',
-      label: 'Chụp ảnh mới',
+      label: t('Chụp ảnh mới'),
       icon: 'camera',
       disabled: isLocked || avatarBusy,
       onPress: () => scheduleAfterSheetClose(() => void handleAvatarPick('camera')),
@@ -417,14 +419,14 @@ export default function ProfileScreen() {
           {
             key: 'view',
             testID: 'avatar-option-view',
-            label: 'Xem ảnh đại diện',
+            label: t('Xem ảnh đại diện'),
             icon: 'maximize-2' as const,
             onPress: () => scheduleAfterSheetClose(() => setAvatarLightboxOpen(true)),
           },
           {
             key: 'remove',
             testID: 'avatar-option-remove',
-            label: 'Gỡ ảnh đại diện',
+            label: t('Gỡ ảnh đại diện'),
             icon: 'trash-2' as const,
             destructive: true,
             disabled: isLocked || avatarBusy,
@@ -443,8 +445,8 @@ export default function ProfileScreen() {
       : '—';
   const ratingSubLabel =
     myReceivedReviews && myReceivedReviews.sellerId === profile?.id
-      ? `${myReceivedReviews.reviewCount} đánh giá`
-      : 'Chưa có đánh giá';
+      ? t('{0} đánh giá', myReceivedReviews.reviewCount)
+      : t('Chưa có đánh giá');
 
   return (
     <View style={styles.screen}>
@@ -456,13 +458,13 @@ export default function ProfileScreen() {
 
         <View style={styles.heroTopBar}>
           <Text accessibilityRole="header" style={styles.heroTitle} numberOfLines={1}>
-            Hồ sơ của bạn
+            {t('Hồ sơ của bạn')}
           </Text>
           <View style={styles.heroActions}>
             <Pressable
               testID="profile-header-notifications"
               accessibilityRole="button"
-              accessibilityLabel="Thông báo"
+              accessibilityLabel={t('Thông báo')}
               hitSlop={6}
               disabled={!isActiveMember}
               onPress={() => nav.navigate('Notifications')}
@@ -486,7 +488,7 @@ export default function ProfileScreen() {
             <Pressable
               testID="profile-header-cart"
               accessibilityRole="button"
-              accessibilityLabel="Giỏ giữ chỗ và đơn mua"
+              accessibilityLabel={t('Giỏ giữ chỗ và đơn mua')}
               hitSlop={6}
               disabled={!isActiveMember}
               onPress={() => nav.navigate('Orders', { initialRole: 'BUYER' })}
@@ -511,7 +513,7 @@ export default function ProfileScreen() {
             <Pressable
               testID="profile-header-chat"
               accessibilityRole="button"
-              accessibilityLabel="Mở hộp thư chat"
+              accessibilityLabel={t('Mở hộp thư chat')}
               hitSlop={6}
               disabled={!isActiveMember}
               onPress={() => nav.navigate('Conversations')}
@@ -535,7 +537,7 @@ export default function ProfileScreen() {
             <Pressable
               testID="profile-header-settings"
               accessibilityRole="button"
-              accessibilityLabel="Mở cài đặt"
+              accessibilityLabel={t('Mở cài đặt')}
               hitSlop={6}
               onPress={() => nav.navigate('Settings')}
               style={({ pressed }) => [styles.heroIconBtn, pressed && styles.tilePressed]}
@@ -548,7 +550,7 @@ export default function ProfileScreen() {
         <View style={styles.identityRow}>
           <UserAvatar
             testID="profile-avatar-btn"
-            accessibilityLabel={isLocked ? 'Ảnh đại diện' : 'Thay đổi ảnh đại diện'}
+            accessibilityLabel={isLocked ? t('Ảnh đại diện') : t('Thay đổi ảnh đại diện')}
             size={68}
             tone="inverse"
             ring
@@ -575,7 +577,7 @@ export default function ProfileScreen() {
               {isLocked ? (
                 <View style={styles.heroPillWarn}>
                   <Icon name="lock" size={11} color={semantic.color.textInverse} />
-                  <Text style={styles.heroPillText}>Tài khoản bị khóa</Text>
+                  <Text style={styles.heroPillText}>{t('Tài khoản bị khóa')}</Text>
                 </View>
               ) : status ? (
                 <View style={styles.heroPill}>
@@ -599,7 +601,7 @@ export default function ProfileScreen() {
           <Pressable
             testID="profile-header-logout"
             accessibilityRole="button"
-            accessibilityLabel="Đăng xuất"
+            accessibilityLabel={t('Đăng xuất')}
             hitSlop={6}
             disabled={busy || loggingOut}
             onPress={() => {
@@ -609,7 +611,7 @@ export default function ProfileScreen() {
             style={({ pressed }) => [styles.heroLogoutPill, pressed && styles.tilePressed]}
           >
             <Icon name="log-out" size={14} color={semantic.color.textInverse} />
-            <Text style={styles.heroLogoutText}>Đăng xuất</Text>
+            <Text style={styles.heroLogoutText}>{t('Đăng xuất')}</Text>
           </Pressable>
         </View>
       </View>
@@ -633,24 +635,24 @@ export default function ProfileScreen() {
         {loading ? (
           <View style={styles.centerState}>
             <ActivityIndicator size="small" color={semantic.color.accent} />
-            <Text style={styles.centerStateText}>Đang tải hồ sơ…</Text>
+            <Text style={styles.centerStateText}>{t('Đang tải hồ sơ…')}</Text>
           </View>
         ) : !profile ? (
           <View style={styles.surfaceSection}>
             <RestrictedAccountNotice />
-            <Notice message={error || 'Không tải được hồ sơ.'} error />
+            <Notice message={error || t('Không tải được hồ sơ.')} error />
             <View style={styles.actionStack}>
               {canOpenRestrictedReviews ? (
                 <Action
-                  title="Đánh giá & Khiếu nại"
+                  title={t('Đánh giá & Khiếu nại')}
                   variant="secondary"
                   testID="profile-locked-shortcut-reviews"
                   onPress={() => nav.navigate('MyReviews')}
                 />
               ) : null}
-              <Action title="Thử lại" onPress={() => void load()} />
+              <Action title={t('Thử lại')} onPress={() => void load()} />
               <Action
-                title="Về trang tin đăng"
+                title={t('Về trang tin đăng')}
                 variant="secondary"
                 onPress={() => nav.navigate('Listings')}
               />
@@ -677,7 +679,7 @@ export default function ProfileScreen() {
 
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Mở Tin của tôi"
+                    accessibilityLabel={t('Mở Tin của tôi')}
                     onPress={() => nav.navigate('MyListings')}
                     style={({ pressed }) => [styles.metricCol, pressed && styles.tilePressed]}
                   >
@@ -688,7 +690,7 @@ export default function ProfileScreen() {
                       </Text>
                     </View>
                     <Text style={styles.metricLabel} numberOfLines={1}>
-                      Tin đang mở
+                      {t('Tin đang mở')}
                     </Text>
                   </Pressable>
 
@@ -696,7 +698,7 @@ export default function ProfileScreen() {
 
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Xem Đánh giá nhận được"
+                    accessibilityLabel={t('Xem Đánh giá nhận được')}
                     onPress={() =>
                       nav.navigate('SellerReviews', {
                         sellerId: profile.id,
@@ -721,12 +723,12 @@ export default function ProfileScreen() {
                   <StatusIndicator
                     variant="dot"
                     tone={profile.emailVerified ? 'success' : 'warning'}
-                    label={profile.emailVerified ? 'Email đã xác minh' : 'Chưa xác minh email'}
+                    label={profile.emailVerified ? t('Email đã xác minh') : t('Chưa xác minh email')}
                   />
                   <StatusIndicator
                     variant="dot"
                     tone={profile.hasStudentCard ? 'success' : 'neutral'}
-                    label={profile.hasStudentCard ? 'Đã tải ảnh thẻ SV' : 'Chưa tải ảnh thẻ SV'}
+                    label={profile.hasStudentCard ? t('Đã tải ảnh thẻ SV') : t('Chưa tải ảnh thẻ SV')}
                   />
                 </View>
               )}
@@ -754,23 +756,23 @@ export default function ProfileScreen() {
                 <RestrictedAccountNotice />
                 {status?.tone === 'danger' ? (
                   <Notice
-                    message={`Lý do từ chối: ${status.note || 'Chưa có ghi chú cụ thể.'}`}
+                    message={t('Lý do từ chối: {0}', status.note || t('Chưa có ghi chú cụ thể.'))}
                     error
                   />
                 ) : null}
                 {status?.tone === 'warn' && status.note ? <Notice message={status.note} /> : null}
                 {!isLocked && !profile.profileApproved ? (
-                  <Notice message="Bạn vẫn xem được mặt hàng và sửa hồ sơ. Cần được duyệt trước khi giao dịch." />
+                  <Notice message={t('Bạn vẫn xem được mặt hàng và sửa hồ sơ. Cần được duyệt trước khi giao dịch.')} />
                 ) : null}
                 {isLocked ? (
                   <Notice
-                    message="Tài khoản đang bị khóa nên không thể lưu thay đổi hồ sơ."
+                    message={t('Tài khoản đang bị khóa nên không thể lưu thay đổi hồ sơ.')}
                     error
                   />
                 ) : null}
                 {!profile.emailVerified ? (
                   <Action
-                    title="Xác minh email"
+                    title={t('Xác minh email')}
                     variant="secondary"
                     icon="mail"
                     disabled={busy || isLocked}
@@ -783,13 +785,13 @@ export default function ProfileScreen() {
             {/* Active Member Commerce Hub */}
             {isActiveMember ? (
               <View style={styles.sectionCard} testID="profile-commerce-hub">
-                <SectionHeading title="Hoạt động trao đổi" />
+                <SectionHeading title={t('Hoạt động trao đổi')} />
 
                 <View style={styles.hubGrid}>
                   <Pressable
                     testID="profile-shortcut-transactions"
                     accessibilityRole="button"
-                    accessibilityLabel="Mở Giao dịch của tôi"
+                    accessibilityLabel={t('Mở Giao dịch của tôi')}
                     onPress={() => nav.navigate('Transactions')}
                     style={({ pressed }) => [styles.hubTile, styles.hubTileAccent, pressed && styles.tilePressed]}
                   >
@@ -806,14 +808,14 @@ export default function ProfileScreen() {
                         />
                       ) : null}
                     </View>
-                    <Text style={styles.hubTileTitle}>Giao dịch của tôi</Text>
-                    <Text style={styles.hubTileSub} numberOfLines={1}>Bàn giao & xác nhận</Text>
+                    <Text style={styles.hubTileTitle}>{t('Giao dịch của tôi')}</Text>
+                    <Text style={styles.hubTileSub} numberOfLines={1}>{t('Bàn giao & xác nhận')}</Text>
                   </Pressable>
 
                   <Pressable
                     testID="profile-shortcut-orders"
                     accessibilityRole="button"
-                    accessibilityLabel="Mở Giữ chỗ & lịch hẹn"
+                    accessibilityLabel={t('Mở Giữ chỗ & lịch hẹn')}
                     onPress={() => nav.navigate('Orders')}
                     style={({ pressed }) => [styles.hubTile, pressed && styles.tilePressed]}
                   >
@@ -832,14 +834,14 @@ export default function ProfileScreen() {
                         </View>
                       ) : null}
                     </View>
-                    <Text style={styles.hubTileTitle}>Giữ chỗ & lịch hẹn</Text>
-                    <Text style={styles.hubTileSub} numberOfLines={1}>Duyệt & hẹn giao đồ</Text>
+                    <Text style={styles.hubTileTitle}>{t('Giữ chỗ & lịch hẹn')}</Text>
+                    <Text style={styles.hubTileSub} numberOfLines={1}>{t('Duyệt & hẹn giao đồ')}</Text>
                   </Pressable>
 
                   <Pressable
                     testID="profile-shortcut-my-listings"
                     accessibilityRole="button"
-                    accessibilityLabel="Mở Tin của tôi"
+                    accessibilityLabel={t('Mở Tin của tôi')}
                     onPress={() => nav.navigate('MyListings')}
                     style={({ pressed }) => [styles.hubTile, pressed && styles.tilePressed]}
                   >
@@ -848,14 +850,14 @@ export default function ProfileScreen() {
                         <Icon name="layers" size={18} color={semantic.color.accent} />
                       </View>
                     </View>
-                    <Text style={styles.hubTileTitle}>Tin của tôi</Text>
-                    <Text style={styles.hubTileSub} numberOfLines={1}>Quản lý & gia hạn</Text>
+                    <Text style={styles.hubTileTitle}>{t('Tin của tôi')}</Text>
+                    <Text style={styles.hubTileSub} numberOfLines={1}>{t('Quản lý & gia hạn')}</Text>
                   </Pressable>
 
                   <Pressable
                     testID="profile-shortcut-inventory"
                     accessibilityRole="button"
-                    accessibilityLabel="Mở Kho đồ cá nhân"
+                    accessibilityLabel={t('Mở Kho đồ cá nhân')}
                     onPress={() => nav.navigate('InventoryList')}
                     style={({ pressed }) => [styles.hubTile, pressed && styles.tilePressed]}
                   >
@@ -864,15 +866,15 @@ export default function ProfileScreen() {
                         <Icon name="package" size={18} color={semantic.color.freeFg} />
                       </View>
                     </View>
-                    <Text style={styles.hubTileTitle}>Kho đồ cá nhân</Text>
-                    <Text style={styles.hubTileSub} numberOfLines={1}>Tài sản muốn bán</Text>
+                    <Text style={styles.hubTileTitle}>{t('Kho đồ cá nhân')}</Text>
+                    <Text style={styles.hubTileSub} numberOfLines={1}>{t('Tài sản muốn bán')}</Text>
                   </Pressable>
                 </View>
 
                 <Pressable
                   testID="profile-shortcut-reviews"
                   accessibilityRole="button"
-                  accessibilityLabel="Xem Đánh giá nhận được"
+                  accessibilityLabel={t('Xem Đánh giá nhận được')}
                   onPress={() =>
                     nav.navigate('SellerReviews', {
                       sellerId: profile.id,
@@ -887,14 +889,14 @@ export default function ProfileScreen() {
                     <Icon name="star" size={18} color={semantic.color.ratingStar} />
                   </View>
                   <View style={styles.quickLinkTextWrap}>
-                    <Text style={styles.quickLinkTitle}>Đánh giá nhận được</Text>
+                    <Text style={styles.quickLinkTitle}>{t('Đánh giá nhận được')}</Text>
                     <Text style={styles.quickLinkSub} testID="profile-reviews-summary-sub">
                       {myReceivedReviews &&
                       myReceivedReviews.sellerId === profile.id &&
                       myReceivedReviews.reviewCount > 0 &&
                       myReceivedReviews.averageRating !== null
-                        ? `${myReceivedReviews.averageRating.toFixed(1)} · ${myReceivedReviews.reviewCount} đánh giá công khai`
-                        : 'Xem các đánh giá công khai từ người mua'}
+                        ? t('{0} · {1} đánh giá công khai', myReceivedReviews.averageRating.toFixed(1), myReceivedReviews.reviewCount)
+                        : t('Xem các đánh giá công khai từ người mua')}
                     </Text>
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
@@ -946,7 +948,7 @@ export default function ProfileScreen() {
                 <Pressable
                   testID="profile-locked-shortcut-transactions"
                   accessibilityRole="button"
-                  accessibilityLabel="Mở Giao dịch của tôi (chỉ đọc)"
+                  accessibilityLabel={t('Mở Giao dịch của tôi (chỉ đọc)')}
                   onPress={() => nav.navigate('Transactions')}
                   style={({ pressed }) => [styles.featuredLinkTile, pressed && styles.tilePressed]}
                 >
@@ -954,9 +956,9 @@ export default function ProfileScreen() {
                     <Icon name="shopping-bag" size={18} color={semantic.color.accent} />
                   </View>
                   <View style={styles.quickLinkTextWrap}>
-                    <Text style={styles.quickLinkTitle}>Giao dịch của tôi</Text>
+                    <Text style={styles.quickLinkTitle}>{t('Giao dịch của tôi')}</Text>
                     <Text style={styles.quickLinkSub}>
-                      Xem lại lịch sử bàn giao & bằng chứng (chỉ đọc)
+                      {t('Xem lại lịch sử bàn giao & bằng chứng (chỉ đọc)')}
                     </Text>
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
@@ -965,7 +967,7 @@ export default function ProfileScreen() {
                   <>
                     <HairlineDivider />
                     <Action
-                      title="Đánh giá & Khiếu nại"
+                      title={t('Đánh giá & Khiếu nại')}
                       variant="secondary"
                       testID="profile-locked-shortcut-reviews"
                       onPress={() => nav.navigate('MyReviews')}
@@ -979,13 +981,13 @@ export default function ProfileScreen() {
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeaderRow}>
                 <View style={styles.sectionHeaderText}>
-                  <Text style={styles.sectionTitle}>Thông tin cá nhân</Text>
+                  <Text style={styles.sectionTitle}>{t('Thông tin cá nhân')}</Text>
                 </View>
 
                 <Pressable
                   testID="profile-privacy-toggle"
                   accessibilityRole="button"
-                  accessibilityLabel={revealPii ? 'Ẩn thông tin nhạy cảm' : 'Hiện thông tin nhạy cảm'}
+                  accessibilityLabel={revealPii ? t('Ẩn thông tin nhạy cảm') : t('Hiện thông tin nhạy cảm')}
                   hitSlop={6}
                   onPress={() => setRevealPii((prev) => !prev)}
                   style={({ pressed }) => [styles.privacyPill, pressed && styles.tilePressed]}
@@ -995,7 +997,7 @@ export default function ProfileScreen() {
                     size={13}
                     color={semantic.color.accent}
                   />
-                  <Text style={styles.privacyPillText}>{revealPii ? 'Ẩn' : 'Hiện'}</Text>
+                  <Text style={styles.privacyPillText}>{revealPii ? t('Ẩn') : t('Hiện')}</Text>
                 </Pressable>
               </View>
 
@@ -1003,21 +1005,21 @@ export default function ProfileScreen() {
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Email</Text>
                   <Text style={styles.detailValue} numberOfLines={1} testID="profile-email-value">
-                    {revealPii ? (displayEmail || 'Chưa cập nhật') : maskEmail(displayEmail)}
+                    {revealPii ? (displayEmail || t('Chưa cập nhật')) : maskEmail(displayEmail)}
                   </Text>
                 </View>
                 <View style={[styles.detailRow, styles.detailRowBorder]}>
-                  <Text style={styles.detailLabel}>MSSV</Text>
+                  <Text style={styles.detailLabel}>{t('MSSV')}</Text>
                   <Text style={styles.detailValue} numberOfLines={1} testID="profile-student-id-value">
-                    {revealPii ? (displayStudentId || 'Chưa cập nhật') : maskStudentId(displayStudentId)}
+                    {revealPii ? (displayStudentId || t('Chưa cập nhật')) : maskStudentId(displayStudentId)}
                   </Text>
                 </View>
                 <View style={[styles.detailRow, styles.detailRowBorder]}>
-                  <Text style={styles.detailLabel}>Số điện thoại</Text>
+                  <Text style={styles.detailLabel}>{t('Số điện thoại')}</Text>
                   <Text style={styles.detailValue} numberOfLines={1} testID="profile-phone-value">
                     {profile.phone
                       ? (revealPii ? profile.phone : maskPhone(profile.phone))
-                      : 'Chưa cập nhật'}
+                      : t('Chưa cập nhật')}
                   </Text>
                 </View>
               </View>
@@ -1036,7 +1038,7 @@ export default function ProfileScreen() {
                 <Pressable
                   testID="profile-edit"
                   accessibilityRole="button"
-                  accessibilityLabel="Cập nhật hồ sơ"
+                  accessibilityLabel={t('Cập nhật hồ sơ')}
                   accessibilityState={{ disabled: isLocked }}
                   disabled={isLocked}
                   onPress={() => {
@@ -1054,9 +1056,9 @@ export default function ProfileScreen() {
                     <Icon name="edit-2" size={17} color={semantic.color.accent} />
                   </View>
                   <View style={styles.quickLinkTextWrap}>
-                    <Text style={styles.quickLinkTitle}>Cập nhật hồ sơ</Text>
+                    <Text style={styles.quickLinkTitle}>{t('Cập nhật hồ sơ')}</Text>
                     <Text style={styles.quickLinkSub}>
-                      Sửa thông tin sinh viên, SĐT & xác minh thẻ
+                      {t('Sửa thông tin sinh viên, SĐT & xác minh thẻ')}
                     </Text>
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
@@ -1068,7 +1070,7 @@ export default function ProfileScreen() {
                     <Pressable
                       testID="profile-reviews"
                       accessibilityRole="button"
-                      accessibilityLabel="Đánh giá & Khiếu nại"
+                      accessibilityLabel={t('Đánh giá & Khiếu nại')}
                       disabled={busy}
                       onPress={() => nav.navigate('MyReviews')}
                       style={({ pressed }) => [
@@ -1081,8 +1083,8 @@ export default function ProfileScreen() {
                         <Icon name="award" size={17} color={semantic.color.accent} />
                       </View>
                       <View style={styles.quickLinkTextWrap}>
-                        <Text style={styles.quickLinkTitle}>Đánh giá & Khiếu nại</Text>
-                        <Text style={styles.quickLinkSub}>Gửi khiếu nại, bổ sung bằng chứng và xem kết quả</Text>
+                        <Text style={styles.quickLinkTitle}>{t('Đánh giá & Khiếu nại')}</Text>
+                        <Text style={styles.quickLinkSub}>{t('Gửi khiếu nại, bổ sung bằng chứng và xem kết quả')}</Text>
                       </View>
                       <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
                     </Pressable>
@@ -1093,7 +1095,7 @@ export default function ProfileScreen() {
 
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Cài đặt tài khoản"
+                  accessibilityLabel={t('Cài đặt tài khoản')}
                   accessibilityState={{ disabled: busy }}
                   disabled={busy}
                   onPress={() => nav.navigate('Settings')}
@@ -1107,9 +1109,9 @@ export default function ProfileScreen() {
                     <Icon name="settings" size={17} color={semantic.color.textPrimary} />
                   </View>
                   <View style={styles.quickLinkTextWrap}>
-                    <Text style={styles.quickLinkTitle}>Cài đặt tài khoản</Text>
+                    <Text style={styles.quickLinkTitle}>{t('Cài đặt tài khoản')}</Text>
                     <Text style={styles.quickLinkSub}>
-                      Email đăng nhập, mật khẩu & tùy chọn
+                      {t('Email đăng nhập, mật khẩu & tùy chọn')}
                     </Text>
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
@@ -1119,7 +1121,7 @@ export default function ProfileScreen() {
 
             {/* Support & Utilities Card (Shopee / TikTok Shop style) */}
             <View style={styles.sectionCard} testID="profile-support-hub">
-              <SectionHeading title="Hỗ trợ & Tiện ích" />
+              <SectionHeading title={t('Hỗ trợ & Tiện ích')} />
 
               <View style={styles.menuGroup}>
                 {isActiveMember ? (
@@ -1127,7 +1129,7 @@ export default function ProfileScreen() {
                     <Pressable
                       testID="profile-shortcut-chat"
                       accessibilityRole="button"
-                      accessibilityLabel="Tin nhắn và thương lượng"
+                      accessibilityLabel={t('Tin nhắn và thương lượng')}
                       onPress={() => nav.navigate('Conversations')}
                       style={({ pressed }) => [styles.menuRow, pressed && styles.rowPressed]}
                     >
@@ -1135,8 +1137,8 @@ export default function ProfileScreen() {
                         <Icon name="message-circle" size={17} color={semantic.color.accent} />
                       </View>
                       <View style={styles.quickLinkTextWrap}>
-                        <Text style={styles.quickLinkTitle}>Tin nhắn & Thương lượng</Text>
-                        <Text style={styles.quickLinkSub}>Trao đổi giá với người mua, người bán</Text>
+                        <Text style={styles.quickLinkTitle}>{t('Tin nhắn & Thương lượng')}</Text>
+                        <Text style={styles.quickLinkSub}>{t('Trao đổi giá với người mua, người bán')}</Text>
                       </View>
                       <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
                     </Pressable>
@@ -1146,7 +1148,7 @@ export default function ProfileScreen() {
                     <Pressable
                       testID="profile-shortcut-buyer-orders"
                       accessibilityRole="button"
-                      accessibilityLabel="Đơn mua và giữ chỗ"
+                      accessibilityLabel={t('Đơn mua và giữ chỗ')}
                       onPress={() => nav.navigate('Orders', { initialRole: 'BUYER' })}
                       style={({ pressed }) => [styles.menuRow, pressed && styles.rowPressed]}
                     >
@@ -1154,8 +1156,8 @@ export default function ProfileScreen() {
                         <Icon name="shopping-cart" size={17} color={semantic.color.accent} />
                       </View>
                       <View style={styles.quickLinkTextWrap}>
-                        <Text style={styles.quickLinkTitle}>Đơn mua & Giữ chỗ</Text>
-                        <Text style={styles.quickLinkSub}>Theo dõi mặt hàng bạn đang đặt giữ</Text>
+                        <Text style={styles.quickLinkTitle}>{t('Đơn mua & Giữ chỗ')}</Text>
+                        <Text style={styles.quickLinkSub}>{t('Theo dõi mặt hàng bạn đang đặt giữ')}</Text>
                       </View>
                       <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
                     </Pressable>
@@ -1167,7 +1169,7 @@ export default function ProfileScreen() {
                 <Pressable
                   testID="profile-help-center"
                   accessibilityRole="button"
-                  accessibilityLabel="Trung tâm trợ giúp"
+                  accessibilityLabel={t('Trung tâm trợ giúp')}
                   onPress={() => nav.navigate('HelpCenter')}
                   style={({ pressed }) => [styles.menuRow, pressed && styles.rowPressed]}
                 >
@@ -1175,8 +1177,8 @@ export default function ProfileScreen() {
                     <Icon name="help-circle" size={17} color={semantic.color.freeFg} />
                   </View>
                   <View style={styles.quickLinkTextWrap}>
-                    <Text style={styles.quickLinkTitle}>Trung tâm trợ giúp</Text>
-                    <Text style={styles.quickLinkSub}>Quy định giữ chỗ, uy tín, đăng tin & OTP</Text>
+                    <Text style={styles.quickLinkTitle}>{t('Trung tâm trợ giúp')}</Text>
+                    <Text style={styles.quickLinkSub}>{t('Quy định giữ chỗ, uy tín, đăng tin & OTP')}</Text>
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
                 </Pressable>
@@ -1186,7 +1188,7 @@ export default function ProfileScreen() {
                 <Pressable
                   testID="profile-customer-care"
                   accessibilityRole="button"
-                  accessibilityLabel="Hỗ trợ sinh viên"
+                  accessibilityLabel={t('Hỗ trợ sinh viên')}
                   onPress={() => nav.navigate('HelpCenter', { initialTab: 'support' })}
                   style={({ pressed }) => [styles.menuRow, pressed && styles.rowPressed]}
                 >
@@ -1194,8 +1196,8 @@ export default function ProfileScreen() {
                     <Icon name="headphones" size={17} color={semantic.color.ratingStar} />
                   </View>
                   <View style={styles.quickLinkTextWrap}>
-                    <Text style={styles.quickLinkTitle}>Hỗ trợ sinh viên</Text>
-                    <Text style={styles.quickLinkSub}>Khiếu nại, tranh chấp & xử lý sự cố</Text>
+                    <Text style={styles.quickLinkTitle}>{t('Hỗ trợ sinh viên')}</Text>
+                    <Text style={styles.quickLinkSub}>{t('Khiếu nại, tranh chấp & xử lý sự cố')}</Text>
                   </View>
                   <Icon name="chevron-right" size={16} color={semantic.color.textSecondary} />
                 </Pressable>
@@ -1213,7 +1215,7 @@ export default function ProfileScreen() {
           testID="profile-avatar-sheet"
           visible={avatarSheetOpen}
           onClose={() => setAvatarSheetOpen(false)}
-          title="Ảnh đại diện"
+          title={t('Ảnh đại diện')}
           options={avatarOptions}
         />
       ) : null}
@@ -1225,14 +1227,14 @@ export default function ProfileScreen() {
           onClose={() => {
             if (!busy) cancelEdit();
           }}
-          title="Cập nhật hồ sơ & Định danh"
-          subtitle="Số điện thoại lưu ngay; họ tên, MSSV và học tập sẽ gửi kiểm duyệt lại."
+          title={t('Cập nhật hồ sơ & Định danh')}
+          subtitle={t('Số điện thoại lưu ngay; họ tên, MSSV và học tập sẽ gửi kiểm duyệt lại.')}
           testID="profile-edit-sheet"
           maxHeightRatio={0.9}
         >
           <View style={styles.editStack}>
             <Field
-              label="Họ tên"
+              label={t('Họ tên')}
               testID="profile-name"
               maxLength={150}
               value={draft.name}
@@ -1240,7 +1242,7 @@ export default function ProfileScreen() {
               editable={!busy}
             />
             <Field
-              label="MSSV"
+              label={t('MSSV')}
               testID="profile-student-id"
               maxLength={20}
               value={draft.studentId}
@@ -1248,38 +1250,38 @@ export default function ProfileScreen() {
               editable={!busy}
             />
             <Field
-              label="Số điện thoại"
+              label={t('Số điện thoại')}
               testID="profile-phone"
               maxLength={20}
               keyboardType="phone-pad"
               value={draft.phone}
               onChangeText={(phone) => setDraft({ ...draft, phone })}
               editable={!busy}
-              hint="Chỉ đổi số điện thoại thì lưu ngay, không cần duyệt lại."
+              hint={t('Chỉ đổi số điện thoại thì lưu ngay, không cần duyệt lại.')}
             />
             <Field
-              label="Trường"
+              label={t('Trường')}
               maxLength={150}
               value={draft.school}
               onChangeText={(school) => setDraft({ ...draft, school })}
               editable={!busy}
             />
             <Field
-              label="Cơ sở"
+              label={t('Cơ sở')}
               maxLength={150}
               value={draft.campus}
               onChangeText={(campus) => setDraft({ ...draft, campus })}
               editable={!busy}
             />
             <Field
-              label="Ngành học"
+              label={t('Ngành học')}
               maxLength={150}
               value={draft.major}
               onChangeText={(major) => setDraft({ ...draft, major })}
               editable={!busy}
             />
             <Field
-              label="Niên khóa"
+              label={t('Niên khóa')}
               maxLength={50}
               value={draft.cohort}
               onChangeText={(cohort) => setDraft({ ...draft, cohort })}
@@ -1287,7 +1289,7 @@ export default function ProfileScreen() {
             />
 
             <View style={styles.fieldBlock}>
-              <Text style={styles.fieldLabel}>Tình trạng học tập</Text>
+              <Text style={styles.fieldLabel}>{t('Tình trạng học tập')}</Text>
               <SegmentedControl
                 options={STUDY_OPTIONS}
                 value={draft.studyStatus === 'DA_TOT_NGHIEP' ? 'DA_TOT_NGHIEP' : 'DANG_HOC'}
@@ -1297,14 +1299,14 @@ export default function ProfileScreen() {
             </View>
 
             <View style={styles.fieldBlock}>
-              <Text style={styles.fieldLabel}>Xác minh sinh viên (Ảnh thẻ nội bộ)</Text>
+              <Text style={styles.fieldLabel}>{t('Xác minh sinh viên (Ảnh thẻ nội bộ)')}</Text>
               <Text style={styles.mutedHint}>
-                Chỉ dùng cho Kiểm duyệt viên đối chiếu MSSV — không dùng làm ảnh đại diện công khai.
+                {t('Chỉ dùng cho Kiểm duyệt viên đối chiếu MSSV — không dùng làm ảnh đại diện công khai.')}
               </Text>
               {cardUri ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Phóng to ảnh thẻ sinh viên"
+                  accessibilityLabel={t('Phóng to ảnh thẻ sinh viên')}
                   onPress={() => setCardLightboxOpen(true)}
                   style={({ pressed }) => [styles.cardPreviewWrap, pressed && styles.tilePressed]}
                 >
@@ -1313,21 +1315,21 @@ export default function ProfileScreen() {
                     source={{ uri: cardUri }}
                     style={styles.cardPreview}
                     resizeMode="contain"
-                    accessibilityLabel="Ảnh thẻ sinh viên"
+                    accessibilityLabel={t('Ảnh thẻ sinh viên')}
                   />
                   <View style={styles.zoomHintPill}>
                     <Icon name="maximize-2" size={12} color={semantic.color.textInverse} />
-                    <Text style={styles.zoomHintText}>Phóng to</Text>
+                    <Text style={styles.zoomHintText}>{t('Phóng to')}</Text>
                   </View>
                 </Pressable>
               ) : (
                 <View style={styles.cardEmptyBox}>
                   <Icon name="image" size={18} color={semantic.color.textSecondary} />
-                  <Text style={styles.mutedHint}>Chưa có ảnh thẻ.</Text>
+                  <Text style={styles.mutedHint}>{t('Chưa có ảnh thẻ.')}</Text>
                 </View>
               )}
               <Action
-                title={pick ? 'Chọn ảnh thẻ khác' : 'Tải ảnh thẻ sinh viên'}
+                title={pick ? t('Chọn ảnh thẻ khác') : t('Tải ảnh thẻ sinh viên')}
                 variant="secondary"
                 icon="image"
                 disabled={busy}
@@ -1339,13 +1341,13 @@ export default function ProfileScreen() {
 
             <View style={styles.actionStack}>
               <Action
-                title="Lưu"
+                title={t('Lưu')}
                 testID="profile-save"
                 busy={busy}
                 disabled={isLocked}
                 onPress={() => void save()}
               />
-              <Action title="Hủy" variant="secondary" disabled={busy} onPress={cancelEdit} />
+              <Action title={t('Hủy')} variant="secondary" disabled={busy} onPress={cancelEdit} />
             </View>
           </View>
         </BottomSheet>
@@ -1361,14 +1363,14 @@ export default function ProfileScreen() {
               setLogoutError('');
             }
           }}
-          title="Đăng xuất khỏi thiết bị này?"
-          subtitle="Phiên đăng nhập trên điện thoại này sẽ kết thúc. Bạn có thể đăng nhập lại bất cứ lúc nào."
+          title={t('Đăng xuất khỏi thiết bị này?')}
+          subtitle={t('Phiên đăng nhập trên điện thoại này sẽ kết thúc. Bạn có thể đăng nhập lại bất cứ lúc nào.')}
           testID="profile-logout-sheet"
         >
           <View style={styles.actionStack}>
             <Notice message={logoutError} error />
             <Action
-              title="Đăng xuất"
+              title={t('Đăng xuất')}
               variant="destructive"
               icon="log-out"
               testID="profile-logout-confirm"
@@ -1376,7 +1378,7 @@ export default function ProfileScreen() {
               onPress={() => void handleLogout()}
             />
             <Action
-              title="Hủy"
+              title={t('Hủy')}
               secondary
               disabled={loggingOut}
               onPress={() => {
@@ -1399,7 +1401,7 @@ export default function ProfileScreen() {
         <View style={styles.lightboxBackdrop}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Đóng ảnh đại diện"
+            accessibilityLabel={t('Đóng ảnh đại diện')}
             onPress={() => setAvatarLightboxOpen(false)}
             style={[styles.lightboxCloseBtn, { top: (insets?.top ?? 0) + primitive.space[3] }]}
           >
@@ -1410,7 +1412,7 @@ export default function ProfileScreen() {
               source={{ uri: resolvedAvatarUri }}
               style={styles.lightboxAvatar}
               resizeMode="contain"
-              accessibilityLabel="Ảnh đại diện phóng to"
+              accessibilityLabel={t('Ảnh đại diện phóng to')}
             />
           ) : null}
         </View>
@@ -1427,7 +1429,7 @@ export default function ProfileScreen() {
         <View style={styles.lightboxBackdrop}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Đóng ảnh thẻ"
+            accessibilityLabel={t('Đóng ảnh thẻ')}
             onPress={() => setCardLightboxOpen(false)}
             style={[styles.lightboxCloseBtn, { top: (insets?.top ?? 0) + primitive.space[3] }]}
           >
@@ -1438,7 +1440,7 @@ export default function ProfileScreen() {
               source={{ uri: cardUri }}
               style={styles.lightboxImage}
               resizeMode="contain"
-              accessibilityLabel="Ảnh thẻ sinh viên phóng to"
+              accessibilityLabel={t('Ảnh thẻ sinh viên phóng to')}
             />
           ) : null}
         </View>

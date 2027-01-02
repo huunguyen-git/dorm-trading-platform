@@ -1,3 +1,4 @@
+import { systemText, translate } from '../i18n';
 import * as Location from 'expo-location';
 import { Linking } from 'react-native';
 import type { LocationZone } from '../listings/types';
@@ -97,7 +98,7 @@ export async function fetchCurrentLocation(
 ): Promise<CurrentLocationResult> {
   const permission = await Location.requestForegroundPermissionsAsync();
   if (permission.status !== 'granted') {
-    throw new Error('Vui lòng cấp quyền truy cập vị trí để tự động định vị trên bản đồ.');
+    throw new Error(translate('Vui lòng cấp quyền truy cập vị trí để tự động định vị trên bản đồ.'));
   }
 
   const position = await Location.getCurrentPositionAsync({
@@ -109,7 +110,7 @@ export async function fetchCurrentLocation(
   const { zone, distanceKm } = findNearestZone(latitude, longitude, zones);
   const geocoded = await reverseGeocodeWithGoogleMaps(latitude, longitude);
   const fallbackLabel = zone
-    ? `Gần ${zone.name}`
+    ? translate('Gần {0}', systemText(zone.name))
     : `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
 
   return {

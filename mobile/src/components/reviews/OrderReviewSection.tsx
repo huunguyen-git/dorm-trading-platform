@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -49,15 +50,16 @@ export function OrderReviewSection({
   onOpenDelete,
   onViewSellerReviews,
 }: OrderReviewSectionProps) {
+  const t = useTranslation();
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   if (loading && !reviewState) {
     return (
       <View style={styles.section} testID="order-review-loading">
-        <SectionHeading title="Đánh giá giao dịch" />
+        <SectionHeading title={t('Đánh giá giao dịch')} />
         <View style={styles.loadingRow}>
           <ActivityIndicator size="small" color={semantic.color.accent} />
-          <Text style={styles.caption}>Đang tải thông tin đánh giá…</Text>
+          <Text style={styles.caption}>{t('Đang tải thông tin đánh giá…')}</Text>
         </View>
       </View>
     );
@@ -66,11 +68,11 @@ export function OrderReviewSection({
   if (error && !reviewState) {
     return (
       <View style={styles.section} testID="order-review-error">
-        <SectionHeading title="Đánh giá giao dịch" />
+        <SectionHeading title={t('Đánh giá giao dịch')} />
         <InlineBanner
           tone="danger"
           message={error}
-          actionLabel="Thử lại"
+          actionLabel={t('Thử lại')}
           actionTestID="order-review-retry-button"
           onActionPress={onRetry}
         />
@@ -102,13 +104,13 @@ export function OrderReviewSection({
   return (
     <View style={styles.section} testID="order-review-section">
       <SectionHeading
-        title="Đánh giá giao dịch"
+        title={t('Đánh giá giao dịch')}
         subtitle={
           isBuyer
-            ? 'Người mua đánh giá người bán trong vòng 15 ngày kể từ khi hoàn tất.'
-            : 'Chỉ người mua có quyền gửi đánh giá sau khi giao dịch hoàn tất.'
+            ? t('Người mua đánh giá người bán trong vòng 15 ngày kể từ khi hoàn tất.')
+            : t('Chỉ người mua có quyền gửi đánh giá sau khi giao dịch hoàn tất.')
         }
-        actionLabel={onViewSellerReviews ? 'Hồ sơ đánh giá' : undefined}
+        actionLabel={onViewSellerReviews ? t('Hồ sơ đánh giá') : undefined}
         actionIcon={onViewSellerReviews ? 'chevron-right' : undefined}
         actionTestID="order-review-view-seller-reviews"
         onActionPress={onViewSellerReviews}
@@ -118,7 +120,7 @@ export function OrderReviewSection({
         <InlineBanner
           tone="danger"
           message={error}
-          actionLabel="Tải lại"
+          actionLabel={t('Tải lại')}
           onActionPress={onRetry}
         />
       ) : null}
@@ -151,7 +153,7 @@ export function OrderReviewSection({
               <View style={styles.metaChip} testID="order-review-version-badge">
                 <Icon name="edit-2" size={11} color={semantic.color.textSecondary} />
                 <Text style={styles.metaChipText}>
-                  Đã chỉnh sửa · Phiên bản {review.currentVersionNo}
+                  {t('Đã chỉnh sửa · Phiên bản')} {review.currentVersionNo}
                 </Text>
               </View>
             </View>
@@ -162,7 +164,7 @@ export function OrderReviewSection({
               {review.comment}
             </Text>
           ) : (
-            <Text style={styles.emptyCommentText}>Không có nhận xét kèm theo.</Text>
+            <Text style={styles.emptyCommentText}>{t('Không có nhận xét kèm theo.')}</Text>
           )}
 
           {review.evidence.length > 0 ? (
@@ -170,7 +172,7 @@ export function OrderReviewSection({
               <View style={styles.evidenceHeader}>
                 <Icon name="lock" size={12} color={semantic.color.textSecondary} />
                 <Text style={styles.evidenceLabel}>
-                  Bằng chứng riêng tư ({review.evidence.length}) · Không hiển thị công khai
+                  {t('Bằng chứng riêng tư (')}{review.evidence.length}{t(') · Không hiển thị công khai')}
                 </Text>
               </View>
               <ScrollView
@@ -183,7 +185,7 @@ export function OrderReviewSection({
                     key={ev.id}
                     testID={`order-review-evidence-thumb-${idx}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`Xem bằng chứng ${idx + 1}`}
+                    accessibilityLabel={t('Xem bằng chứng {0}', idx + 1)}
                     onPress={() => setLightboxIndex(idx)}
                     style={({ pressed }) => [styles.evidenceThumbWrap, pressed && styles.pressed]}
                   >
@@ -202,9 +204,9 @@ export function OrderReviewSection({
 
           <View style={styles.timestampRow}>
             <Text style={styles.microText}>
-              Gửi lúc {formatOrderDateTime(review.createdAt)}
+              {t('Gửi lúc')} {formatOrderDateTime(review.createdAt)}
               {review.updatedAt && review.currentVersionNo > 1
-                ? ` · Cập nhật ${formatOrderDateTime(review.updatedAt)}`
+                ? t(' · Cập nhật {0}', formatOrderDateTime(review.updatedAt))
                 : ''}
             </Text>
           </View>
@@ -214,21 +216,21 @@ export function OrderReviewSection({
               testID="order-review-pending-moderation-banner"
               tone="warning"
               icon="clock"
-              message="Đánh giá 1–3 sao đang chờ Kiểm duyệt viên xét duyệt. Đánh giá chưa công khai và chưa trừ điểm người bán."
+              message={t('Đánh giá 1–3 sao đang chờ Kiểm duyệt viên xét duyệt. Đánh giá chưa công khai và chưa trừ điểm người bán.')}
             />
           ) : review.status === 'BI_BAC' ? (
             <InlineBanner
               testID="order-review-rejected-banner"
               tone="danger"
               icon="x-circle"
-              message="Đánh giá đã bị Kiểm duyệt viên bác bỏ, không công khai và không trừ điểm người bán."
+              message={t('Đánh giá đã bị Kiểm duyệt viên bác bỏ, không công khai và không trừ điểm người bán.')}
             />
           ) : review.status === 'DA_GO' ? (
             <InlineBanner
               testID="order-review-removed-banner"
               tone="neutral"
               icon="eye-off"
-              message="Đánh giá đã được gỡ theo kết quả giải quyết khiếu nại và tác động điểm đã được hoàn lại."
+              message={t('Đánh giá đã được gỡ theo kết quả giải quyết khiếu nại và tác động điểm đã được hoàn lại.')}
             />
           ) : null}
 
@@ -257,7 +259,7 @@ export function OrderReviewSection({
                         testID="open-edit-review-button"
                         disabled={submitting}
                         accessibilityRole="button"
-                        accessibilityLabel="Chỉnh sửa đánh giá"
+                        accessibilityLabel={t('Chỉnh sửa đánh giá')}
                         onPress={onOpenEdit}
                         style={({ pressed }) => [
                           styles.secondaryBtn,
@@ -267,7 +269,7 @@ export function OrderReviewSection({
                         ]}
                       >
                         <Icon name="edit-2" size={14} color={semantic.color.textPrimary} />
-                        <Text style={styles.secondaryBtnText}>Chỉnh sửa đánh giá</Text>
+                        <Text style={styles.secondaryBtnText}>{t('Chỉnh sửa đánh giá')}</Text>
                       </Pressable>
                     ) : null}
 
@@ -276,7 +278,7 @@ export function OrderReviewSection({
                         testID="open-delete-review-button"
                         disabled={submitting}
                         accessibilityRole="button"
-                        accessibilityLabel="Xóa đánh giá"
+                        accessibilityLabel={t('Xóa đánh giá')}
                         onPress={onOpenDelete}
                         style={({ pressed }) => [
                           styles.dangerSoftBtn,
@@ -286,7 +288,7 @@ export function OrderReviewSection({
                         ]}
                       >
                         <Icon name="trash-2" size={14} color={semantic.color.danger} />
-                        <Text style={styles.dangerSoftBtnText}>Xóa đánh giá</Text>
+                        <Text style={styles.dangerSoftBtnText}>{t('Xóa đánh giá')}</Text>
                       </Pressable>
                     ) : null}
                   </View>
@@ -298,8 +300,8 @@ export function OrderReviewSection({
                   icon="lock"
                   title={
                     isAccountLocked
-                      ? 'Tài khoản đang bị hạn chế'
-                      : 'Đánh giá đã khóa chỉnh sửa & xóa'
+                      ? t('Tài khoản đang bị hạn chế')
+                      : t('Đánh giá đã khóa chỉnh sửa & xóa')
                   }
                   message={lockExplanation}
                 />
@@ -324,11 +326,11 @@ export function OrderReviewSection({
                 <Icon name="star" size={18} color={semantic.color.ratingStar} />
               </View>
               <View style={styles.flex}>
-                <Text style={styles.ctaTitle}>Bạn hài lòng với giao dịch này chứ?</Text>
+                <Text style={styles.ctaTitle}>{t('Bạn hài lòng với giao dịch này chứ?')}</Text>
                 <Text style={styles.caption} testID="order-review-days-remaining">
                   {daysLabel}
                   {reviewState.reviewDeadlineAt
-                    ? ` (hạn cuối ${formatOrderDateTime(reviewState.reviewDeadlineAt)})`
+                    ? t(' (hạn cuối {0})', formatOrderDateTime(reviewState.reviewDeadlineAt))
                     : ''}
                 </Text>
               </View>
@@ -338,7 +340,7 @@ export function OrderReviewSection({
               testID="open-create-review-button"
               disabled={submitting}
               accessibilityRole="button"
-              accessibilityLabel="Đánh giá người bán"
+              accessibilityLabel={t('Đánh giá người bán')}
               onPress={onOpenCreate}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -347,7 +349,7 @@ export function OrderReviewSection({
               ]}
             >
               <Icon name="star" size={16} color={component.button.primaryFg} />
-              <Text style={styles.primaryBtnText}>Đánh giá người bán</Text>
+              <Text style={styles.primaryBtnText}>{t('Đánh giá người bán')}</Text>
             </Pressable>
           </View>
         ) : (
@@ -357,14 +359,14 @@ export function OrderReviewSection({
             icon={isAccountLocked ? 'lock' : 'clock'}
             title={
               isAccountLocked
-                ? 'Tài khoản đang bị hạn chế'
+                ? t('Tài khoản đang bị hạn chế')
                 : reviewState.noReviewBonusApplied
-                  ? 'Đã đóng quyền đánh giá (+1 điểm cho người bán)'
-                  : 'Đã hết thời hạn đánh giá'
+                  ? t('Đã đóng quyền đánh giá (+1 điểm cho người bán)')
+                  : t('Đã hết thời hạn đánh giá')
             }
             message={
               lockExplanation ||
-              'Giao dịch đã quá thời hạn 15 ngày kể từ lúc hoàn tất nên không thể gửi đánh giá mới.'
+              t('Giao dịch đã quá thời hạn 15 ngày kể từ lúc hoàn tất nên không thể gửi đánh giá mới.')
             }
           />
         )
@@ -375,16 +377,16 @@ export function OrderReviewSection({
             testID="order-review-seller-pending-banner"
             tone="warning"
             icon="clock"
-            title="Đánh giá đang được kiểm duyệt"
-            message="Người mua đã gửi đánh giá và nội dung đang chờ Kiểm duyệt viên xem xét. Đánh giá chưa công khai và điểm uy tín của bạn chưa thay đổi."
+            title={t('Đánh giá đang được kiểm duyệt')}
+            message={t('Người mua đã gửi đánh giá và nội dung đang chờ Kiểm duyệt viên xem xét. Đánh giá chưa công khai và điểm uy tín của bạn chưa thay đổi.')}
           />
         ) : reviewState.noReviewBonusApplied ? (
           <InlineBanner
             testID="order-review-seller-bonus-banner"
             tone="success"
             icon="award"
-            title="Đã cộng +1 điểm uy tín"
-            message="Giao dịch hoàn tất quá 15 ngày không có đánh giá. Hệ thống đã cộng +1 điểm uy tín một lần cho bạn."
+            title={t('Đã cộng +1 điểm uy tín')}
+            message={t('Giao dịch hoàn tất quá 15 ngày không có đánh giá. Hệ thống đã cộng +1 điểm uy tín một lần cho bạn.')}
           />
         ) : (
           <InlineBanner
@@ -393,8 +395,8 @@ export function OrderReviewSection({
             icon="info"
             message={
               reviewState.withinReviewWindow
-                ? `Người mua chưa gửi đánh giá cho giao dịch này (${daysLabel}). Nếu hết 15 ngày không có đánh giá, bạn sẽ được cộng +1 điểm uy tín.`
-                : 'Người mua không gửi đánh giá trong hạn 15 ngày.'
+                ? t('Người mua chưa gửi đánh giá cho giao dịch này ({0}). Nếu hết 15 ngày không có đánh giá, bạn sẽ được cộng +1 điểm uy tín.', daysLabel)
+                : t('Người mua không gửi đánh giá trong hạn 15 ngày.')
             }
           />
         )
