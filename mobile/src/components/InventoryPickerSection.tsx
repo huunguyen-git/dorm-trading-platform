@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -13,11 +12,11 @@ import {
   type NavigationProp,
   type ParamListBase,
 } from '@react-navigation/native';
-import { buildMediaImageSource } from '../api/client';
 import { fetchInventoryItems } from '../inventory/api';
 import type { InventoryItem, InventoryItemStatus } from '../inventory/types';
 import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import { useSession } from '../auth/session';
+import { MediaImage } from './MediaImage';
 import {
   EmptyState,
   HairlineDivider,
@@ -350,8 +349,9 @@ export default function InventoryPickerSection({
           </View>
 
           {thumb ? (
-            <Image
-              source={buildMediaImageSource(thumb, token)}
+            <MediaImage
+              uri={thumb}
+              authToken={token}
               style={styles.thumb}
               resizeMode="cover"
               accessibilityLabel={item.ten}
