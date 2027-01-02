@@ -36,11 +36,19 @@ import {
   type UpdateListingPayload,
 } from '../listings/types';
 import type { InventoryItem } from '../inventory/types';
+import { createInventoryItem } from '../inventory/api';
+import { toPersistableMediaUrl } from '../api/client';
+import type {
+  AiApplicableField,
+  AiApplyResult,
+  AiListingDraftResponse,
+} from '../ai/types';
 import {
   fetchCurrentLocation,
   findNearestZone,
   reverseGeocodeWithGoogleMaps,
 } from '../location/locationService';
+import AiPhotoAssistantCard from './AiPhotoAssistantCard';
 import InventoryPickerSection, { type InventoryPickerMode } from './InventoryPickerSection';
 import ListingImageManager from './ListingImageManager';
 import { GoogleMapCard } from './GoogleMapCard';
@@ -160,17 +168,18 @@ const COUNTED_LINKED_LISTING_STATUSES: ReadonlySet<ListingStatus> = new Set([
 
 function isTextbookCategory(categoryId: string, categories: ListingCategory[]): boolean {
   if (!categoryId) return false;
+  if (categoryId === 'GIAO_TRINH' || categoryId.startsWith('GT_')) return true;
   const byId = new Map(categories.map((cat) => [cat.id, cat]));
   let current = byId.get(categoryId);
   let depth = 0;
   while (current && depth < 10) {
-    if (current.id === 'GIAO_TRINH') return true;
+    if (current.id === 'GIAO_TRINH' || current.id.startsWith('GT_')) return true;
     const lowered = current.name.toLowerCase();
     if (lowered.includes('giáo trình') || lowered.includes('sách')) return true;
     current = current.parentId ? byId.get(current.parentId) : undefined;
     depth += 1;
   }
-  return categoryId === 'GIAO_TRINH';
+  return false;
 }
 
 function getCategoryBreadcrumb(categoryId: string, categories: ListingCategory[]): string {
@@ -388,6 +397,20 @@ export default function ListingFormContent({
   const [locatingLocation, setLocatingLocation] = useState(false);
   const [locationGeoError, setLocationGeoError] = useState('');
   const [imageUploading, setImageUploading] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [quickCreatingInventory, setQuickCreatingInventory] = useState(false);
+  const [aiSuggestedFields, setAiSuggestedFields] = useState<Set<AiApplicableField>>(new Set());
+  const [aiSnapshot, setAiSnapshot] = useState<{
+    title: string;
+    categoryId: string;
+    courseCode: string;
+    courseName: string;
+    author: string;
+    condition: string;
+    description: string;
+    priceInput: string;
+    isFree: boolean;
+  } | null>(null);
   const [activeSubmitAction, setActiveSubmitAction] = useState<'PUBLISH' | 'DRAFT' | 'KEEP' | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formBannerError, setFormBannerError] = useState('');
@@ -698,6 +721,231 @@ export default function ListingFormContent({
     }
   };
 
+  const clearAiFieldMarker = (field: AiApplicableField) => {
+    setAiSuggestedFields((prev) => {
+      if (!prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.delete(field);
+      return next;
+    });
+  };
+
+  const handleAddAiUploadedImages = (uploadedUrls: string[]) => {
+    imagesManuallyEditedRef.current = true;
+    clearFieldError('images');
+    setImages((prev) => {
+      const next = [...prev];
+      const existingCanonical = new Set(next.map(toPersistableMediaUrl));
+      for (const rawUrl of uploadedUrls) {
+        const cleaned = rawUrl.trim();
+        if (!cleaned || next.length >= 5) continue;
+        const canonical = toPersistableMediaUrl(cleaned);
+        if (!existingCanonical.has(canonical)) {
+          existingCanonical.add(canonical);
+          next.push(cleaned);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleReplaceAiImageAt = (index: number, newUrl: string) => {
+    imagesManuallyEditedRef.current = true;
+    clearFieldError('images');
+    setImages((prev) => prev.map((img, idx) => (idx === index ? newUrl : img)));
+  };
+
+  const handleApplyAiDraft = (
+    draft: AiListingDraftResponse,
+    options: { overwriteExisting: boolean },
+  ): AiApplyResult => {
+    if (!aiSnapshot) {
+      setAiSnapshot({
+        title,
+        categoryId,
+        courseCode,
+        courseName,
+        author,
+        condition,
+        description,
+        priceInput,
+        isFree,
+      });
+    }
+
+    const appliedFields: AiApplicableField[] = [];
+    const skippedFields: AiApplicableField[] = [];
+    const nextSuggestedMarkers = new Set(aiSuggestedFields);
+
+    const canWrite = (field: AiApplicableField, currentValue: string): boolean =>
+      options.overwriteExisting || !currentValue.trim() || aiSuggestedFields.has(field);
+
+    const validCategoryIds = new Set(categories.map((cat) => cat.id));
+    const suggestedCategoryId =
+      draft.suggested.categoryId &&
+      (validCategoryIds.size === 0 || validCategoryIds.has(draft.suggested.categoryId))
+        ? draft.suggested.categoryId
+        : null;
+
+    if (draft.suggested.title) {
+      if (canWrite('title', title)) {
+        clearFieldError('title');
+        setTitle(draft.suggested.title);
+        appliedFields.push('title');
+        nextSuggestedMarkers.add('title');
+      } else {
+        skippedFields.push('title');
+      }
+    }
+
+    if (draft.suggested.condition) {
+      if (canWrite('condition', condition)) {
+        clearFieldError('condition');
+        setCondition(draft.suggested.condition);
+        appliedFields.push('condition');
+        nextSuggestedMarkers.add('condition');
+      } else {
+        skippedFields.push('condition');
+      }
+    }
+
+    if (draft.suggested.description) {
+      if (canWrite('description', description)) {
+        clearFieldError('description');
+        setDescription(draft.suggested.description);
+        appliedFields.push('description');
+        nextSuggestedMarkers.add('description');
+      } else {
+        skippedFields.push('description');
+      }
+    }
+
+    let resolvedCategoryAfterApply = categoryId;
+    if (suggestedCategoryId) {
+      if (canWrite('categoryId', categoryId)) {
+        clearFieldError('categoryId');
+        setCategoryId(suggestedCategoryId);
+        resolvedCategoryAfterApply = suggestedCategoryId;
+        appliedFields.push('categoryId');
+        nextSuggestedMarkers.add('categoryId');
+      } else {
+        skippedFields.push('categoryId');
+      }
+    }
+
+    const effectiveTextbook =
+      draft.isTextbook || isTextbookCategory(resolvedCategoryAfterApply, categories);
+    if (effectiveTextbook) {
+      setTextbookExpanded(true);
+      if (draft.suggested.courseCode) {
+        if (canWrite('courseCode', courseCode)) {
+          setCourseCode(draft.suggested.courseCode.toUpperCase());
+          appliedFields.push('courseCode');
+          nextSuggestedMarkers.add('courseCode');
+        } else {
+          skippedFields.push('courseCode');
+        }
+      }
+      if (draft.suggested.courseName) {
+        if (canWrite('courseName', courseName)) {
+          setCourseName(draft.suggested.courseName);
+          appliedFields.push('courseName');
+          nextSuggestedMarkers.add('courseName');
+        } else {
+          skippedFields.push('courseName');
+        }
+      }
+      if (draft.suggested.author) {
+        if (canWrite('author', author)) {
+          setAuthor(draft.suggested.author);
+          appliedFields.push('author');
+          nextSuggestedMarkers.add('author');
+        } else {
+          skippedFields.push('author');
+        }
+      }
+    }
+
+    setAiSuggestedFields(nextSuggestedMarkers);
+    return { appliedFields, skippedFields };
+  };
+
+  const handleApplyAiPrice = (priceVnd: number) => {
+    if (!Number.isFinite(priceVnd) || priceVnd <= 0) return;
+    if (!aiSnapshot) {
+      setAiSnapshot({
+        title,
+        categoryId,
+        courseCode,
+        courseName,
+        author,
+        condition,
+        description,
+        priceInput,
+        isFree,
+      });
+    }
+    clearFieldError('priceVnd');
+    setIsFree(false);
+    setPriceInput(String(Math.round(priceVnd)));
+    setAiSuggestedFields((prev) => new Set(prev).add('priceVnd'));
+  };
+
+  const handleUndoAiApply = () => {
+    if (!aiSnapshot) return;
+    setTitle(aiSnapshot.title);
+    setCategoryId(aiSnapshot.categoryId);
+    setCourseCode(aiSnapshot.courseCode);
+    setCourseName(aiSnapshot.courseName);
+    setAuthor(aiSnapshot.author);
+    setCondition(aiSnapshot.condition);
+    setDescription(aiSnapshot.description);
+    setPriceInput(aiSnapshot.priceInput);
+    setIsFree(aiSnapshot.isFree);
+    setAiSuggestedFields(new Set());
+    setAiSnapshot(null);
+  };
+
+  const handleQuickCreateAndLinkInventory = async (draft: AiListingDraftResponse) => {
+    if (formDisabled || quickCreatingInventory || images.length === 0) return;
+    setQuickCreatingInventory(true);
+    setFormBannerError('');
+    try {
+      const itemName = (
+        draft.suggested.itemName ||
+        draft.suggested.title ||
+        title ||
+        'Đồ dùng sinh viên'
+      )
+        .trim()
+        .slice(0, 255);
+      const itemCondition = (
+        draft.suggested.condition ||
+        condition ||
+        'Đồ dùng đã qua sử dụng, còn dùng tốt.'
+      )
+        .trim()
+        .slice(0, 2000);
+
+      const created = await createInventoryItem({
+        ten: itemName,
+        tinhTrang: itemCondition,
+        hinhAnh: images.slice(0, 5),
+      });
+      clearFieldError('itemIds');
+      setSelectedItemIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
+      setInventoryRefreshKey((prev) => prev + 1);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Không thể tạo nhanh đồ vật vào kho. Bạn có thể tạo thủ công tại Kho đồ.';
+      setFormBannerError(message);
+    } finally {
+      setQuickCreatingInventory(false);
+    }
+  };
+
   const validateAndBuildPayload = (targetAction: 'PUBLISH' | 'DRAFT' | 'KEEP') => {
     const errors: FieldErrors = {};
     const strict = targetAction === 'PUBLISH' || (mode === 'edit' && listingStatus !== 'NHAP');
@@ -848,8 +1096,9 @@ export default function ListingFormContent({
       formBannerError,
   );
 
-  const canPublishNow = !formDisabled && !imageUploading && !publishDisabledByQuota;
-  const canSaveDraftOrKeep = !formDisabled && !imageUploading;
+  const canPublishNow =
+    !formDisabled && !imageUploading && !aiBusy && !quickCreatingInventory && !publishDisabledByQuota;
+  const canSaveDraftOrKeep = !formDisabled && !imageUploading && !aiBusy && !quickCreatingInventory;
 
   /**
    * Lỗi #4: thứ tự bước trong "Mức độ hoàn thiện tin" phải khớp thứ tự các mục
@@ -1076,6 +1325,26 @@ export default function ListingFormContent({
               </View>
             </View>
             <HairlineDivider />
+
+            {/* AI Photo-to-Listing Studio Assistant */}
+            <View style={styles.aiSection}>
+              <AiPhotoAssistantCard
+                contextMode="LISTING"
+                images={images}
+                disabled={formDisabled || imageUploading}
+                onAddUploadedImages={handleAddAiUploadedImages}
+                onReplaceImageAt={handleReplaceAiImageAt}
+                onApplyDraft={handleApplyAiDraft}
+                onApplySuggestedPrice={handleApplyAiPrice}
+                onUndoAiApply={handleUndoAiApply}
+                canUndo={Boolean(aiSnapshot)}
+                onBusyChange={setAiBusy}
+                needsInventoryLink={mode === 'create' && selectedItemIds.length === 0 && images.length > 0}
+                quickCreatingInventory={quickCreatingInventory}
+                onQuickCreateAndLinkInventory={handleQuickCreateAndLinkInventory}
+              />
+            </View>
+            <HairlineDivider />
           </>
         ) : null}
 
@@ -1123,6 +1392,7 @@ export default function ListingFormContent({
               value={title}
               onChangeText={(value) => {
                 clearFieldError('title');
+                clearAiFieldMarker('title');
                 setTitle(value);
               }}
               maxLength={255}
@@ -1143,6 +1413,7 @@ export default function ListingFormContent({
               value={condition}
               onChangeText={(value) => {
                 clearFieldError('condition');
+                clearAiFieldMarker('condition');
                 setCondition(value);
               }}
               editable={!formDisabled}
@@ -1488,6 +1759,7 @@ export default function ListingFormContent({
               value={description}
               onChangeText={(value) => {
                 clearFieldError('description');
+                clearAiFieldMarker('description');
                 setDescription(value);
               }}
               editable={!formDisabled}
@@ -1951,6 +2223,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: semantic.spacing.pageX,
     paddingVertical: primitive.space[5],
     gap: primitive.space[4],
+  },
+  aiSection: {
+    paddingHorizontal: semantic.spacing.pageX,
+    paddingVertical: primitive.space[4],
+    backgroundColor: semantic.color.bgSurface,
   },
   subGroup: {
     gap: primitive.space[2.5],

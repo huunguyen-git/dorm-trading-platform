@@ -28,6 +28,8 @@ import {
   validateImageUrl,
 } from '../media/imagePicker';
 import { Action, Field, ui } from '../components/AuthUI';
+import AiPhotoAssistantCard from '../components/AiPhotoAssistantCard';
+import type { AiApplicableField, AiApplyResult, AiListingDraftResponse } from '../ai/types';
 import { HairlineDivider, Icon, InlineBanner, SectionHeading } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
 
@@ -226,6 +228,9 @@ export default function InventoryFormScreen() {
   const [hinhAnh, setHinhAnh] = useState<string[]>(existingItem?.hinhAnh || []);
   const [newImageUrl, setNewImageUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiSuggestedFields, setAiSuggestedFields] = useState<Set<AiApplicableField>>(new Set());
+  const [aiSnapshot, setAiSnapshot] = useState<{ ten: string; tinhTrang: string } | null>(null);
   const [error, setError] = useState(
     isBlocked
       ? 'Đồ vật này đang nằm trong tin đăng hoặc không ở trạng thái khả dụng, không thể chỉnh sửa.'
@@ -370,6 +375,55 @@ export default function InventoryFormScreen() {
     setHinhAnh(hinhAnh.filter((_, idx) => idx !== indexToRemove));
   };
 
+  const handleReplaceImageAt = (index: number, newUrl: string) => {
+    setError('');
+    setHinhAnh((prev) => prev.map((img, idx) => (idx === index ? newUrl : img)));
+  };
+
+  const handleApplyAiDraft = (
+    draft: AiListingDraftResponse,
+    options: { overwriteExisting: boolean },
+  ): AiApplyResult => {
+    if (!aiSnapshot) {
+      setAiSnapshot({ ten, tinhTrang });
+    }
+    const appliedFields: AiApplicableField[] = [];
+    const skippedFields: AiApplicableField[] = [];
+    const nextMarkers = new Set(aiSuggestedFields);
+
+    const suggestedName = draft.suggested.itemName || draft.suggested.title;
+    if (suggestedName) {
+      if (options.overwriteExisting || !ten.trim() || aiSuggestedFields.has('itemName')) {
+        setTen(suggestedName);
+        appliedFields.push('itemName');
+        nextMarkers.add('itemName');
+      } else {
+        skippedFields.push('itemName');
+      }
+    }
+
+    if (draft.suggested.condition) {
+      if (options.overwriteExisting || !tinhTrang.trim() || aiSuggestedFields.has('condition')) {
+        setTinhTrang(draft.suggested.condition);
+        appliedFields.push('condition');
+        nextMarkers.add('condition');
+      } else {
+        skippedFields.push('condition');
+      }
+    }
+
+    setAiSuggestedFields(nextMarkers);
+    return { appliedFields, skippedFields };
+  };
+
+  const handleUndoAiApply = () => {
+    if (!aiSnapshot) return;
+    setTen(aiSnapshot.ten);
+    setTinhTrang(aiSnapshot.tinhTrang);
+    setAiSuggestedFields(new Set());
+    setAiSnapshot(null);
+  };
+
   const handleSubmit = async () => {
     if (uploadingImage) return;
     if (isBlocked) {
@@ -427,7 +481,7 @@ export default function InventoryFormScreen() {
     }
   };
 
-  const isDisabled = busy || uploadingImage || isBlocked;
+  const isDisabled = busy || uploadingImage || aiBusy || isBlocked;
   const canAddMoreImages = !isDisabled && hinhAnh.length < MAX_LISTING_IMAGES;
 
   const measureWindowTopOffset = useCallback(() => {
@@ -576,6 +630,19 @@ export default function InventoryFormScreen() {
               : 'Lưu đồ vật vào kho cá nhân với mô tả và ảnh thực tế trước khi đăng bán.'}
           </Text>
           {error ? <InlineBanner tone="danger" message={error} /> : null}
+          {!isBlocked ? (
+            <AiPhotoAssistantCard
+              contextMode="INVENTORY"
+              images={hinhAnh}
+              disabled={busy || uploadingImage}
+              onAddUploadedImages={appendUniqueImages}
+              onReplaceImageAt={handleReplaceImageAt}
+              onApplyDraft={handleApplyAiDraft}
+              onUndoAiApply={handleUndoAiApply}
+              canUndo={Boolean(aiSnapshot)}
+              onBusyChange={setAiBusy}
+            />
+          ) : null}
         </View>
 
         {/* Section 1: Item Details */}
