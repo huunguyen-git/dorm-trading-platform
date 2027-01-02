@@ -79,7 +79,10 @@ export type AppIconName =
   | 'settings'
   | 'bell'
   | 'calendar'
-  | 'x-circle';
+  | 'x-circle'
+  | 'aperture'
+  | 'rotate-ccw'
+  | 'maximize';
 
 export interface IconProps {
   name: AppIconName;

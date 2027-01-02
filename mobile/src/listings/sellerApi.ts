@@ -83,6 +83,14 @@ export function extractApiError(error: unknown, fallbackMessage: string): Extrac
       'Kích thước ảnh vượt quá giới hạn cho phép (tối đa 5MB mỗi ảnh).',
     MEDIA_QUOTA_EXCEEDED:
       'Bạn đã vượt giới hạn lưu trữ hình ảnh cho phép. Vui lòng thử lại sau.',
+    MEDIA_NOT_FOUND:
+      'Không tìm thấy hình ảnh đã tải lên. Vui lòng chụp hoặc tải ảnh lại.',
+    AI_SERVICE_UNAVAILABLE:
+      'Dịch vụ AI phân tích ảnh đang tạm bận. Bạn vẫn có thể tự điền thông tin bài đăng.',
+    AI_SERVICE_DISABLED:
+      'Tính năng tự điền bằng AI đang tạm tắt. Bạn vẫn có thể tự điền thông tin bài đăng.',
+    RATE_LIMITED:
+      'Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.',
     LISTING_NOT_FOUND:
       'Không tìm thấy tin đăng yêu cầu hoặc tin đăng đã bị xóa.',
   };
