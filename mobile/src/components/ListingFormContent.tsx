@@ -38,6 +38,8 @@ import {
 import type { InventoryItem } from '../inventory/types';
 import { createInventoryItem } from '../inventory/api';
 import { toPersistableMediaUrl } from '../api/client';
+import { useSession } from '../auth/session';
+import { extractApiError, isRestrictedError } from '../listings/sellerApi';
 import type {
   AiApplicableField,
   AiApplyResult,
@@ -627,6 +629,7 @@ export default function ListingFormContent({
   const handleToggleFree = (nextValue: boolean) => {
     if (formDisabled) return;
     clearFieldError('priceVnd');
+    clearAiFieldMarker('priceVnd');
     setIsFree(nextValue);
     if (nextValue) {
       setPriceInput('0');
@@ -721,7 +724,41 @@ export default function ListingFormContent({
     }
   };
 
+  const aiFormStateRef = useRef({
+    title,
+    categoryId,
+    courseCode,
+    courseName,
+    author,
+    condition,
+    description,
+    priceInput,
+    isFree,
+    aiSuggestedFields,
+    aiSnapshot,
+    categories,
+  });
+  aiFormStateRef.current = {
+    title,
+    categoryId,
+    courseCode,
+    courseName,
+    author,
+    condition,
+    description,
+    priceInput,
+    isFree,
+    aiSuggestedFields,
+    aiSnapshot,
+    categories,
+  };
+
   const clearAiFieldMarker = (field: AiApplicableField) => {
+    if (aiFormStateRef.current.aiSuggestedFields.has(field)) {
+      const updated = new Set(aiFormStateRef.current.aiSuggestedFields);
+      updated.delete(field);
+      aiFormStateRef.current.aiSuggestedFields = updated;
+    }
     setAiSuggestedFields((prev) => {
       if (!prev.has(field)) return prev;
       const next = new Set(prev);
@@ -759,28 +796,31 @@ export default function ListingFormContent({
     draft: AiListingDraftResponse,
     options: { overwriteExisting: boolean },
   ): AiApplyResult => {
-    if (!aiSnapshot) {
-      setAiSnapshot({
-        title,
-        categoryId,
-        courseCode,
-        courseName,
-        author,
-        condition,
-        description,
-        priceInput,
-        isFree,
-      });
+    const current = aiFormStateRef.current;
+    if (!current.aiSnapshot) {
+      const snapshot = {
+        title: current.title,
+        categoryId: current.categoryId,
+        courseCode: current.courseCode,
+        courseName: current.courseName,
+        author: current.author,
+        condition: current.condition,
+        description: current.description,
+        priceInput: current.priceInput,
+        isFree: current.isFree,
+      };
+      aiFormStateRef.current.aiSnapshot = snapshot;
+      setAiSnapshot(snapshot);
     }
 
     const appliedFields: AiApplicableField[] = [];
     const skippedFields: AiApplicableField[] = [];
-    const nextSuggestedMarkers = new Set(aiSuggestedFields);
+    const nextSuggestedMarkers = new Set(current.aiSuggestedFields);
 
     const canWrite = (field: AiApplicableField, currentValue: string): boolean =>
-      options.overwriteExisting || !currentValue.trim() || aiSuggestedFields.has(field);
+      options.overwriteExisting || !currentValue.trim() || current.aiSuggestedFields.has(field);
 
-    const validCategoryIds = new Set(categories.map((cat) => cat.id));
+    const validCategoryIds = new Set(current.categories.map((cat) => cat.id));
     const suggestedCategoryId =
       draft.suggested.categoryId &&
       (validCategoryIds.size === 0 || validCategoryIds.has(draft.suggested.categoryId))
@@ -788,7 +828,7 @@ export default function ListingFormContent({
         : null;
 
     if (draft.suggested.title) {
-      if (canWrite('title', title)) {
+      if (canWrite('title', current.title)) {
         clearFieldError('title');
         setTitle(draft.suggested.title);
         appliedFields.push('title');
@@ -799,7 +839,7 @@ export default function ListingFormContent({
     }
 
     if (draft.suggested.condition) {
-      if (canWrite('condition', condition)) {
+      if (canWrite('condition', current.condition)) {
         clearFieldError('condition');
         setCondition(draft.suggested.condition);
         appliedFields.push('condition');
@@ -810,7 +850,7 @@ export default function ListingFormContent({
     }
 
     if (draft.suggested.description) {
-      if (canWrite('description', description)) {
+      if (canWrite('description', current.description)) {
         clearFieldError('description');
         setDescription(draft.suggested.description);
         appliedFields.push('description');
@@ -820,9 +860,9 @@ export default function ListingFormContent({
       }
     }
 
-    let resolvedCategoryAfterApply = categoryId;
+    let resolvedCategoryAfterApply = current.categoryId;
     if (suggestedCategoryId) {
-      if (canWrite('categoryId', categoryId)) {
+      if (canWrite('categoryId', current.categoryId)) {
         clearFieldError('categoryId');
         setCategoryId(suggestedCategoryId);
         resolvedCategoryAfterApply = suggestedCategoryId;
@@ -833,12 +873,13 @@ export default function ListingFormContent({
       }
     }
 
-    const effectiveTextbook =
-      draft.isTextbook || isTextbookCategory(resolvedCategoryAfterApply, categories);
+    // Chỉ điền các trường giáo trình khi danh mục thực tế sau áp dụng là danh mục giáo trình
+    // để khớp quy tắc F-28 (không bị useEffect xóa lại sau khi báo đã điền).
+    const effectiveTextbook = isTextbookCategory(resolvedCategoryAfterApply, current.categories);
     if (effectiveTextbook) {
       setTextbookExpanded(true);
       if (draft.suggested.courseCode) {
-        if (canWrite('courseCode', courseCode)) {
+        if (canWrite('courseCode', current.courseCode)) {
           setCourseCode(draft.suggested.courseCode.toUpperCase());
           appliedFields.push('courseCode');
           nextSuggestedMarkers.add('courseCode');
@@ -847,7 +888,7 @@ export default function ListingFormContent({
         }
       }
       if (draft.suggested.courseName) {
-        if (canWrite('courseName', courseName)) {
+        if (canWrite('courseName', current.courseName)) {
           setCourseName(draft.suggested.courseName);
           appliedFields.push('courseName');
           nextSuggestedMarkers.add('courseName');
@@ -856,7 +897,7 @@ export default function ListingFormContent({
         }
       }
       if (draft.suggested.author) {
-        if (canWrite('author', author)) {
+        if (canWrite('author', current.author)) {
           setAuthor(draft.suggested.author);
           appliedFields.push('author');
           nextSuggestedMarkers.add('author');
@@ -866,42 +907,51 @@ export default function ListingFormContent({
       }
     }
 
+    aiFormStateRef.current.aiSuggestedFields = nextSuggestedMarkers;
     setAiSuggestedFields(nextSuggestedMarkers);
     return { appliedFields, skippedFields };
   };
 
   const handleApplyAiPrice = (priceVnd: number) => {
     if (!Number.isFinite(priceVnd) || priceVnd <= 0) return;
-    if (!aiSnapshot) {
-      setAiSnapshot({
-        title,
-        categoryId,
-        courseCode,
-        courseName,
-        author,
-        condition,
-        description,
-        priceInput,
-        isFree,
-      });
+    const current = aiFormStateRef.current;
+    if (!current.aiSnapshot) {
+      const snapshot = {
+        title: current.title,
+        categoryId: current.categoryId,
+        courseCode: current.courseCode,
+        courseName: current.courseName,
+        author: current.author,
+        condition: current.condition,
+        description: current.description,
+        priceInput: current.priceInput,
+        isFree: current.isFree,
+      };
+      aiFormStateRef.current.aiSnapshot = snapshot;
+      setAiSnapshot(snapshot);
     }
     clearFieldError('priceVnd');
     setIsFree(false);
     setPriceInput(String(Math.round(priceVnd)));
-    setAiSuggestedFields((prev) => new Set(prev).add('priceVnd'));
+    const nextMarkers = new Set(current.aiSuggestedFields).add('priceVnd');
+    aiFormStateRef.current.aiSuggestedFields = nextMarkers;
+    setAiSuggestedFields(nextMarkers);
   };
 
   const handleUndoAiApply = () => {
-    if (!aiSnapshot) return;
-    setTitle(aiSnapshot.title);
-    setCategoryId(aiSnapshot.categoryId);
-    setCourseCode(aiSnapshot.courseCode);
-    setCourseName(aiSnapshot.courseName);
-    setAuthor(aiSnapshot.author);
-    setCondition(aiSnapshot.condition);
-    setDescription(aiSnapshot.description);
-    setPriceInput(aiSnapshot.priceInput);
-    setIsFree(aiSnapshot.isFree);
+    const snapshot = aiFormStateRef.current.aiSnapshot;
+    if (!snapshot) return;
+    setTitle(snapshot.title);
+    setCategoryId(snapshot.categoryId);
+    setCourseCode(snapshot.courseCode);
+    setCourseName(snapshot.courseName);
+    setAuthor(snapshot.author);
+    setCondition(snapshot.condition);
+    setDescription(snapshot.description);
+    setPriceInput(snapshot.priceInput);
+    setIsFree(snapshot.isFree);
+    aiFormStateRef.current.aiSuggestedFields = new Set();
+    aiFormStateRef.current.aiSnapshot = null;
     setAiSuggestedFields(new Set());
     setAiSnapshot(null);
   };
@@ -911,17 +961,24 @@ export default function ListingFormContent({
     setQuickCreatingInventory(true);
     setFormBannerError('');
     try {
+      const current = aiFormStateRef.current;
+      const titleManuallyEdited =
+        Boolean(current.title.trim()) && !current.aiSuggestedFields.has('title');
+      const conditionManuallyEdited =
+        Boolean(current.condition.trim()) && !current.aiSuggestedFields.has('condition');
       const itemName = (
+        (titleManuallyEdited ? current.title.trim() : '') ||
         draft.suggested.itemName ||
+        current.title.trim() ||
         draft.suggested.title ||
-        title ||
         'Đồ dùng sinh viên'
       )
         .trim()
         .slice(0, 255);
       const itemCondition = (
+        (conditionManuallyEdited ? current.condition.trim() : '') ||
         draft.suggested.condition ||
-        condition ||
+        current.condition.trim() ||
         'Đồ dùng đã qua sử dụng, còn dùng tốt.'
       )
         .trim()
@@ -936,11 +993,18 @@ export default function ListingFormContent({
       setSelectedItemIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
       setInventoryRefreshKey((prev) => prev + 1);
     } catch (err) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Không thể tạo nhanh đồ vật vào kho. Bạn có thể tạo thủ công tại Kho đồ.';
-      setFormBannerError(message);
+      if (isRestrictedError(err)) {
+        if (!useSession.getState().restriction) {
+          useSession.setState({ restriction: err.restriction, restrictionDismissed: false });
+        }
+        setFormBannerError('');
+      } else {
+        const parsed = extractApiError(
+          err,
+          'Không thể tạo nhanh đồ vật vào kho. Bạn có thể tạo thủ công tại Kho đồ.',
+        );
+        setFormBannerError(parsed.message);
+      }
     } finally {
       setQuickCreatingInventory(false);
     }
@@ -1431,6 +1495,7 @@ export default function ListingFormContent({
                       accessibilityState={{ selected: active }}
                       onPress={() => {
                         clearFieldError('condition');
+                        clearAiFieldMarker('condition');
                         setCondition(preset);
                       }}
                       style={({ pressed }) => [
@@ -1478,6 +1543,7 @@ export default function ListingFormContent({
                 value={isFree ? '0' : priceInput}
                 onChangeText={(value) => {
                   clearFieldError('priceVnd');
+                  clearAiFieldMarker('priceVnd');
                   // Chỉ nhận ký tự số, tránh gõ chữ lọt vào ô (lỗi #16).
                   // F-09: bỏ số 0 vô nghĩa ở đầu để `00`, `007` vẫn đọc ra đúng giá trị.
                   const digitsOnly = value
@@ -1510,6 +1576,7 @@ export default function ListingFormContent({
                       accessibilityState={{ selected: active }}
                       onPress={() => {
                         clearFieldError('priceVnd');
+                        clearAiFieldMarker('priceVnd');
                         setPriceInput(preset.value);
                       }}
                       style={({ pressed }) => [
@@ -1582,6 +1649,7 @@ export default function ListingFormContent({
                         disabled={formDisabled}
                         onPress={() => {
                           clearFieldError('categoryId');
+                          clearAiFieldMarker('categoryId');
                           setCategoryId(parent.id);
                         }}
                         style={({ pressed }) => [
@@ -1617,6 +1685,7 @@ export default function ListingFormContent({
                                 disabled={formDisabled}
                                 onPress={() => {
                                   clearFieldError('categoryId');
+                                  clearAiFieldMarker('categoryId');
                                   setCategoryId(child.id);
                                 }}
                                 style={({ pressed }) => [
@@ -1707,7 +1776,10 @@ export default function ListingFormContent({
                   placeholder="VD: SE100, IT001, MA006"
                   autoCapitalize="characters"
                   value={courseCode}
-                  onChangeText={setCourseCode}
+                  onChangeText={(value) => {
+                    clearAiFieldMarker('courseCode');
+                    setCourseCode(value);
+                  }}
                   editable={!formDisabled}
                 />
                 <FormField
@@ -1716,7 +1788,10 @@ export default function ListingFormContent({
                   testID="listing-course-name-input"
                   placeholder="VD: Phương pháp phát triển phần mềm hướng đối tượng"
                   value={courseName}
-                  onChangeText={setCourseName}
+                  onChangeText={(value) => {
+                    clearAiFieldMarker('courseName');
+                    setCourseName(value);
+                  }}
                   editable={!formDisabled}
                 />
                 <FormField
@@ -1725,7 +1800,10 @@ export default function ListingFormContent({
                   testID="listing-author-input"
                   placeholder="VD: Nguyễn Văn A, Ian Sommerville"
                   value={author}
-                  onChangeText={setAuthor}
+                  onChangeText={(value) => {
+                    clearAiFieldMarker('author');
+                    setAuthor(value);
+                  }}
                   editable={!formDisabled}
                 />
               </View>

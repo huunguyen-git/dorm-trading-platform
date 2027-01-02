@@ -2,7 +2,6 @@ import { useCallback, useContext, useEffect, useRef, useState, type ComponentRef
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -17,7 +16,7 @@ import type { RouteProp } from '@react-navigation/native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { Nav, RootStack } from '../navigation';
-import { buildMediaImageSource, RestrictedAccountError, toPersistableMediaUrl } from '../api/client';
+import { RestrictedAccountError, toPersistableMediaUrl } from '../api/client';
 import { useSession } from '../auth/session';
 import { useInventory } from '../inventory/store';
 import {
@@ -29,6 +28,7 @@ import {
 } from '../media/imagePicker';
 import { Action, Field, ui } from '../components/AuthUI';
 import AiPhotoAssistantCard from '../components/AiPhotoAssistantCard';
+import { MediaImage } from '../components/MediaImage';
 import type { AiApplicableField, AiApplyResult, AiListingDraftResponse } from '../ai/types';
 import { HairlineDivider, Icon, InlineBanner, SectionHeading } from '../components/ui';
 import { component, primitive, semantic } from '../theme';
@@ -175,10 +175,11 @@ function InventoryThumb({
   }
 
   return (
-    <Image
+    <MediaImage
       key={`${imgUri}-${attempt}`}
       testID={`image-thumb-${index}`}
-      source={buildMediaImageSource(imgUri, token)}
+      uri={imgUri}
+      authToken={token}
       style={styles.thumbImage}
       resizeMode="cover"
       onError={() => setFailed(true)}
@@ -380,20 +381,54 @@ export default function InventoryFormScreen() {
     setHinhAnh((prev) => prev.map((img, idx) => (idx === index ? newUrl : img)));
   };
 
+  const aiFormStateRef = useRef({
+    ten,
+    tinhTrang,
+    aiSuggestedFields,
+    aiSnapshot,
+  });
+  aiFormStateRef.current = {
+    ten,
+    tinhTrang,
+    aiSuggestedFields,
+    aiSnapshot,
+  };
+
+  const clearAiFieldMarker = (field: AiApplicableField) => {
+    if (aiFormStateRef.current.aiSuggestedFields.has(field)) {
+      const updated = new Set(aiFormStateRef.current.aiSuggestedFields);
+      updated.delete(field);
+      aiFormStateRef.current.aiSuggestedFields = updated;
+    }
+    setAiSuggestedFields((prev) => {
+      if (!prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.delete(field);
+      return next;
+    });
+  };
+
   const handleApplyAiDraft = (
     draft: AiListingDraftResponse,
     options: { overwriteExisting: boolean },
   ): AiApplyResult => {
-    if (!aiSnapshot) {
-      setAiSnapshot({ ten, tinhTrang });
+    const current = aiFormStateRef.current;
+    if (!current.aiSnapshot) {
+      const snapshot = { ten: current.ten, tinhTrang: current.tinhTrang };
+      aiFormStateRef.current.aiSnapshot = snapshot;
+      setAiSnapshot(snapshot);
     }
     const appliedFields: AiApplicableField[] = [];
     const skippedFields: AiApplicableField[] = [];
-    const nextMarkers = new Set(aiSuggestedFields);
+    const nextMarkers = new Set(current.aiSuggestedFields);
 
     const suggestedName = draft.suggested.itemName || draft.suggested.title;
     if (suggestedName) {
-      if (options.overwriteExisting || !ten.trim() || aiSuggestedFields.has('itemName')) {
+      if (
+        options.overwriteExisting ||
+        !current.ten.trim() ||
+        current.aiSuggestedFields.has('itemName')
+      ) {
         setTen(suggestedName);
         appliedFields.push('itemName');
         nextMarkers.add('itemName');
@@ -403,7 +438,11 @@ export default function InventoryFormScreen() {
     }
 
     if (draft.suggested.condition) {
-      if (options.overwriteExisting || !tinhTrang.trim() || aiSuggestedFields.has('condition')) {
+      if (
+        options.overwriteExisting ||
+        !current.tinhTrang.trim() ||
+        current.aiSuggestedFields.has('condition')
+      ) {
         setTinhTrang(draft.suggested.condition);
         appliedFields.push('condition');
         nextMarkers.add('condition');
@@ -412,14 +451,18 @@ export default function InventoryFormScreen() {
       }
     }
 
+    aiFormStateRef.current.aiSuggestedFields = nextMarkers;
     setAiSuggestedFields(nextMarkers);
     return { appliedFields, skippedFields };
   };
 
   const handleUndoAiApply = () => {
-    if (!aiSnapshot) return;
-    setTen(aiSnapshot.ten);
-    setTinhTrang(aiSnapshot.tinhTrang);
+    const snapshot = aiFormStateRef.current.aiSnapshot;
+    if (!snapshot) return;
+    setTen(snapshot.ten);
+    setTinhTrang(snapshot.tinhTrang);
+    aiFormStateRef.current.aiSuggestedFields = new Set();
+    aiFormStateRef.current.aiSnapshot = null;
     setAiSuggestedFields(new Set());
     setAiSnapshot(null);
   };
@@ -654,7 +697,10 @@ export default function InventoryFormScreen() {
             testID="input-item-name"
             placeholder="VD: Bàn học gấp gọn, Nồi cơm điện..."
             value={ten}
-            onChangeText={setTen}
+            onChangeText={(value) => {
+              clearAiFieldMarker('itemName');
+              setTen(value);
+            }}
             editable={!isDisabled}
             required
             hint="Tên ngắn gọn, rõ ràng của món đồ."
@@ -668,7 +714,10 @@ export default function InventoryFormScreen() {
             </Text>
             <ConditionInput
               value={tinhTrang}
-              onChangeText={setTinhTrang}
+              onChangeText={(value) => {
+                clearAiFieldMarker('condition');
+                setTinhTrang(value);
+              }}
               editable={!isDisabled}
               onFocus={handleInputFocus}
             />

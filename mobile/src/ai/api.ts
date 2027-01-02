@@ -31,14 +31,37 @@ export function extractAnalyzableMediaUrls(urls: string[]): string[] {
   return result;
 }
 
+export const DEFAULT_AI_DRAFT_TIMEOUT_MS = 65_000;
+
+export interface AiDraftRequestOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  return (err as { name?: unknown }).name === 'AbortError';
+}
+
+function createAbortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
 export async function generateAiListingDraft(
   payload: AiDraftRequestPayload,
+  options?: AiDraftRequestOptions,
 ): Promise<AiListingDraftResponse> {
   const canonicalUrls = extractAnalyzableMediaUrls(payload.mediaUrls);
   if (canonicalUrls.length === 0) {
     throw new Error(
       'Vui lòng chụp hoặc tải lên ít nhất 1 ảnh thực tế vào hệ thống trước khi dùng AI tự điền.',
     );
+  }
+
+  if (options?.signal?.aborted) {
+    throw createAbortError();
   }
 
   const body = {
@@ -48,9 +71,45 @@ export async function generateAiListingDraft(
     forceRefresh: Boolean(payload.forceRefresh),
   };
 
-  const data = await api<unknown>('/listings/ai-draft', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  });
-  return normalizeAiListingDraft(data);
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timedOut = false;
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_AI_DRAFT_TIMEOUT_MS;
+
+  const onCallerAbort = () => {
+    controller?.abort();
+  };
+  if (options?.signal && controller) {
+    options.signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
+  const timeoutHandle =
+    controller && timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  try {
+    const data = await api<unknown>('/listings/ai-draft', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    return normalizeAiListingDraft(data);
+  } catch (err) {
+    if (timedOut) {
+      throw new Error(
+        'Phân tích ảnh mất quá nhiều thời gian. Vui lòng thử lại hoặc nhập thông tin thủ công.',
+      );
+    }
+    throw err;
+  } finally {
+    if (timeoutHandle !== null) {
+      clearTimeout(timeoutHandle);
+    }
+    if (options?.signal && controller) {
+      options.signal.removeEventListener('abort', onCallerAbort);
+    }
+  }
 }

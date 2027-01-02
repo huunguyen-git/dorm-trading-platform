@@ -19,7 +19,7 @@ import {
   takePhotoWithCamera,
   uploadListingImages,
 } from '../media/imagePicker';
-import { extractAnalyzableMediaUrls, generateAiListingDraft } from '../ai/api';
+import { extractAnalyzableMediaUrls, generateAiListingDraft, isAbortError } from '../ai/api';
 import type {
   AiApplyResult,
   AiDefectSeverity,
@@ -115,6 +115,20 @@ export default function AiPhotoAssistantCard({
   const [error, setError] = useState('');
   const [lastAnalyzedKey, setLastAnalyzedKey] = useState('');
   const inFlightRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const latestImagesRef = useRef(images);
+  latestImagesRef.current = images;
+  const latestDraftRef = useRef(draft);
+  latestDraftRef.current = draft;
+  const latestSellerHintRef = useRef(sellerHint);
+  latestSellerHintRef.current = sellerHint;
+  const onAddUploadedImagesRef = useRef(onAddUploadedImages);
+  onAddUploadedImagesRef.current = onAddUploadedImages;
+  const onReplaceImageAtRef = useRef(onReplaceImageAt);
+  onReplaceImageAtRef.current = onReplaceImageAt;
+  const onApplyDraftRef = useRef(onApplyDraft);
+  onApplyDraftRef.current = onApplyDraft;
 
   const analyzableUrls = useMemo(() => extractAnalyzableMediaUrls(images), [images]);
   const currentImagesKey = analyzableUrls.join('|');
@@ -125,8 +139,38 @@ export default function AiPhotoAssistantCard({
   const controlsDisabled = disabled || isBusy || quickCreatingInventory;
 
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      activeAbortRef.current?.abort();
+      activeAbortRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     onBusyChange?.(isBusy);
   }, [isBusy, onBusyChange]);
+
+  const resolveLiveRetakeIndex = (
+    angle: AiMissingAngle | undefined,
+    currentDraft: AiListingDraftResponse | null,
+    currentImages: string[],
+  ): number | null => {
+    if (!angle || typeof angle.retakePhotoIndex !== 'number' || angle.retakePhotoIndex < 0) {
+      return null;
+    }
+    const qualityEntry = currentDraft?.photoQuality.find(
+      (q) => q.photoIndex === angle.retakePhotoIndex,
+    );
+    if (qualityEntry?.mediaUrl) {
+      const targetCanonical = toPersistableMediaUrl(qualityEntry.mediaUrl);
+      const matchedIdx = currentImages.findIndex(
+        (img) => toPersistableMediaUrl(img) === targetCanonical,
+      );
+      return matchedIdx >= 0 ? matchedIdx : null;
+    }
+    return angle.retakePhotoIndex < currentImages.length ? angle.retakePhotoIndex : null;
+  };
 
   useEffect(() => {
     if (phase !== 'analyzing') {
@@ -173,38 +217,62 @@ export default function AiPhotoAssistantCard({
   ) => {
     const cleanUrls = extractAnalyzableMediaUrls(targetUrls);
     if (cleanUrls.length === 0) {
-      setError(
-        'Vui lòng chụp hoặc chọn ít nhất 1 ảnh từ thiết bị để AI phân tích (không áp dụng cho liên kết ảnh ngoài).',
-      );
+      if (isMountedRef.current) {
+        setError(
+          'Vui lòng chụp hoặc chọn ít nhất 1 ảnh từ thiết bị để AI phân tích (không áp dụng cho liên kết ảnh ngoài).',
+        );
+      }
       return;
     }
 
-    setError('');
-    setPhase('analyzing');
+    activeAbortRef.current?.abort();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    activeAbortRef.current = controller;
+
+    if (isMountedRef.current) {
+      setError('');
+      setPhase('analyzing');
+    }
+
     try {
-      const result = await generateAiListingDraft({
-        mediaUrls: cleanUrls,
-        contextMode,
-        sellerHint: sellerHint.trim() || undefined,
-        forceRefresh: options?.forceRefresh,
-      });
+      const result = await generateAiListingDraft(
+        {
+          mediaUrls: cleanUrls,
+          contextMode,
+          sellerHint: latestSellerHintRef.current.trim() || undefined,
+          forceRefresh: options?.forceRefresh,
+        },
+        controller ? { signal: controller.signal } : undefined,
+      );
+      if (!isMountedRef.current || controller?.signal.aborted) {
+        return;
+      }
+
       setDraft(result);
       setLastAnalyzedKey(cleanUrls.join('|'));
       setDetailsExpanded(true);
       setPriceApplied(false);
 
-      const applied = onApplyDraft(result, {
+      const applied = onApplyDraftRef.current(result, {
         overwriteExisting: Boolean(options?.overwriteExisting),
       });
       setApplySummary(applied);
     } catch (err) {
+      if (!isMountedRef.current || controller?.signal.aborted || isAbortError(err)) {
+        return;
+      }
       handleFailure(
         err,
         'Không thể phân tích ảnh bằng AI lúc này. Bạn vẫn có thể tự nhập thông tin bên dưới.',
       );
     } finally {
-      setPhase('idle');
-      setActiveAngleLabel(null);
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
+      if (isMountedRef.current) {
+        setPhase('idle');
+        setActiveAngleLabel(null);
+      }
     }
   };
 
@@ -228,14 +296,16 @@ export default function AiPhotoAssistantCard({
     angleContext?: AiMissingAngle,
   ) => {
     if (inFlightRef.current || controlsDisabled) return;
-    const isRetake =
-      angleContext &&
-      typeof angleContext.retakePhotoIndex === 'number' &&
-      angleContext.retakePhotoIndex >= 0 &&
-      angleContext.retakePhotoIndex < images.length &&
-      Boolean(onReplaceImageAt);
+    const currentImages = latestImagesRef.current;
+    const initialRetakeIndex = resolveLiveRetakeIndex(
+      angleContext,
+      latestDraftRef.current,
+      currentImages,
+    );
+    const isRetake = initialRetakeIndex !== null && Boolean(onReplaceImageAtRef.current);
+    const currentRemaining = Math.max(0, maxImages - currentImages.length);
 
-    if (!isRetake && remainingSlots <= 0) {
+    if (!isRetake && currentRemaining <= 0) {
       setError(`Đã đủ tối đa ${maxImages} ảnh. Hãy xóa bớt 1 ảnh nếu muốn chụp thêm góc mới.`);
       return;
     }
@@ -250,10 +320,11 @@ export default function AiPhotoAssistantCard({
         const photo = await takePhotoWithCamera();
         picked = photo ? [photo] : [];
       } else {
-        const slots = isRetake ? 1 : remainingSlots;
+        const slots = isRetake ? 1 : currentRemaining;
         picked = await pickImagesFromLibrary(slots);
       }
 
+      if (!isMountedRef.current) return;
       if (picked.length === 0) {
         setActiveAngleLabel(null);
         return;
@@ -261,28 +332,40 @@ export default function AiPhotoAssistantCard({
 
       setPhase('uploading');
       const uploaded = await uploadListingImages(picked);
+      if (!isMountedRef.current) return;
       if (uploaded.length === 0) {
         setError('Không nhận được đường dẫn ảnh sau khi tải lên. Vui lòng thử lại.');
+        setPhase('idle');
+        setActiveAngleLabel(null);
         return;
       }
 
       const uploadedUrls = uploaded.map((item) => item.url);
+      const liveImages = latestImagesRef.current;
+      const liveRetakeIndex = resolveLiveRetakeIndex(
+        angleContext,
+        latestDraftRef.current,
+        liveImages,
+      );
       let nextImages: string[];
-      if (isRetake && typeof angleContext?.retakePhotoIndex === 'number' && onReplaceImageAt) {
-        onReplaceImageAt(angleContext.retakePhotoIndex, uploadedUrls[0]);
-        nextImages = images.map((img, idx) =>
-          idx === angleContext.retakePhotoIndex ? uploadedUrls[0] : img,
+      if (liveRetakeIndex !== null && onReplaceImageAtRef.current) {
+        onReplaceImageAtRef.current(liveRetakeIndex, uploadedUrls[0]);
+        nextImages = liveImages.map((img, idx) =>
+          idx === liveRetakeIndex ? uploadedUrls[0] : img,
         );
       } else {
-        onAddUploadedImages(uploadedUrls);
-        nextImages = mergeAndDeduplicateUrls(images, uploadedUrls);
+        onAddUploadedImagesRef.current(uploadedUrls);
+        nextImages = mergeAndDeduplicateUrls(liveImages, uploadedUrls);
       }
 
-      // When user adds a coached angle or retakes a blurry photo, update AI-filled fields cleanly
+      // Luôn giữ nguyên các trường người bán tự sửa tay; chỉ điền ô trống hoặc ô đang mang gợi ý AI.
       await runAnalysis(nextImages, {
-        overwriteExisting: Boolean(angleContext && draft),
+        overwriteExisting: false,
       });
     } catch (err) {
+      if (!isMountedRef.current || isAbortError(err)) {
+        return;
+      }
       handleFailure(err, 'Không thể chụp hoặc tải ảnh lên để phân tích.');
       setPhase('idle');
       setActiveAngleLabel(null);
@@ -295,7 +378,10 @@ export default function AiPhotoAssistantCard({
     if (inFlightRef.current || controlsDisabled) return;
     inFlightRef.current = true;
     try {
-      await runAnalysis(images, { forceRefresh, overwriteExisting: forceRefresh });
+      await runAnalysis(latestImagesRef.current, {
+        forceRefresh,
+        overwriteExisting: false,
+      });
     } finally {
       inFlightRef.current = false;
     }
@@ -303,7 +389,7 @@ export default function AiPhotoAssistantCard({
 
   const handleOverwriteWithAi = () => {
     if (!draft || controlsDisabled) return;
-    const summary = onApplyDraft(draft, { overwriteExisting: true });
+    const summary = onApplyDraftRef.current(draft, { overwriteExisting: true });
     setApplySummary(summary);
   };
 
@@ -708,7 +794,8 @@ export default function AiPhotoAssistantCard({
                     <View style={styles.missingList}>
                       {draft.missingAngles.map((angle, idx) => {
                         const isRequired = angle.priority === 'REQUIRED';
-                        const isRetake = typeof angle.retakePhotoIndex === 'number';
+                        const liveRetakeIndex = resolveLiveRetakeIndex(angle, draft, images);
+                        const isRetake = liveRetakeIndex !== null;
                         const canAddOrRetake =
                           !controlsDisabled &&
                           (remainingSlots > 0 || (isRetake && Boolean(onReplaceImageAt)));
@@ -754,8 +841,8 @@ export default function AiPhotoAssistantCard({
                                 >
                                   <Icon name="camera" size={13} color={semantic.color.accent} />
                                   <Text style={styles.angleActionPrimaryText} numberOfLines={1}>
-                                    {isRetake && typeof angle.retakePhotoIndex === 'number'
-                                      ? `Chụp lại #${angle.retakePhotoIndex + 1}`
+                                    {liveRetakeIndex !== null
+                                      ? `Chụp lại #${liveRetakeIndex + 1}`
                                       : 'Chụp'}
                                   </Text>
                                 </Pressable>
