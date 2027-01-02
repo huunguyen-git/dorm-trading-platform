@@ -30,6 +30,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class BarcodeScannerService {
 
+    private static final int MAX_SCAN_EDGE = 1600;
+
     private static final List<BarcodeFormat> SUPPORTED_FORMATS = List.of(
             BarcodeFormat.EAN_13,
             BarcodeFormat.EAN_8,
@@ -52,10 +54,11 @@ public class BarcodeScannerService {
     ) {
     }
 
-    public List<ScannedBarcode> scan(BufferedImage image, int photoIndex) {
-        if (image == null || image.getWidth() < 40 || image.getHeight() < 40) {
+    public List<ScannedBarcode> scan(BufferedImage rawImage, int photoIndex) {
+        if (rawImage == null || rawImage.getWidth() < 40 || rawImage.getHeight() < 40) {
             return List.of();
         }
+        BufferedImage image = ensureBoundedForScan(rawImage);
 
         Map<String, ScannedBarcode> discovered = new LinkedHashMap<>();
 
@@ -205,6 +208,19 @@ public class BarcodeScannerService {
         }
         int check = (10 - (sum % 10)) % 10;
         return core + check;
+    }
+
+    private static BufferedImage ensureBoundedForScan(BufferedImage src) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        int longest = Math.max(w, h);
+        if (longest <= MAX_SCAN_EDGE) {
+            return src;
+        }
+        double scale = (double) MAX_SCAN_EDGE / longest;
+        int newW = Math.max(40, (int) Math.round(w * scale));
+        int newH = Math.max(40, (int) Math.round(h * scale));
+        return ImageQualityAnalyzer.resizeRgb(src, newW, newH);
     }
 
     private static BufferedImage rotate90(BufferedImage src) {

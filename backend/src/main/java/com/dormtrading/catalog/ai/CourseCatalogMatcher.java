@@ -87,7 +87,7 @@ public class CourseCatalogMatcher {
             new CourseRule("EN004", "Anh văn 1", "GT_NGOAI_NGU",
                     List.of("toeic", "ielts", "cambridge", "english", "new headway", "life pre-intermediate", "hackers toeic", "ets toeic")),
             new CourseRule("ECO101", "Kinh tế học Vi mô / Vĩ mô", "GT_KINH_TE",
-                    List.of("kinh te vi mo", "kinh te vi mo", "microeconomics", "macroeconomics", "mankiw", "nguyen ly ke toan"))
+                    List.of("kinh te vi mo", "kinh te hoc", "microeconomics", "macroeconomics", "mankiw", "nguyen ly ke toan"))
     );
 
     private static final Map<String, CourseRule> BY_CODE;

@@ -3,6 +3,7 @@ package com.dormtrading.catalog.ai;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,7 @@ public class AiListingProperties {
     private final String primaryModel;
     private final List<String> fallbackModels;
     private final int timeoutSeconds;
+    private final int totalBudgetSeconds;
     private final int maxTokens;
     private final int maxImageEdge;
     private final int modelCooldownSeconds;
@@ -27,6 +29,7 @@ public class AiListingProperties {
     private final boolean isbnLookupEnabled;
     private final int isbnTimeoutMs;
 
+    @Autowired
     public AiListingProperties(
             @Value("${app.ai.listing.enabled:true}") boolean enabled,
             @Value("${app.ai.vision.base-url:http://127.0.0.1:20128/v1}") String baseUrl,
@@ -34,6 +37,7 @@ public class AiListingProperties {
             @Value("${app.ai.vision.model:oc/muse-spark-1.3-contributor-free}") String primaryModel,
             @Value("${app.ai.vision.fallback-models:oc/muse-ember-1.1-free,oc/mimo-v2.6-flash-free,oc/crux-alpha-free}") String fallbackModelsCsv,
             @Value("${app.ai.vision.timeout-seconds:45}") int timeoutSeconds,
+            @Value("${app.ai.vision.total-budget-seconds:55}") int totalBudgetSeconds,
             @Value("${app.ai.vision.max-tokens:8192}") int maxTokens,
             @Value("${app.ai.vision.max-image-edge:1024}") int maxImageEdge,
             @Value("${app.ai.vision.model-cooldown-seconds:120}") int modelCooldownSeconds,
@@ -48,7 +52,8 @@ public class AiListingProperties {
         this.apiKey = apiKey != null ? apiKey.strip() : "";
         this.primaryModel = primaryModel != null ? primaryModel.strip() : "";
         this.fallbackModels = parseModelList(fallbackModelsCsv);
-        this.timeoutSeconds = Math.max(5, timeoutSeconds);
+        this.timeoutSeconds = Math.max(1, timeoutSeconds);
+        this.totalBudgetSeconds = Math.max(this.timeoutSeconds, totalBudgetSeconds);
         this.maxTokens = Math.max(800, maxTokens);
         this.maxImageEdge = Math.max(512, Math.min(2048, maxImageEdge));
         this.modelCooldownSeconds = Math.max(10, modelCooldownSeconds);
@@ -56,7 +61,42 @@ public class AiListingProperties {
         this.rateLimitMaxRequests = Math.max(1, rateLimitMaxRequests);
         this.rateLimitWindowSeconds = Math.max(10, rateLimitWindowSeconds);
         this.isbnLookupEnabled = isbnLookupEnabled;
-        this.isbnTimeoutMs = Math.max(500, Math.min(8000, isbnTimeoutMs));
+        this.isbnTimeoutMs = Math.max(200, Math.min(8000, isbnTimeoutMs));
+    }
+
+    public AiListingProperties(
+            boolean enabled,
+            String baseUrl,
+            String apiKey,
+            String primaryModel,
+            String fallbackModelsCsv,
+            int timeoutSeconds,
+            int maxTokens,
+            int maxImageEdge,
+            int modelCooldownSeconds,
+            int cacheTtlHours,
+            int rateLimitMaxRequests,
+            int rateLimitWindowSeconds,
+            boolean isbnLookupEnabled,
+            int isbnTimeoutMs
+    ) {
+        this(
+                enabled,
+                baseUrl,
+                apiKey,
+                primaryModel,
+                fallbackModelsCsv,
+                timeoutSeconds,
+                Math.max(timeoutSeconds, timeoutSeconds + 10),
+                maxTokens,
+                maxImageEdge,
+                modelCooldownSeconds,
+                cacheTtlHours,
+                rateLimitMaxRequests,
+                rateLimitWindowSeconds,
+                isbnLookupEnabled,
+                isbnTimeoutMs
+        );
     }
 
     public boolean isEnabled() {
@@ -90,6 +130,10 @@ public class AiListingProperties {
 
     public int getTimeoutSeconds() {
         return timeoutSeconds;
+    }
+
+    public int getTotalBudgetSeconds() {
+        return totalBudgetSeconds;
     }
 
     public int getMaxTokens() {

@@ -1,5 +1,6 @@
 package com.dormtrading.catalog.ai;
 
+import com.dormtrading.catalog.media.MediaImageSanitizer;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -12,14 +13,17 @@ import java.util.Iterator;
 import java.util.List;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import org.springframework.stereotype.Component;
 
 /**
  * Deterministic image quality inspector (sharpness, brightness, resolution) and
- * vision-payload optimizer (in-memory downscale to reduce latency without mutating stored originals).
+ * vision-payload optimizer with subsampled bounded decoding to prevent heap OOM on high-MP uploads.
  */
 @Component
 public class ImageQualityAnalyzer {
@@ -29,11 +33,19 @@ public class ImageQualityAnalyzer {
     static final double TOO_DARK_LUMA_THRESHOLD = 48.0;
     static final double OVEREXPOSED_LUMA_THRESHOLD = 228.0;
     static final int MIN_RECOMMENDED_EDGE = 420;
+    static final int DECODE_MAX_EDGE = 1600;
     private static final int ANALYSIS_MAX_EDGE = 512;
 
     public record VisionImagePayload(
             byte[] bytes,
             String contentType
+    ) {
+    }
+
+    public record DecodedImage(
+            BufferedImage image,
+            int originalWidth,
+            int originalHeight
     ) {
     }
 
@@ -45,50 +57,53 @@ public class ImageQualityAnalyzer {
 
     public QualityResult analyze(int photoIndex, String mediaUrl, byte[] rawBytes, String contentType) {
         if (rawBytes == null || rawBytes.length == 0) {
-            AiListingDtos.PhotoQualityDto dto = new AiListingDtos.PhotoQualityDto(
-                    photoIndex,
-                    mediaUrl,
-                    AiListingDtos.PhotoQualityStatus.POOR.name(),
-                    0.0,
-                    0.0,
-                    0,
-                    0,
-                    List.of("UNREADABLE"),
-                    "Không thể đọc dữ liệu ảnh. Vui lòng chụp hoặc chọn lại ảnh khác."
-            );
-            return new QualityResult(dto, null);
+            return unreadableResult(photoIndex, mediaUrl, "Không thể đọc dữ liệu ảnh. Vui lòng chụp hoặc chọn lại ảnh khác.");
         }
 
-        BufferedImage decoded = decodeSafely(rawBytes);
-        if (decoded == null) {
-            // Standard JDK ImageIO may not ship a WebP decoder; extract dimensions cleanly without failing.
-            int[] webpDims = tryReadWebpDimensions(rawBytes);
-            int width = webpDims != null ? webpDims[0] : 0;
-            int height = webpDims != null ? webpDims[1] : 0;
-            List<String> issues = new ArrayList<>();
-            if (width > 0 && height > 0 && Math.min(width, height) < MIN_RECOMMENDED_EDGE) {
-                issues.add("LOW_RESOLUTION");
+        DecodedImage decodedInfo = decodeBoundedSubsampled(rawBytes, DECODE_MAX_EDGE);
+        if (decodedInfo == null) {
+            // Standard JDK ImageIO may not ship a WebP decoder: distinguish valid WebP from corrupt files!
+            if (isWebpContainer(rawBytes)) {
+                int[] webpDims = tryReadWebpDimensions(rawBytes);
+                if (webpDims != null
+                        && webpDims[0] > 0 && webpDims[1] > 0
+                        && webpDims[0] <= MediaImageSanitizer.MAX_IMAGE_DIMENSION
+                        && webpDims[1] <= MediaImageSanitizer.MAX_IMAGE_DIMENSION
+                        && (long) webpDims[0] * webpDims[1] <= MediaImageSanitizer.MAX_IMAGE_PIXELS) {
+                    int width = webpDims[0];
+                    int height = webpDims[1];
+                    List<String> issues = new ArrayList<>();
+                    if (Math.min(width, height) < MIN_RECOMMENDED_EDGE) {
+                        issues.add("LOW_RESOLUTION");
+                    }
+                    AiListingDtos.PhotoQualityDto dto = new AiListingDtos.PhotoQualityDto(
+                            photoIndex,
+                            mediaUrl,
+                            issues.isEmpty()
+                                    ? AiListingDtos.PhotoQualityStatus.GOOD.name()
+                                    : AiListingDtos.PhotoQualityStatus.WARNING.name(),
+                            issues.isEmpty() ? 150.0 : 80.0,
+                            128.0,
+                            width,
+                            height,
+                            List.copyOf(issues),
+                            issues.isEmpty()
+                                    ? null
+                                    : "Ảnh có độ phân giải thấp, nên chụp ảnh sắc nét hơn để hiển thị rõ chi tiết."
+                    );
+                    return new QualityResult(dto, null);
+                }
             }
-            AiListingDtos.PhotoQualityDto dto = new AiListingDtos.PhotoQualityDto(
+            return unreadableResult(
                     photoIndex,
                     mediaUrl,
-                    issues.isEmpty()
-                            ? AiListingDtos.PhotoQualityStatus.GOOD.name()
-                            : AiListingDtos.PhotoQualityStatus.WARNING.name(),
-                    issues.isEmpty() ? 150.0 : 80.0,
-                    128.0,
-                    width,
-                    height,
-                    List.copyOf(issues),
-                    issues.isEmpty()
-                            ? null
-                            : "Ảnh có độ phân giải thấp, nên chụp ảnh sắc nét hơn để hiển thị rõ chi tiết."
+                    "Ảnh #" + (photoIndex + 1) + " bị lỗi hoặc không đọc được. Vui lòng chụp hoặc chọn lại ảnh khác."
             );
-            return new QualityResult(dto, null);
         }
 
-        int width = decoded.getWidth();
-        int height = decoded.getHeight();
+        BufferedImage decoded = decodedInfo.image();
+        int width = decodedInfo.originalWidth();
+        int height = decodedInfo.originalHeight();
         BufferedImage sample = downscaleForAnalysis(decoded, ANALYSIS_MAX_EDGE);
         double sharpness = computeLaplacianVariance(sample);
         double brightness = computeMeanLuminance(sample);
@@ -128,7 +143,7 @@ public class ImageQualityAnalyzer {
         if (!guidanceParts.isEmpty()) {
             guidance = "Ảnh #" + (photoIndex + 1) + " có dấu hiệu "
                     + String.join(", ", guidanceParts)
-                    + ". Nên chụp lại nơi đủ sáng và giữ chắc tay để AI nhận diện chính xác hơn.";
+                    + ". Nên chụp lại nơi đủ sáng và giữ chắc tay để nhận diện chính xác hơn.";
         }
 
         AiListingDtos.PhotoQualityDto dto = new AiListingDtos.PhotoQualityDto(
@@ -143,6 +158,21 @@ public class ImageQualityAnalyzer {
                 guidance
         );
         return new QualityResult(dto, decoded);
+    }
+
+    private static QualityResult unreadableResult(int photoIndex, String mediaUrl, String guidance) {
+        AiListingDtos.PhotoQualityDto dto = new AiListingDtos.PhotoQualityDto(
+                photoIndex,
+                mediaUrl,
+                AiListingDtos.PhotoQualityStatus.POOR.name(),
+                0.0,
+                0.0,
+                0,
+                0,
+                List.of("UNREADABLE"),
+                guidance
+        );
+        return new QualityResult(dto, null);
     }
 
     /**
@@ -185,12 +215,74 @@ public class ImageQualityAnalyzer {
         return new VisionImagePayload(encoded, "image/jpeg");
     }
 
-    private static BufferedImage decodeSafely(byte[] rawBytes) {
-        try {
-            return ImageIO.read(new ByteArrayInputStream(rawBytes));
+    /**
+     * Inspects image header geometry BEFORE allocating pixel buffers and uses ImageReader subsampling
+     * so high-resolution uploads (up to 40MP / 8192x8192) never allocate full-resolution heap buffers.
+     */
+    static DecodedImage decodeBoundedSubsampled(byte[] rawBytes, int targetMaxEdge) {
+        try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(rawBytes))) {
+            if (iis == null) {
+                return null;
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
+            if (!readers.hasNext()) {
+                return null;
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                int origW = reader.getWidth(0);
+                int origH = reader.getHeight(0);
+                if (origW <= 0 || origH <= 0
+                        || origW > MediaImageSanitizer.MAX_IMAGE_DIMENSION
+                        || origH > MediaImageSanitizer.MAX_IMAGE_DIMENSION
+                        || (long) origW * origH > MediaImageSanitizer.MAX_IMAGE_PIXELS) {
+                    return null;
+                }
+
+                int longest = Math.max(origW, origH);
+                int subsample = 1;
+                if (targetMaxEdge > 0 && longest > targetMaxEdge) {
+                    subsample = Math.max(1, (int) Math.ceil((double) longest / targetMaxEdge));
+                }
+
+                ImageReadParam param = reader.getDefaultReadParam();
+                if (subsample > 1) {
+                    param.setSourceSubsampling(subsample, subsample, 0, 0);
+                }
+
+                BufferedImage decoded = reader.read(0, param);
+                if (decoded == null) {
+                    return null;
+                }
+                if (targetMaxEdge > 0 && Math.max(decoded.getWidth(), decoded.getHeight()) > targetMaxEdge) {
+                    double scale = (double) targetMaxEdge / Math.max(decoded.getWidth(), decoded.getHeight());
+                    int newW = Math.max(1, (int) Math.round(decoded.getWidth() * scale));
+                    int newH = Math.max(1, (int) Math.round(decoded.getHeight() * scale));
+                    decoded = resizeRgb(decoded, newW, newH);
+                }
+                return new DecodedImage(decoded, origW, origH);
+            } finally {
+                reader.dispose();
+            }
         } catch (IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    static BufferedImage resizeRgb(BufferedImage src, int targetW, int targetH) {
+        BufferedImage out = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, targetW, targetH);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g.drawImage(src, 0, 0, targetW, targetH, null);
+        } finally {
+            g.dispose();
+        }
+        return out;
     }
 
     private static BufferedImage downscaleForAnalysis(BufferedImage src, int maxEdge) {
@@ -204,21 +296,6 @@ public class ImageQualityAnalyzer {
         int targetW = Math.max(3, (int) Math.round(w * scale));
         int targetH = Math.max(3, (int) Math.round(h * scale));
         return resizeRgb(src, targetW, targetH);
-    }
-
-    private static BufferedImage resizeRgb(BufferedImage src, int targetW, int targetH) {
-        BufferedImage out = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = out.createGraphics();
-        try {
-            g.setColor(Color.WHITE);
-            g.fillRect(0, 0, targetW, targetH);
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            g.drawImage(src, 0, 0, targetW, targetH, null);
-        } finally {
-            g.dispose();
-        }
-        return out;
     }
 
     /**
@@ -302,12 +379,14 @@ public class ImageQualityAnalyzer {
         }
     }
 
-    private static int[] tryReadWebpDimensions(byte[] raw) {
-        if (raw == null || raw.length < 30) {
-            return null;
-        }
-        if (raw[0] != 'R' || raw[1] != 'I' || raw[2] != 'F' || raw[3] != 'F'
-                || raw[8] != 'W' || raw[9] != 'E' || raw[10] != 'B' || raw[11] != 'P') {
+    private static boolean isWebpContainer(byte[] raw) {
+        return raw != null && raw.length >= 16
+                && raw[0] == 'R' && raw[1] == 'I' && raw[2] == 'F' && raw[3] == 'F'
+                && raw[8] == 'W' && raw[9] == 'E' && raw[10] == 'B' && raw[11] == 'P';
+    }
+
+    static int[] tryReadWebpDimensions(byte[] raw) {
+        if (!isWebpContainer(raw) || raw.length < 30) {
             return null;
         }
         String chunk = new String(raw, 12, 4);

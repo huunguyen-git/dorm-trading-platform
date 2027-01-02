@@ -53,6 +53,9 @@ public class AiListingDraftService {
     private static final int MAX_AI_MISSING_ANGLES = 2;
     private static final int MAX_TOTAL_MISSING_ANGLES = 3;
     private static final int MAX_DEFECTS = 3;
+    private static final int MAX_ISBN_LOOKUPS_PER_REQUEST = 2;
+    private static final long MAX_ISBN_BUDGET_MS = 4_000L;
+    private static final int RATE_LIMIT_SWEEP_THRESHOLD = 512;
     private static final Set<String> TEXTBOOK_CATEGORY_IDS = Set.of(
             "GIAO_TRINH", "GT_CNTT", "GT_KINH_TE", "GT_DAI_CUONG", "GT_NGOAI_NGU"
     );
@@ -112,20 +115,26 @@ public class AiListingDraftService {
     ) {
     }
 
-    private record PreparedPhoto(
-            int index,
-            OwnedMediaRecord media,
-            AiListingDtos.PhotoQualityDto quality,
-            BufferedImage decoded,
-            ImageQualityAnalyzer.VisionImagePayload visionPayload
-    ) {
-    }
-
     public AiListingDtos.AiDraftResponse generateDraft(UUID sellerId, AiListingDtos.AiDraftRequest request) {
         if (sellerId == null) {
             throw new AuthFailure(401, "UNAUTHORIZED", "Yêu cầu đăng nhập.");
         }
         verifyActiveSeller(sellerId);
+
+        if (!properties.isEnabled()) {
+            throw new AuthFailure(
+                    503,
+                    "AI_SERVICE_DISABLED",
+                    "Tính năng gợi ý bài đăng bằng AI đang tạm tắt. Bạn vẫn có thể nhập thông tin thủ công."
+            );
+        }
+        if (visionClient instanceof OpenAiCompatibleVisionClient && !properties.isConfigured()) {
+            throw new AuthFailure(
+                    503,
+                    "AI_SERVICE_UNAVAILABLE",
+                    "Dịch vụ AI phân tích ảnh chưa được cấu hình trên máy chủ. Bạn vẫn có thể điền bài đăng thủ công."
+            );
+        }
 
         if (request == null || request.mediaUrls() == null || request.mediaUrls().isEmpty()) {
             throw new AuthFailure(400, "INVALID_INPUT", "Vui lòng tải lên từ 1 đến 5 ảnh thực tế trước khi phân tích bằng AI.");
@@ -146,20 +155,24 @@ public class AiListingDraftService {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 
         if (!forceRefresh) {
-            Optional<AiListingDtos.AiDraftResponse> cached = loadCachedDraft(sellerId, cacheKey, now);
+            Optional<AiListingDtos.AiDraftResponse> cached = loadCachedDraft(sellerId, cacheKey, ownedMedia, now);
             if (cached.isPresent()) {
                 return cached.get();
             }
         }
 
-        enforceRateLimit(sellerId, now);
+        Instant rateLimitSlot = acquireRateLimitSlot(sellerId, now);
 
         long totalStartNanos = System.nanoTime();
 
-        // Stage 1: Load image bytes from storage, analyze quality & prepare vision-sized payloads
-        List<PreparedPhoto> preparedPhotos = new ArrayList<>(ownedMedia.size());
+        // Stage 1 & 2 (streaming per-photo to keep peak heap bounded to <= 1 subsampled image at a time):
+        // Load bytes -> bounded quality analysis -> ZXing barcode scan -> downscaled JPEG vision payload -> release image.
         List<AiListingDtos.PhotoQualityDto> photoQualities = new ArrayList<>(ownedMedia.size());
         List<VisionGatewayClient.VisionImage> visionImages = new ArrayList<>(ownedMedia.size());
+        List<AiListingDtos.BarcodeMatchDto> scannedBarcodes = new ArrayList<>();
+        Set<String> seenBarcodes = new LinkedHashSet<>();
+        int externalIsbnLookups = 0;
+        long isbnDeadlineNanos = System.nanoTime() + (MAX_ISBN_BUDGET_MS * 1_000_000L);
 
         for (int i = 0; i < ownedMedia.size(); i++) {
             OwnedMediaRecord media = ownedMedia.get(i);
@@ -170,29 +183,33 @@ public class AiListingDraftService {
                     rawBytes,
                     media.contentType()
             );
+            photoQualities.add(qualityResult.dto());
+
+            BufferedImage boundedDecoded = qualityResult.decodedImage();
+            if (boundedDecoded != null) {
+                List<BarcodeScannerService.ScannedBarcode> found = barcodeScanner.scan(boundedDecoded, i);
+                for (BarcodeScannerService.ScannedBarcode b : found) {
+                    String dedupKey = b.format() + ":" + b.rawValue();
+                    if (!seenBarcodes.add(dedupKey)) {
+                        continue;
+                    }
+                    boolean allowExternalLookup = externalIsbnLookups < MAX_ISBN_LOOKUPS_PER_REQUEST
+                            && System.nanoTime() < isbnDeadlineNanos;
+                    if (b.isbn13() != null && allowExternalLookup) {
+                        externalIsbnLookups++;
+                    }
+                    scannedBarcodes.add(enrichBarcode(b, "ZXING_BARCODE", allowExternalLookup));
+                }
+            }
+
             ImageQualityAnalyzer.VisionImagePayload visionPayload = qualityAnalyzer.prepareForVision(
-                    qualityResult.decodedImage(),
+                    boundedDecoded,
                     rawBytes,
                     media.contentType(),
                     properties.getMaxImageEdge()
             );
-            preparedPhotos.add(new PreparedPhoto(i, media, qualityResult.dto(), qualityResult.decodedImage(), visionPayload));
-            photoQualities.add(qualityResult.dto());
             visionImages.add(new VisionGatewayClient.VisionImage(i, visionPayload.contentType(), visionPayload.bytes()));
-        }
-
-        // Stage 2: Deterministic ZXing barcode scanning + ISBN metadata + UIT/ĐHQG-HCM course matching
-        List<AiListingDtos.BarcodeMatchDto> scannedBarcodes = new ArrayList<>();
-        Set<String> seenBarcodes = new LinkedHashSet<>();
-        for (PreparedPhoto photo : preparedPhotos) {
-            List<BarcodeScannerService.ScannedBarcode> found = barcodeScanner.scan(photo.decoded(), photo.index());
-            for (BarcodeScannerService.ScannedBarcode b : found) {
-                String dedupKey = b.format() + ":" + b.rawValue();
-                if (!seenBarcodes.add(dedupKey)) {
-                    continue;
-                }
-                scannedBarcodes.add(enrichBarcode(b, "ZXING_BARCODE"));
-            }
+            // boundedDecoded goes out of scope immediately at end of iteration -> eligible for GC before next photo & Vision API call
         }
 
         // Load live UniPass categories from PostgreSQL so categoryId is always grounded
@@ -207,22 +224,39 @@ public class AiListingDraftService {
                 photoQualities,
                 scannedBarcodes
         );
-        VisionGatewayClient.VisionResult visionResult = visionClient.analyze(
-                new VisionGatewayClient.VisionRequest(systemPrompt, userPrompt, visionImages)
-        );
+        VisionGatewayClient.VisionResult visionResult;
+        try {
+            visionResult = visionClient.analyze(
+                    new VisionGatewayClient.VisionRequest(systemPrompt, userPrompt, visionImages)
+            );
+        } catch (AuthFailure failure) {
+            if (failure.status == 503) {
+                releaseRateLimitSlot(sellerId, rateLimitSlot);
+            }
+            throw failure;
+        }
 
         long totalLatencyMs = Math.max(1L, (System.nanoTime() - totalStartNanos) / 1_000_000L);
 
         // Stage 4: Parse, verify guardrails, cross-check ISBN/courses, merge blur retakes, and cache
         UUID draftId = UUID.randomUUID();
-        AiListingDtos.AiDraftResponse response = assembleAndValidateDraft(
-                draftId,
-                visionResult,
-                totalLatencyMs,
-                categories,
-                photoQualities,
-                scannedBarcodes
-        );
+        AiListingDtos.AiDraftResponse response;
+        try {
+            response = assembleAndValidateDraft(
+                    draftId,
+                    visionResult,
+                    totalLatencyMs,
+                    categories,
+                    photoQualities,
+                    scannedBarcodes,
+                    externalIsbnLookups < MAX_ISBN_LOOKUPS_PER_REQUEST && System.nanoTime() < isbnDeadlineNanos
+            );
+        } catch (AuthFailure failure) {
+            if (failure.status == 503) {
+                releaseRateLimitSlot(sellerId, rateLimitSlot);
+            }
+            throw failure;
+        }
 
         saveCachedDraft(
                 draftId,
@@ -240,13 +274,33 @@ public class AiListingDraftService {
         return response;
     }
 
+    @Transactional
+    public int cleanupExpiredCache(int batchSize) {
+        int limit = Math.max(1, Math.min(batchSize, 2000));
+        Instant now = clock.instant();
+        return db.update(
+                """
+                DELETE FROM ai_listing_draft_cache
+                WHERE id IN (
+                    SELECT id
+                    FROM ai_listing_draft_cache
+                    WHERE expires_at <= ?
+                    LIMIT ?
+                )
+                """,
+                Timestamp.from(now),
+                limit
+        );
+    }
+
     private AiListingDtos.AiDraftResponse assembleAndValidateDraft(
             UUID draftId,
             VisionGatewayClient.VisionResult visionResult,
             long latencyMs,
             List<ListingDtos.ListingCategoryDto> categories,
             List<AiListingDtos.PhotoQualityDto> photoQualities,
-            List<AiListingDtos.BarcodeMatchDto> scannedBarcodes
+            List<AiListingDtos.BarcodeMatchDto> scannedBarcodes,
+            boolean allowExternalIsbnLookup
     ) {
         JsonNode root;
         try {
@@ -275,7 +329,7 @@ public class AiListingDraftService {
                 if (!alreadyHasIsbn) {
                     BarcodeScannerService.ScannedBarcode ocrBarcode =
                             new BarcodeScannerService.ScannedBarcode(isbn13, "ISBN_13", isbn13, 0);
-                    allBarcodes.add(enrichBarcode(ocrBarcode, "VISION_OCR"));
+                    allBarcodes.add(enrichBarcode(ocrBarcode, "VISION_OCR", allowExternalIsbnLookup));
                 }
             });
         }
@@ -367,7 +421,6 @@ public class AiListingDraftService {
         }
 
         Integer suggestedPriceVnd = parseSanitizedPrice(suggestedNode.path("suggestedPriceVnd"));
-        String priceHintNote = null;
 
         List<AiListingDtos.DetectedDefectDto> defects = parseDefects(root.path("defects"), photoQualities.size());
         if (condition == null) {
@@ -411,7 +464,7 @@ public class AiListingDraftService {
                 author,
                 edition,
                 suggestedPriceVnd,
-                priceHintNote
+                null
         );
 
         return new AiListingDtos.AiDraftResponse(
@@ -433,7 +486,8 @@ public class AiListingDraftService {
 
     private AiListingDtos.BarcodeMatchDto enrichBarcode(
             BarcodeScannerService.ScannedBarcode barcode,
-            String source
+            String source,
+            boolean allowExternalLookup
     ) {
         String bookTitle = null;
         List<String> authors = List.of();
@@ -442,7 +496,7 @@ public class AiListingDraftService {
         String matchedCourseCode = null;
         String matchedCourseName = null;
 
-        if (barcode.isbn13() != null) {
+        if (barcode.isbn13() != null && allowExternalLookup) {
             Optional<IsbnLookupService.BookMetadata> metaOpt = isbnLookupService.lookup(barcode.isbn13());
             if (metaOpt.isPresent()) {
                 IsbnLookupService.BookMetadata meta = metaOpt.get();
@@ -763,31 +817,66 @@ public class AiListingDraftService {
         }
     }
 
-    private void enforceRateLimit(UUID sellerId, Instant now) {
+    private Instant acquireRateLimitSlot(UUID sellerId, Instant now) {
         int maxRequests = properties.getRateLimitMaxRequests();
         Instant cutoff = now.minusSeconds(properties.getRateLimitWindowSeconds());
-        Deque<Instant> bucket = rateLimitWindows.computeIfAbsent(sellerId, k -> new ArrayDeque<>());
-        synchronized (bucket) {
+        if (rateLimitWindows.size() > RATE_LIMIT_SWEEP_THRESHOLD) {
+            sweepStaleRateLimitBuckets(cutoff);
+        }
+        long[] retryAfterHolder = new long[1];
+        rateLimitWindows.compute(sellerId, (id, existing) -> {
+            Deque<Instant> bucket = existing != null ? existing : new ArrayDeque<>();
             while (!bucket.isEmpty() && !bucket.peekFirst().isAfter(cutoff)) {
                 bucket.pollFirst();
             }
             if (bucket.size() >= maxRequests) {
                 Instant oldest = bucket.peekFirst();
-                long retryAfter = oldest != null
+                retryAfterHolder[0] = oldest != null
                         ? Math.max(1L, oldest.plusSeconds(properties.getRateLimitWindowSeconds()).getEpochSecond() - now.getEpochSecond())
                         : properties.getRateLimitWindowSeconds();
-                throw new AuthFailure(
-                        429,
-                        "RATE_LIMITED",
-                        "Bạn đã phân tích ảnh quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút.",
-                        retryAfter
-                );
+                return bucket;
             }
             bucket.addLast(now);
+            return bucket;
+        });
+        if (retryAfterHolder[0] > 0) {
+            throw new AuthFailure(
+                    429,
+                    "RATE_LIMITED",
+                    "Bạn đã phân tích ảnh quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút.",
+                    retryAfterHolder[0]
+            );
+        }
+        return now;
+    }
+
+    private void releaseRateLimitSlot(UUID sellerId, Instant slot) {
+        if (sellerId == null || slot == null) {
+            return;
+        }
+        rateLimitWindows.computeIfPresent(sellerId, (id, bucket) -> {
+            bucket.removeLastOccurrence(slot);
+            return bucket.isEmpty() ? null : bucket;
+        });
+    }
+
+    private void sweepStaleRateLimitBuckets(Instant cutoff) {
+        for (UUID key : rateLimitWindows.keySet()) {
+            rateLimitWindows.computeIfPresent(key, (id, bucket) -> {
+                while (!bucket.isEmpty() && !bucket.peekFirst().isAfter(cutoff)) {
+                    bucket.pollFirst();
+                }
+                return bucket.isEmpty() ? null : bucket;
+            });
         }
     }
 
-    private Optional<AiListingDtos.AiDraftResponse> loadCachedDraft(UUID ownerId, String cacheKey, Instant now) {
+    private Optional<AiListingDtos.AiDraftResponse> loadCachedDraft(
+            UUID ownerId,
+            String cacheKey,
+            List<OwnedMediaRecord> currentMedia,
+            Instant now
+    ) {
         List<Map<String, Object>> rows = db.queryForList(
                 """
                 SELECT id, model_used, response_json
@@ -806,6 +895,7 @@ public class AiListingDraftService {
             Map<String, Object> row = rows.getFirst();
             String json = String.valueOf(row.get("response_json"));
             AiListingDtos.AiDraftResponse stored = objectMapper.readValue(json, AiListingDtos.AiDraftResponse.class);
+            List<AiListingDtos.PhotoQualityDto> remappedQuality = remapPhotoQualityUrls(stored.photoQuality(), currentMedia);
             return Optional.of(new AiListingDtos.AiDraftResponse(
                     stored.draftId(),
                     true,
@@ -818,13 +908,40 @@ public class AiListingDraftService {
                     stored.fieldMeta(),
                     stored.barcodes(),
                     stored.defects(),
-                    stored.photoQuality(),
+                    remappedQuality,
                     stored.missingAngles()
             ));
         } catch (Exception e) {
             log.debug("Ignoring unreadable cached AI draft for owner {}: {}", ownerId, e.getMessage());
             return Optional.empty();
         }
+    }
+
+    private static List<AiListingDtos.PhotoQualityDto> remapPhotoQualityUrls(
+            List<AiListingDtos.PhotoQualityDto> storedQuality,
+            List<OwnedMediaRecord> currentMedia
+    ) {
+        if (storedQuality == null || storedQuality.isEmpty()) {
+            return List.of();
+        }
+        List<AiListingDtos.PhotoQualityDto> remapped = new ArrayList<>(storedQuality.size());
+        for (AiListingDtos.PhotoQualityDto q : storedQuality) {
+            String currentUrl = (q.photoIndex() >= 0 && q.photoIndex() < currentMedia.size())
+                    ? currentMedia.get(q.photoIndex()).canonicalUrl()
+                    : q.mediaUrl();
+            remapped.add(new AiListingDtos.PhotoQualityDto(
+                    q.photoIndex(),
+                    currentUrl,
+                    q.status(),
+                    q.sharpnessScore(),
+                    q.brightnessScore(),
+                    q.width(),
+                    q.height(),
+                    q.issues(),
+                    q.guidance()
+            ));
+        }
+        return List.copyOf(remapped);
     }
 
     private void saveCachedDraft(

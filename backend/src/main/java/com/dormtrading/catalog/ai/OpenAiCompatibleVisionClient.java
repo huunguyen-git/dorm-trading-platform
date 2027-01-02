@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
@@ -24,12 +25,13 @@ import org.springframework.stereotype.Component;
 
 /**
  * Production OpenAI-compatible Vision HTTP client (works with 9Router, OpenCode, OpenRouter, OpenAI)
- * featuring ordered primary/fallback failover and per-model temporary unavailability cooldown.
+ * featuring bounded wall-clock budget, ordered primary/fallback failover, and targeted per-model cooldown.
  */
 @Component
 public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleVisionClient.class);
+    private static final long MIN_REMAINING_BUDGET_MS = 1_500L;
 
     private final AiListingProperties properties;
     private final ObjectMapper objectMapper;
@@ -70,17 +72,26 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
 
         List<String> chain = properties.getOrderedModelChain();
         Instant now = clock.instant();
-        List<String> candidates = prioritizeHealthyModels(chain, now);
+        List<String> candidates = selectCandidateModels(chain, now);
 
         String endpoint = properties.getBaseUrl() + "/chat/completions";
         List<String> failureReasons = new ArrayList<>();
+        long deadlineNanos = System.nanoTime() + Duration.ofSeconds(properties.getTotalBudgetSeconds()).toNanos();
 
         for (String model : candidates) {
+            long remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L;
+            if (remainingMs < MIN_REMAINING_BUDGET_MS) {
+                failureReasons.add("budget_exhausted");
+                log.warn("Vision total budget ({}s) exhausted before attempting model {}", properties.getTotalBudgetSeconds(), model);
+                break;
+            }
+
+            long attemptTimeoutMs = Math.min(Duration.ofSeconds(properties.getTimeoutSeconds()).toMillis(), remainingMs);
             long startNanos = System.nanoTime();
             try {
                 String payload = buildChatCompletionPayload(model, request);
                 HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(endpoint))
-                        .timeout(Duration.ofSeconds(properties.getTimeoutSeconds()))
+                        .timeout(Duration.ofMillis(Math.max(1000L, attemptTimeoutMs)))
                         .header("Authorization", "Bearer " + properties.getApiKey())
                         .header("Content-Type", "application/json")
                         .header("Accept", "application/json")
@@ -106,7 +117,7 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
                 failureReasons.add(model + ": HTTP " + status + " (" + errorSnippet + ")");
                 log.warn("Vision model {} failed with HTTP {} ({}ms): {}", model, status, latencyMs, errorSnippet);
 
-                if (status == 400 || status == 404 || status == 429 || status >= 500) {
+                if (shouldCooldownModel(status, errorSnippet)) {
                     modelCooldownUntil.put(model, clock.instant().plusSeconds(properties.getModelCooldownSeconds()));
                 }
                 if (status == 401 || status == 403) {
@@ -136,7 +147,12 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
         );
     }
 
-    private List<String> prioritizeHealthyModels(List<String> chain, Instant now) {
+    /**
+     * When at least one model is healthy, skip models currently in cooldown so Tomcat threads
+     * are never wasted re-probing known-broken upstream models. Only probe cooling models
+     * when every model in the chain is currently cooling.
+     */
+    private List<String> selectCandidateModels(List<String> chain, Instant now) {
         List<String> healthy = new ArrayList<>();
         List<String> cooling = new ArrayList<>();
         for (String model : chain) {
@@ -144,14 +160,33 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
             if (until != null && until.isAfter(now)) {
                 cooling.add(model);
             } else {
+                if (until != null) {
+                    modelCooldownUntil.remove(model, until);
+                }
                 healthy.add(model);
             }
         }
-        // Try healthy models first; keep cooling models at the tail so complete recovery still works
-        List<String> ordered = new ArrayList<>(chain.size());
-        ordered.addAll(healthy);
-        ordered.addAll(cooling);
-        return ordered;
+        return healthy.isEmpty() ? cooling : healthy;
+    }
+
+    /**
+     * Only globally cools down a model on upstream unavailability, rate limit, or server errors.
+     * Generic HTTP 400 payload/image errors from a single user request must NOT poison the model globally.
+     */
+    static boolean shouldCooldownModel(int status, String errorSnippet) {
+        if (status == 404 || status == 429 || status >= 500) {
+            return true;
+        }
+        if (status == 400 && errorSnippet != null) {
+            String lower = errorSnippet.toLowerCase(Locale.ROOT);
+            return lower.contains("model is unavailable")
+                    || lower.contains("model not found")
+                    || lower.contains("does not exist")
+                    || lower.contains("unknown model")
+                    || lower.contains("invalid model")
+                    || lower.contains("not supported");
+        }
+        return false;
     }
 
     private String buildChatCompletionPayload(String model, VisionRequest request) throws IOException {
@@ -201,7 +236,7 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
             JsonNode message = choice0.path("message");
             String finishReason = choice0.path("finish_reason").asText("");
             String content = extractMessageText(message.path("content"));
-            String extractedJson = extractJsonObject(content);
+            String extractedJson = extractJsonObject(content, objectMapper);
             if (extractedJson == null) {
                 int reasoningTokens = root.path("usage").path("completion_tokens_details").path("reasoning_tokens").asInt(0);
                 log.warn(
@@ -211,11 +246,6 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
                         content.length(),
                         reasoningTokens
                 );
-                return null;
-            }
-            // Validate JSON parses cleanly before accepting this model response
-            JsonNode validated = objectMapper.readTree(extractedJson);
-            if (!validated.isObject()) {
                 return null;
             }
             String actualModel = root.path("model").asText("").strip();
@@ -254,9 +284,10 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
     }
 
     /**
-     * Strips markdown code fences and locates the outermost balanced JSON object.
+     * Strips markdown fences and scans candidate balanced {@code {...}} segments so leading prose
+     * containing stray braces (e.g. "Note {draft}: {...}") does not break JSON extraction.
      */
-    static String extractJsonObject(String raw) {
+    static String extractJsonObject(String raw, ObjectMapper mapper) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -271,15 +302,31 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
             }
             trimmed = trimmed.strip();
         }
-        int start = trimmed.indexOf('{');
-        if (start < 0) {
-            return null;
+
+        int searchFrom = 0;
+        while (searchFrom < trimmed.length()) {
+            int start = trimmed.indexOf('{', searchFrom);
+            if (start < 0) {
+                return null;
+            }
+            int end = findBalancedObjectEnd(trimmed, start);
+            if (end > start) {
+                String candidate = trimmed.substring(start, end + 1);
+                if (isValidJsonObject(candidate, mapper)) {
+                    return candidate;
+                }
+            }
+            searchFrom = start + 1;
         }
+        return null;
+    }
+
+    private static int findBalancedObjectEnd(String text, int start) {
         boolean inString = false;
         boolean escaped = false;
         int depth = 0;
-        for (int i = start; i < trimmed.length(); i++) {
-            char c = trimmed.charAt(i);
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
             if (inString) {
                 if (escaped) {
                     escaped = false;
@@ -297,11 +344,20 @@ public class OpenAiCompatibleVisionClient implements VisionGatewayClient {
             } else if (c == '}') {
                 depth--;
                 if (depth == 0) {
-                    return trimmed.substring(start, i + 1);
+                    return i;
                 }
             }
         }
-        return null;
+        return -1;
+    }
+
+    private static boolean isValidJsonObject(String candidate, ObjectMapper mapper) {
+        try {
+            JsonNode node = mapper.readTree(candidate);
+            return node != null && node.isObject();
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private String extractSafeErrorMessage(String body) {

@@ -6,7 +6,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,16 +16,24 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
  * Resolves ISBN-13 metadata from a local university textbook registry first, then
- * falls back to Open Library and Google Books public APIs with tight timeouts and caching.
+ * falls back to Open Library and Google Books public APIs with bounded TTL caching.
+ * Transient network/HTTP errors are never cached so temporary outages recover automatically.
  */
 @Service
 public class IsbnLookupService {
 
     private static final Logger log = LoggerFactory.getLogger(IsbnLookupService.class);
+
+    static final String DEFAULT_OPEN_LIBRARY_BASE = "https://openlibrary.org";
+    static final String DEFAULT_GOOGLE_BOOKS_BASE = "https://www.googleapis.com";
+    private static final int MAX_CACHE_ENTRIES = 500;
+    private static final Duration POSITIVE_TTL = Duration.ofHours(24);
+    private static final Duration NEGATIVE_TTL = Duration.ofMinutes(10);
 
     public record BookMetadata(
             String isbn13,
@@ -32,6 +42,32 @@ public class IsbnLookupService {
             String publisher,
             String publishYear
     ) {
+    }
+
+    private enum FetchStatus {
+        FOUND,
+        NOT_FOUND,
+        TRANSIENT_ERROR
+    }
+
+    private record FetchOutcome(FetchStatus status, BookMetadata metadata) {
+        static FetchOutcome found(BookMetadata metadata) {
+            return new FetchOutcome(FetchStatus.FOUND, metadata);
+        }
+
+        static FetchOutcome notFound() {
+            return new FetchOutcome(FetchStatus.NOT_FOUND, null);
+        }
+
+        static FetchOutcome transientError() {
+            return new FetchOutcome(FetchStatus.TRANSIENT_ERROR, null);
+        }
+    }
+
+    private record CacheEntry(Optional<BookMetadata> value, Instant expiresAt, Instant cachedAt) {
+        boolean isExpired(Instant now) {
+            return !expiresAt.isAfter(now);
+        }
     }
 
     /**
@@ -113,13 +149,31 @@ public class IsbnLookupService {
 
     private final AiListingProperties properties;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
     private final HttpClient httpClient;
-    private final Map<String, Optional<BookMetadata>> cache = new ConcurrentHashMap<>();
+    private final String openLibraryBaseUrl;
+    private final String googleBooksBaseUrl;
+    private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
-    public IsbnLookupService(AiListingProperties properties, ObjectMapper objectMapper) {
+    @Autowired
+    public IsbnLookupService(AiListingProperties properties, ObjectMapper objectMapper, Clock clock) {
+        this(properties, objectMapper, clock, DEFAULT_OPEN_LIBRARY_BASE, DEFAULT_GOOGLE_BOOKS_BASE);
+    }
+
+    IsbnLookupService(
+            AiListingProperties properties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            String openLibraryBaseUrl,
+            String googleBooksBaseUrl
+    ) {
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.clock = clock != null ? clock : Clock.systemUTC();
+        this.openLibraryBaseUrl = stripTrailingSlash(openLibraryBaseUrl);
+        this.googleBooksBaseUrl = stripTrailingSlash(googleBooksBaseUrl);
         this.httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofMillis(properties.getIsbnTimeoutMs()))
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
@@ -137,26 +191,63 @@ public class IsbnLookupService {
             return Optional.of(builtin);
         }
 
-        Optional<BookMetadata> cached = cache.get(isbn13);
+        Instant now = clock.instant();
+        CacheEntry cached = cache.get(isbn13);
         if (cached != null) {
-            return cached;
+            if (!cached.isExpired(now)) {
+                return cached.value();
+            }
+            cache.remove(isbn13, cached);
         }
 
         if (!properties.isIsbnLookupEnabled()) {
             return Optional.empty();
         }
 
-        Optional<BookMetadata> fetched = queryOpenLibrary(isbn13)
-                .or(() -> queryGoogleBooks(isbn13));
-        if (cache.size() < 500) {
-            cache.put(isbn13, fetched);
+        FetchOutcome openLib = queryOpenLibrary(isbn13);
+        if (openLib.status() == FetchStatus.FOUND) {
+            putBoundedCache(isbn13, Optional.of(openLib.metadata()), POSITIVE_TTL, now);
+            return Optional.of(openLib.metadata());
         }
-        return fetched;
+
+        FetchOutcome google = queryGoogleBooks(isbn13);
+        if (google.status() == FetchStatus.FOUND) {
+            putBoundedCache(isbn13, Optional.of(google.metadata()), POSITIVE_TTL, now);
+            return Optional.of(google.metadata());
+        }
+
+        // Only cache confirmed misses; NEVER cache transient network/HTTP errors or timeouts!
+        if (openLib.status() == FetchStatus.NOT_FOUND && google.status() == FetchStatus.NOT_FOUND) {
+            putBoundedCache(isbn13, Optional.empty(), NEGATIVE_TTL, now);
+        }
+        return Optional.empty();
     }
 
-    private Optional<BookMetadata> queryOpenLibrary(String isbn13) {
+    private void putBoundedCache(String isbn13, Optional<BookMetadata> value, Duration ttl, Instant now) {
+        if (cache.size() >= MAX_CACHE_ENTRIES) {
+            cache.entrySet().removeIf(e -> e.getValue().isExpired(now));
+        }
+        if (cache.size() >= MAX_CACHE_ENTRIES) {
+            // Evict oldest entry when still full after removing expired items
+            String oldestKey = null;
+            Instant oldestAt = null;
+            for (Map.Entry<String, CacheEntry> entry : cache.entrySet()) {
+                Instant ts = entry.getValue().cachedAt();
+                if (oldestAt == null || ts.isBefore(oldestAt)) {
+                    oldestAt = ts;
+                    oldestKey = entry.getKey();
+                }
+            }
+            if (oldestKey != null) {
+                cache.remove(oldestKey);
+            }
+        }
+        cache.put(isbn13, new CacheEntry(value, now.plus(ttl), now));
+    }
+
+    private FetchOutcome queryOpenLibrary(String isbn13) {
         try {
-            String url = "https://openlibrary.org/api/books?bibkeys=ISBN:" + isbn13 + "&format=json&jscmd=data";
+            String url = openLibraryBaseUrl + "/api/books?bibkeys=ISBN:" + isbn13 + "&format=json&jscmd=data";
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofMillis(properties.getIsbnTimeoutMs()))
                     .header("Accept", "application/json")
@@ -164,17 +255,24 @@ public class IsbnLookupService {
                     .GET()
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200 || response.body() == null || response.body().isBlank()) {
-                return Optional.empty();
+            int status = response.statusCode();
+            if (status == 404) {
+                return FetchOutcome.notFound();
+            }
+            if (status != 200) {
+                return FetchOutcome.transientError();
+            }
+            if (response.body() == null || response.body().isBlank()) {
+                return FetchOutcome.notFound();
             }
             JsonNode root = objectMapper.readTree(response.body());
             JsonNode book = root.path("ISBN:" + isbn13);
             if (book.isMissingNode() || !book.isObject()) {
-                return Optional.empty();
+                return FetchOutcome.notFound();
             }
             String title = book.path("title").asText("").strip();
             if (title.isEmpty()) {
-                return Optional.empty();
+                return FetchOutcome.notFound();
             }
             List<String> authors = new ArrayList<>();
             for (JsonNode author : book.path("authors")) {
@@ -192,34 +290,45 @@ public class IsbnLookupService {
                 }
             }
             String publishYear = extractYear(book.path("publish_date").asText(""));
-            return Optional.of(new BookMetadata(isbn13, title, List.copyOf(authors), publisher, publishYear));
+            return FetchOutcome.found(new BookMetadata(isbn13, title, List.copyOf(authors), publisher, publishYear));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.debug("Open Library ISBN lookup interrupted for {}", isbn13);
+            return FetchOutcome.transientError();
         } catch (Exception e) {
             log.debug("Open Library ISBN lookup failed for {}: {}", isbn13, e.getMessage());
-            return Optional.empty();
+            return FetchOutcome.transientError();
         }
     }
 
-    private Optional<BookMetadata> queryGoogleBooks(String isbn13) {
+    private FetchOutcome queryGoogleBooks(String isbn13) {
         try {
-            String url = "https://www.googleapis.com/books/v1/volumes?q=isbn:" + isbn13;
+            String url = googleBooksBaseUrl + "/books/v1/volumes?q=isbn:" + isbn13;
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofMillis(properties.getIsbnTimeoutMs()))
                     .header("Accept", "application/json")
                     .GET()
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200 || response.body() == null || response.body().isBlank()) {
-                return Optional.empty();
+            int status = response.statusCode();
+            if (status == 404) {
+                return FetchOutcome.notFound();
+            }
+            if (status != 200) {
+                return FetchOutcome.transientError();
+            }
+            if (response.body() == null || response.body().isBlank()) {
+                return FetchOutcome.notFound();
             }
             JsonNode root = objectMapper.readTree(response.body());
             JsonNode items = root.path("items");
             if (!items.isArray() || items.isEmpty()) {
-                return Optional.empty();
+                return FetchOutcome.notFound();
             }
             JsonNode info = items.get(0).path("volumeInfo");
             String title = info.path("title").asText("").strip();
             if (title.isEmpty()) {
-                return Optional.empty();
+                return FetchOutcome.notFound();
             }
             List<String> authors = new ArrayList<>();
             for (JsonNode author : info.path("authors")) {
@@ -230,16 +339,20 @@ public class IsbnLookupService {
             }
             String publisher = info.path("publisher").asText("").strip();
             String publishYear = extractYear(info.path("publishedDate").asText(""));
-            return Optional.of(new BookMetadata(
+            return FetchOutcome.found(new BookMetadata(
                     isbn13,
                     title,
                     List.copyOf(authors),
                     publisher.isEmpty() ? null : publisher,
                     publishYear
             ));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.debug("Google Books ISBN lookup interrupted for {}", isbn13);
+            return FetchOutcome.transientError();
         } catch (Exception e) {
             log.debug("Google Books ISBN lookup failed for {}: {}", isbn13, e.getMessage());
-            return Optional.empty();
+            return FetchOutcome.transientError();
         }
     }
 
@@ -249,5 +362,16 @@ public class IsbnLookupService {
         }
         var m = java.util.regex.Pattern.compile("\\b(19|20)\\d{2}\\b").matcher(raw);
         return m.find() ? m.group() : null;
+    }
+
+    private static String stripTrailingSlash(String url) {
+        if (url == null || url.isBlank()) {
+            return "";
+        }
+        String trimmed = url.strip();
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        return trimmed;
     }
 }
