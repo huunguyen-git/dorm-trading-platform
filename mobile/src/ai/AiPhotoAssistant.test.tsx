@@ -1,6 +1,8 @@
 import React from 'react';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as apiClient from '../api/client';
+import { ApiError, RestrictedAccountError } from '../api/client';
 import { useSession } from '../auth/session';
 import * as inventoryApi from '../inventory/api';
 import * as imagePicker from '../media/imagePicker';
@@ -10,6 +12,8 @@ import type { CategoryTreeNode, ListingCategory, ListingQuota, LocationZone } fr
 import * as aiApi from './api';
 import { extractAnalyzableMediaUrls, isAnalyzableMediaUrl } from './api';
 import { normalizeAiListingDraft, type AiListingDraftResponse } from './types';
+import AiPhotoAssistantCard from '../components/AiPhotoAssistantCard';
+import ListingImageManager from '../components/ListingImageManager';
 import CreateListingScreen from '../screens/CreateListingScreen';
 import InventoryFormScreen from '../screens/InventoryFormScreen';
 
@@ -97,6 +101,7 @@ const SAMPLE_QUOTA: ListingQuota = {
 
 const MEDIA_1 = '/api/v1/media/11111111-1111-4111-8111-111111111111';
 const MEDIA_2 = '/api/v1/media/22222222-2222-4222-8222-222222222222';
+const MEDIA_3 = '/api/v1/media/33333333-3333-4333-8333-333333333333';
 
 const TEXTBOOK_DRAFT: AiListingDraftResponse = {
   draftId: 'draft-1',
@@ -317,6 +322,7 @@ describe('AI Photo-to-Listing Auto-Fill (AI-01)', () => {
         mediaUrls: [MEDIA_1, MEDIA_2],
         contextMode: 'LISTING',
       }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(screen.getByTestId('listing-condition-input').props.value).toContain(
       'các trang bên trong sạch không viết vẽ',
@@ -420,6 +426,7 @@ describe('AI Photo-to-Listing Auto-Fill (AI-01)', () => {
         mediaUrls: [MEDIA_1],
         contextMode: 'INVENTORY',
       }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(screen.getByTestId('input-item-name').props.value).toBe(
       'Quạt đứng công nghiệp Dayton 3 cánh',
@@ -427,5 +434,411 @@ describe('AI Photo-to-Listing Auto-Fill (AI-01)', () => {
     expect(screen.getByTestId('input-item-condition').props.value).toBe(
       'Ngoại hình khoảng 90%, chân đế có vài vết trầy nhẹ (Ảnh #1).',
     );
+  });
+
+  test('preserves manual edits (condition preset, category chip, textbook fields) across missing-angle capture, Thử lại, and quick inventory creation', async () => {
+    jest
+      .mocked(imagePicker.takePhotoWithCamera)
+      .mockResolvedValueOnce({ uri: 'file:///book1.jpg', mimeType: 'image/jpeg', fileName: 'book1.jpg' })
+      .mockResolvedValueOnce({ uri: 'file:///book2.jpg', mimeType: 'image/jpeg', fileName: 'book2.jpg' });
+
+    jest
+      .mocked(imagePicker.uploadListingImages)
+      .mockResolvedValueOnce([{ id: '1111', url: MEDIA_1, contentType: 'image/jpeg', sizeBytes: 12000 }])
+      .mockResolvedValueOnce([{ id: '2222', url: MEDIA_2, contentType: 'image/jpeg', sizeBytes: 13000 }]);
+
+    const updatedDraft: AiListingDraftResponse = {
+      ...TEXTBOOK_DRAFT,
+      draftId: 'draft-updated',
+      suggested: {
+        ...TEXTBOOK_DRAFT.suggested,
+        title: 'AI tiêu đề mới không được ghi đè',
+        condition: 'AI tình trạng mới không được ghi đè',
+        courseCode: 'IT001',
+        author: 'Tác giả mới từ AI',
+      },
+      missingAngles: [],
+    };
+
+    jest
+      .mocked(aiApi.generateAiListingDraft)
+      .mockResolvedValueOnce(TEXTBOOK_DRAFT)
+      .mockResolvedValueOnce(updatedDraft)
+      .mockResolvedValueOnce(updatedDraft);
+
+    jest.mocked(inventoryApi.createInventoryItem).mockResolvedValueOnce({
+      id: 'inv-edited-1',
+      ten: 'Sách SE104 đã tự sửa',
+      tinhTrang: 'Mới 95%',
+      hinhAnh: [MEDIA_1, MEDIA_2],
+      trangThai: 'KHA_DUNG',
+      version: 0,
+      linkedListingCount: 0,
+      canEdit: true,
+      canDelete: true,
+    });
+
+    render(<CreateListingScreen />);
+
+    // 1. Initial AI fill
+    fireEvent.press(screen.getByTestId('ai-capture-camera-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-draft-result-deck')).toBeTruthy();
+    });
+
+    // 2. Seller manually edits title, picks condition preset chip, edits courseCode & author
+    fireEvent.changeText(screen.getByTestId('listing-title-input'), 'Sách SE104 đã tự sửa');
+    fireEvent.press(screen.getByTestId('condition-preset-Mới 95%'));
+    fireEvent.changeText(screen.getByTestId('listing-course-code-input'), 'SE104');
+    fireEvent.changeText(screen.getByTestId('listing-author-input'), 'Tác giả tự nhập');
+
+    // 3. Seller captures missing angle -> MUST preserve all manual edits (overwriteExisting=false)
+    fireEvent.press(screen.getByTestId('ai-angle-camera-BOOK_TOC'));
+    await waitFor(() => {
+      expect(aiApi.generateAiListingDraft).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByTestId('listing-title-input').props.value).toBe('Sách SE104 đã tự sửa');
+    expect(screen.getByTestId('listing-condition-input').props.value).toBe('Mới 95%');
+    expect(screen.getByTestId('listing-course-code-input').props.value).toBe('SE104');
+    expect(screen.getByTestId('listing-author-input').props.value).toBe('Tác giả tự nhập');
+    expect(screen.getByTestId('ai-overwrite-all-btn')).toBeTruthy();
+
+    // 4. Seller taps "Thử lại" (forceRefresh=true) -> STILL preserves manual edits
+    fireEvent.press(screen.getByTestId('ai-reanalyze-btn'));
+    await waitFor(() => {
+      expect(aiApi.generateAiListingDraft).toHaveBeenCalledTimes(3);
+    });
+    expect(screen.getByTestId('listing-title-input').props.value).toBe('Sách SE104 đã tự sửa');
+    expect(screen.getByTestId('listing-condition-input').props.value).toBe('Mới 95%');
+    expect(screen.getByTestId('listing-course-code-input').props.value).toBe('SE104');
+
+    // 5. Quick create inventory prioritizes seller's manually edited title & condition
+    fireEvent.press(screen.getByTestId('ai-quick-create-inventory-btn'));
+    await waitFor(() => {
+      expect(inventoryApi.createInventoryItem).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ten: 'Sách SE104 đã tự sửa',
+          tinhTrang: 'Mới 95%',
+        }),
+      );
+    });
+  });
+
+  test('does not report textbook fields as applied when seller already locked a non-textbook category', async () => {
+    jest.mocked(imagePicker.takePhotoWithCamera).mockResolvedValueOnce({
+      uri: 'file:///item.jpg',
+      mimeType: 'image/jpeg',
+      fileName: 'item.jpg',
+    });
+    jest.mocked(imagePicker.uploadListingImages).mockResolvedValueOnce([
+      { id: '1111', url: MEDIA_1, contentType: 'image/jpeg', sizeBytes: 12000 },
+    ]);
+    jest.mocked(aiApi.generateAiListingDraft).mockResolvedValueOnce(TEXTBOOK_DRAFT);
+
+    render(<CreateListingScreen />);
+
+    // Seller chooses non-textbook category before running AI
+    fireEvent.press(screen.getByTestId('category-chip-THIET_BI_DIEN'));
+
+    fireEvent.press(screen.getByTestId('ai-capture-camera-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-draft-result-deck')).toBeTruthy();
+    });
+
+    // Only title, condition, description (3 fields) applied; category skipped and textbook fields NOT falsely applied
+    expect(screen.getByTestId('ai-applied-status').props.children).toBe('Đã điền 3 mục');
+    expect(screen.queryByTestId('listing-course-code-input')).toBeNull();
+  });
+
+  test('InventoryFormScreen preserves manually edited name and condition on Thử lại', async () => {
+    mockRouteParams.mode = 'create';
+    jest.mocked(imagePicker.takePhotoWithCamera).mockResolvedValueOnce({
+      uri: 'file:///fan.jpg',
+      mimeType: 'image/jpeg',
+      fileName: 'fan.jpg',
+    });
+    jest.mocked(imagePicker.uploadListingImages).mockResolvedValueOnce([
+      { id: '1111', url: MEDIA_1, contentType: 'image/jpeg', sizeBytes: 12000 },
+    ]);
+    jest
+      .mocked(aiApi.generateAiListingDraft)
+      .mockResolvedValueOnce({
+        ...TEXTBOOK_DRAFT,
+        isTextbook: false,
+        barcodes: [],
+        suggested: {
+          ...TEXTBOOK_DRAFT.suggested,
+          itemName: 'Quạt đứng AI 1',
+          condition: 'Tình trạng AI 1',
+        },
+      })
+      .mockResolvedValueOnce({
+        ...TEXTBOOK_DRAFT,
+        isTextbook: false,
+        barcodes: [],
+        suggested: {
+          ...TEXTBOOK_DRAFT.suggested,
+          itemName: 'Quạt đứng AI 2',
+          condition: 'Tình trạng AI 2',
+        },
+      });
+
+    render(<InventoryFormScreen />);
+
+    fireEvent.press(screen.getByTestId('ai-capture-camera-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-draft-result-deck')).toBeTruthy();
+    });
+
+    // Seller manually edits both fields -> clears AI markers
+    fireEvent.changeText(screen.getByTestId('input-item-name'), 'Quạt Senko của tôi');
+    fireEvent.changeText(screen.getByTestId('input-item-condition'), 'Dùng êm, hơi xước đế');
+
+    // Tapping "Thử lại" preserves manual edits
+    fireEvent.press(screen.getByTestId('ai-reanalyze-btn'));
+    await waitFor(() => {
+      expect(aiApi.generateAiListingDraft).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByTestId('input-item-name').props.value).toBe('Quạt Senko của tôi');
+    expect(screen.getByTestId('input-item-condition').props.value).toBe('Dùng êm, hơi xước đế');
+    expect(screen.getByTestId('ai-overwrite-all-btn')).toBeTruthy();
+  });
+
+  test('retakePhotoIndex tracks target photo by mediaUrl even after images are reordered or removed', async () => {
+    const blurryDraft: AiListingDraftResponse = {
+      ...TEXTBOOK_DRAFT,
+      photoQuality: [
+        {
+          photoIndex: 0,
+          mediaUrl: MEDIA_1,
+          status: 'POOR',
+          sharpnessScore: 18,
+          brightnessScore: 130,
+          width: 800,
+          height: 600,
+          issues: ['BLURRY'],
+          guidance: 'Ảnh #1 bị mờ',
+        },
+        {
+          photoIndex: 1,
+          mediaUrl: MEDIA_2,
+          status: 'GOOD',
+          sharpnessScore: 220,
+          brightnessScore: 130,
+          width: 800,
+          height: 600,
+          issues: [],
+          guidance: null,
+        },
+      ],
+      missingAngles: [
+        {
+          code: 'RETAKE_QUALITY_1',
+          label: 'Chụp lại ảnh #1 rõ nét hơn',
+          reason: 'Ảnh hiện tại hơi mờ.',
+          priority: 'REQUIRED',
+          retakePhotoIndex: 0,
+        },
+      ],
+    };
+
+    jest
+      .mocked(aiApi.generateAiListingDraft)
+      .mockResolvedValueOnce(blurryDraft)
+      .mockResolvedValueOnce({ ...blurryDraft, missingAngles: [] });
+
+    jest.mocked(imagePicker.takePhotoWithCamera).mockResolvedValueOnce({
+      uri: 'file:///sharp_retake.jpg',
+      mimeType: 'image/jpeg',
+      fileName: 'sharp_retake.jpg',
+    });
+    jest.mocked(imagePicker.uploadListingImages).mockResolvedValueOnce([
+      { id: '3333', url: MEDIA_3, contentType: 'image/jpeg', sizeBytes: 15000 },
+    ]);
+
+    const onAddUploadedImages = jest.fn();
+    const onReplaceImageAt = jest.fn();
+    const onApplyDraft = jest.fn(() => ({ appliedFields: [], skippedFields: [] }));
+
+    const { rerender } = render(
+      <AiPhotoAssistantCard
+        contextMode="LISTING"
+        images={[MEDIA_1, MEDIA_2]}
+        onAddUploadedImages={onAddUploadedImages}
+        onReplaceImageAt={onReplaceImageAt}
+        onApplyDraft={onApplyDraft}
+      />,
+    );
+
+    fireEvent.press(screen.getByTestId('ai-analyze-existing-btn'));
+    await waitFor(() => {
+      expect(screen.getByText('Chụp lại #1')).toBeTruthy();
+    });
+
+    // User reorders photos so blurry MEDIA_1 moves from index 0 to index 1
+    rerender(
+      <AiPhotoAssistantCard
+        contextMode="LISTING"
+        images={[MEDIA_2, MEDIA_1]}
+        onAddUploadedImages={onAddUploadedImages}
+        onReplaceImageAt={onReplaceImageAt}
+        onApplyDraft={onApplyDraft}
+      />,
+    );
+
+    expect(screen.getByText('Chụp lại #2')).toBeTruthy();
+
+    // Tapping retake replaces live index 1 (MEDIA_1), NEVER index 0 (MEDIA_2)
+    fireEvent.press(screen.getByTestId('ai-angle-camera-RETAKE_QUALITY_1'));
+    await waitFor(() => {
+      expect(onReplaceImageAt).toHaveBeenCalledWith(1, MEDIA_3);
+    });
+    expect(aiApi.generateAiListingDraft).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mediaUrls: [MEDIA_2, MEDIA_3] }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  test('preserves concurrent typing while AI request is in-flight and aborts cleanly on unmount', async () => {
+    jest.mocked(imagePicker.takePhotoWithCamera).mockResolvedValue({
+      uri: 'file:///book.jpg',
+      mimeType: 'image/jpeg',
+      fileName: 'book.jpg',
+    });
+    jest.mocked(imagePicker.uploadListingImages).mockResolvedValue([
+      { id: '1111', url: MEDIA_1, contentType: 'image/jpeg', sizeBytes: 12000 },
+    ]);
+
+    let resolveFirst!: (draft: AiListingDraftResponse) => void;
+    let capturedSignal: AbortSignal | undefined;
+    jest
+      .mocked(aiApi.generateAiListingDraft)
+      .mockImplementationOnce(
+        () =>
+          new Promise<AiListingDraftResponse>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        (_payload, options) =>
+          new Promise<AiListingDraftResponse>(() => {
+            capturedSignal = options?.signal;
+          }),
+      );
+
+    const { unmount } = render(<CreateListingScreen />);
+
+    // 1. Start AI request (stays in-flight)
+    fireEvent.press(screen.getByTestId('ai-capture-camera-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-analysis-progress')).toBeTruthy();
+    });
+
+    // 2. While AI is running, seller manually types a custom title
+    fireEvent.changeText(
+      screen.getByTestId('listing-title-input'),
+      'Tiêu đề gõ trong lúc AI đang phân tích',
+    );
+
+    // 3. AI resolves -> MUST preserve concurrent typing & fill empty fields
+    await act(async () => {
+      resolveFirst(TEXTBOOK_DRAFT);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-draft-result-deck')).toBeTruthy();
+    });
+    expect(screen.getByTestId('listing-title-input').props.value).toBe(
+      'Tiêu đề gõ trong lúc AI đang phân tích',
+    );
+    expect(screen.getByTestId('listing-condition-input').props.value).toBe(
+      TEXTBOOK_DRAFT.suggested.condition,
+    );
+
+    // 4. Start second in-flight request, then unmount -> AbortSignal must fire immediately
+    fireEvent.press(screen.getByTestId('ai-reanalyze-btn'));
+    await waitFor(() => {
+      expect(capturedSignal).toBeDefined();
+    });
+    expect(capturedSignal?.aborted).toBe(false);
+    unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  test('handles 503 AI_SERVICE_UNAVAILABLE, 429 RATE_LIMITED, and 403 RestrictedAccountError cleanly', async () => {
+    jest.mocked(imagePicker.takePhotoWithCamera).mockResolvedValue({
+      uri: 'file:///item.jpg',
+      mimeType: 'image/jpeg',
+      fileName: 'item.jpg',
+    });
+    jest.mocked(imagePicker.uploadListingImages).mockResolvedValue([
+      { id: '1111', url: MEDIA_1, contentType: 'image/jpeg', sizeBytes: 12000 },
+    ]);
+
+    jest
+      .mocked(aiApi.generateAiListingDraft)
+      .mockRejectedValueOnce(new ApiError(503, 'Dịch vụ AI tạm bận.', 'AI_SERVICE_UNAVAILABLE'))
+      .mockRejectedValueOnce(new ApiError(429, 'Quá nhiều lượt phân tích.', 'RATE_LIMITED'))
+      .mockRejectedValueOnce(
+        new RestrictedAccountError('Tài khoản đang bị khóa', {
+          message: 'Tài khoản đang bị khóa',
+          accountStatus: 'BI_KHOA',
+          lockType: 'KHOA_TAM_THOI',
+          reason: 'Vi phạm',
+          lockedUntil: null,
+          appealable: true,
+          reputationScore: 40,
+        }),
+      );
+
+    render(<CreateListingScreen />);
+
+    // 1. 503 AI_SERVICE_UNAVAILABLE
+    fireEvent.press(screen.getByTestId('ai-capture-camera-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-assistant-error')).toBeTruthy();
+    });
+    expect(screen.getByText('Dịch vụ AI tạm bận.')).toBeTruthy();
+
+    // 2. 429 RATE_LIMITED (analyze existing uploaded photo)
+    fireEvent.press(screen.getByTestId('ai-analyze-existing-btn'));
+    await waitFor(() => {
+      expect(screen.getByText('Quá nhiều lượt phân tích.')).toBeTruthy();
+    });
+
+    // 3. 403 RestrictedAccountError propagates to session restriction state
+    fireEvent.press(screen.getByTestId('ai-analyze-existing-btn'));
+    await waitFor(() => {
+      expect(useSession.getState().restriction?.accountStatus).toBe('BI_KHOA');
+    });
+    expect(screen.queryByTestId('ai-assistant-error')).toBeNull();
+  });
+
+  test('MediaImage + ListingImageManager shows Thử lại retry button on broken internal media and recovers on retry', async () => {
+    const fetchMediaSpy = jest
+      .spyOn(apiClient, 'fetchAuthorizedMediaDataUri')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('data:image/jpeg;base64,AAAA');
+
+    const onChange = jest.fn();
+    try {
+      render(<ListingImageManager images={[MEDIA_1]} onChange={onChange} />);
+
+      // Initial internal media load fails -> F-02 retry tile appears without removing image from form
+      await waitFor(() => {
+        expect(screen.getByTestId('listing-image-retry-0')).toBeTruthy();
+      });
+      expect(screen.getByText('Không tải được ảnh')).toBeTruthy();
+      expect(onChange).not.toHaveBeenCalled();
+
+      // Tapping Thử lại re-fetches authorized media and renders the image cleanly
+      fireEvent.press(screen.getByTestId('listing-image-retry-0'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('listing-image-retry-0')).toBeNull();
+      });
+      expect(fetchMediaSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByLabelText('Ảnh tin đăng 1')).toBeTruthy();
+    } finally {
+      fetchMediaSpy.mockRestore();
+    }
   });
 });
